@@ -187,7 +187,7 @@ const RevenueHome = ({
     const [corpTixInSponsorship, setCorpTixInSponsorship] = useState(true);
     const [bopsYTD, setBopsYTD] = useState(0);
     const [venueOpsYTD, setVenueOpsYTD] = useState(0);
-    const [vbRevenueYTD, setVbRevenueYTD] = useState(366315);
+    const [vbRevenueYTD, setVbRevenueYTD] = useState(0);
     const [vbHasSheetData, setVbHasSheetData] = useState(false);
     const [sheetDataMonths, setSheetDataMonths] = useState(7);
 

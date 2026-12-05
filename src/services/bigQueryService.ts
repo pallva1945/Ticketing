@@ -29,6 +29,33 @@ function getBigQueryClient(): BigQuery {
 
 const VB_TABLE = 'ticketing-migration.ticketing_migration.sg_db';
 
+export interface FinanceSiteLine {
+  site_tab: string;
+  site_section: string;
+  site_line: string;
+  period: string;
+  amount: number;
+}
+
+/** Finance has its own dataset/location; never redirect the other BigQuery readers. */
+export async function fetchFinanceSiteLines(): Promise<FinanceSiteLine[]> {
+  const [rows] = await getBigQueryClient().query({
+    query: `SELECT site_tab, site_section, site_line, period, amount
+      FROM \`ticketing-migration.finance.site_lines_monthly\`
+      WHERE site_tab IN ('sga', 'vb', 'venue_rev', 'bops_rev')
+      ORDER BY period, site_tab, site_section, site_line`,
+    location: 'EU',
+  });
+  return rows.map((row: any) => {
+    const period = typeof row.period === 'string' ? row.period : row.period?.value;
+    const amount = Number(row.amount?.value ?? row.amount);
+    if (!/^\d{4}-\d{2}-01$/.test(period || '') || !Number.isFinite(amount) || !row.site_line?.trim()) {
+      throw new Error('Invalid period, amount or line label in finance.site_lines_monthly');
+    }
+    return { site_tab: row.site_tab, site_section: row.site_section, site_line: row.site_line, period, amount };
+  });
+}
+
 export interface VBRawRow {
   timestamp: string;
   Practice_Load: number | null;

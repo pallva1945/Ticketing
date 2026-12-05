@@ -13,6 +13,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 
 const MODULE_KEY = 'venue_ops';
+const SHEET_CONTROLS_ENABLED = false;
 const SEASON_MONTHS = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
 const COLORS_POOL = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#a855f7', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6', '#6366f1'];
 
@@ -131,7 +132,7 @@ export function parseVenueOpsSheetData(rows: string[][]): VenueOpsSheetData | nu
     }
   }
 
-  const isMonthly = Object.keys(monthIndices).length >= 3;
+  const isMonthly = Object.keys(monthIndices).length >= 1;
   let seasonBudget = DEFAULT_SEASON_BUDGET;
 
   if (isMonthly) {
@@ -211,26 +212,19 @@ export const VenueOpsDashboard: React.FC = () => {
   const [sheetId, setSheetId] = useState('');
   const [sheetName, setSheetName] = useState('Venue Ops');
   const [sheetConfigured, setSheetConfigured] = useState(false);
+  const [financeError, setFinanceError] = useState('');
 
   useEffect(() => {
-    fetch(`/api/revenue/sheet-config/${MODULE_KEY}`)
-      .then(r => r.json())
-      .then(res => {
-        if (res.success) {
-          if (res.sheetId) { setSheetId(res.sheetId); setSheetConfigured(true); }
-          if (res.sheetName) setSheetName(res.sheetName);
-        }
-      })
-      .catch(() => {});
     fetch(`/api/revenue/sheet-data/${MODULE_KEY}`)
       .then(r => r.json())
       .then(res => {
+        if (!res.success) throw new Error(res.message || 'Finance ledger unavailable.');
         if (res.success && res.data) {
           const parsed = parseVenueOpsSheetData(res.data);
           if (parsed) setSheetData(parsed);
         }
       })
-      .catch(() => {});
+      .catch(error => { setSheetData(null); setFinanceError(error.message); });
   }, []);
 
   const handleSyncSheet = async () => {
@@ -334,6 +328,7 @@ export const VenueOpsDashboard: React.FC = () => {
 
   const cardClass = `rounded-xl border shadow-sm p-5 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-100'}`;
 
+  if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -342,7 +337,7 @@ export const VenueOpsDashboard: React.FC = () => {
           <p className={`text-sm mt-1 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Season 26-27 · {t('Monthly Revenue')} · {t('Through')} {SEASON_MONTHS[lastActiveMonth] || '—'}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {isAdmin && (
+          {SHEET_CONTROLS_ENABLED && isAdmin && (
             <button
               onClick={sheetConfigured ? handleSyncSheet : () => setShowSheetConfig(true)}
               disabled={isSyncing}
@@ -359,7 +354,7 @@ export const VenueOpsDashboard: React.FC = () => {
               {isSyncing ? t('Syncing...') : syncSuccess ? t('Synced') : sheetConfigured ? t('Sync Sheet') : t('Connect Sheet')}
             </button>
           )}
-          {isAdmin && sheetConfigured && (
+          {SHEET_CONTROLS_ENABLED && isAdmin && sheetConfigured && (
             <button
               onClick={() => setShowSheetConfig(true)}
               className={`p-2 rounded-lg transition-all border ${isDark ? 'border-gray-700 bg-gray-800 hover:bg-gray-700 text-gray-400' : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-400'}`}
@@ -769,7 +764,7 @@ export const VenueOpsDashboard: React.FC = () => {
         </>
       )}
 
-      {isAdmin && showSheetConfig && (
+      {SHEET_CONTROLS_ENABLED && isAdmin && showSheetConfig && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100]" onClick={() => setShowSheetConfig(false)}>
           <div className={`rounded-xl shadow-2xl w-full max-w-md mx-4 ${isDark ? 'bg-gray-900 border border-gray-700' : 'bg-white border border-gray-200'}`} onClick={e => e.stopPropagation()}>
             <div className={`flex items-center justify-between p-5 border-b ${isDark ? 'border-gray-700' : 'border-gray-200'}`}>

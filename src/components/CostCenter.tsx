@@ -13,6 +13,9 @@ import { MerchandisingCostDashboard } from './MerchandisingCostDashboard';
 import { LaborCostDashboard } from './LaborCostDashboard';
 import { SGACombinedDashboard } from './SGACombinedDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
+import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
+
+const SHEET_CONTROLS_ENABLED = false; // These costs now come exclusively from the finance ledger.
 
 export interface CostLine {
   name: string;
@@ -59,32 +62,23 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
   const [sheetName, setSheetName] = useState('SG&A (No Labor)');
   const [sheetConfigured, setSheetConfigured] = useState(false);
   const [vbPnl, setVbPnl] = useState<VbPnlData | null>(null);
+  const [financeError, setFinanceError] = useState('');
+  const [financeLoading, setFinanceLoading] = useState(true);
+  const [financeMonths, setFinanceMonths] = useState<string[]>([]);
 
   useEffect(() => {
-    fetch('/api/costs/data')
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && res.data) setCostData(res.data);
-      })
-      .catch(() => {});
-    fetch('/api/costs/sheet-config')
-      .then(r => r.json())
-      .then(res => {
-        if (res.success) {
-          if (res.sheetId) { setSheetId(res.sheetId); setSheetConfigured(true); }
-          if (res.sheetName) setSheetName(res.sheetName);
-        }
-      })
-      .catch(() => {});
-    fetch('/api/revenue/sheet-data/vb_pnl')
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && res.data) {
-          const parsed = parseVbPnlSheetData(res.data);
-          if (parsed) setVbPnl(parsed);
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      readFinanceLedger('/api/costs/data'),
+      readFinanceLedger('/api/revenue/sheet-data/vb_pnl'),
+    ]).then(([costs, vb]) => {
+      setCostData(costs.data);
+      setFinanceMonths(costs.periods || []);
+      setVbPnl(parseVbPnlSheetData(vb.data));
+    }).catch(error => {
+      setCostData(null);
+      setVbPnl(null);
+      setFinanceError(error.message);
+    }).finally(() => setFinanceLoading(false));
   }, []);
 
   const handleSyncSheet = async () => {
@@ -129,6 +123,8 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
     }
   };
 
+  if (financeLoading) return <div className="p-8 text-gray-500">Loading finance ledger…</div>;
+  if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
   const hasDynamic = !!costData;
   const dynGameday = hasDynamic ? sectionTotal(costData.gameday) : 177396;
   const dynMerch = hasDynamic ? sectionTotal(costData.merchandising) : 81849;
@@ -144,7 +140,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
   const dynContingencies = hasDynamic ? sectionTotal(costData.contingencies) : 6410;
 
   const dataMonthCount = hasDynamic ? (Object.values(costData).find(v => v?.[0]))?.[0]?.values.length || 6 : 6;
-  const period = periodLabel(dataMonthCount);
+  const period = financePeriodLabel(financeMonths);
 
   const dynProfServices = hasDynamic ? sectionTotal(costData.professional_services) : 53185;
   const laborProrated = Math.round(511145 * 6 / 12) + dynProfServices;
@@ -277,7 +273,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t('Season')} 2026/27</p>
               </div>
               <div className="flex items-center gap-2">
-                {isAdmin && (
+                {SHEET_CONTROLS_ENABLED && isAdmin && (
                   <button
                     onClick={sheetConfigured ? handleSyncSheet : () => setShowSheetConfig(true)}
                     disabled={isSyncing}
@@ -300,7 +296,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                     {isSyncing ? t('Syncing...') : syncSuccess ? t('Synced') : sheetConfigured ? t('Sync Sheet') : t('Connect Sheet')}
                   </button>
                 )}
-                {isAdmin && sheetConfigured && (
+                {SHEET_CONTROLS_ENABLED && isAdmin && sheetConfigured && (
                   <button
                     onClick={() => setShowSheetConfig(true)}
                     className={`p-2 rounded-lg transition-all border ${isDark ? 'border-gray-700 bg-gray-800 hover:bg-gray-700 text-gray-400' : 'border-gray-200 bg-white hover:bg-gray-50 text-gray-400'}`}
@@ -707,7 +703,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
         )}
       </main>
 
-      {isAdmin && showSheetConfig && (
+      {SHEET_CONTROLS_ENABLED && isAdmin && showSheetConfig && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100]" onClick={() => setShowSheetConfig(false)}>
           <div className={`rounded-xl shadow-2xl w-full max-w-md mx-4 ${isDark ? 'bg-gray-900 border border-gray-700' : 'bg-white border border-gray-200'}`} onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-gray-700">

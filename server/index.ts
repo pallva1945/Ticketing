@@ -13,6 +13,8 @@ import { initDatabase, upsertUser, getUserByEmail, getUserPermissions, createAcc
 import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
+import { registerFinanceLedgerRoutes } from "./financeLedgerRoutes.js";
+import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
 import { loadXShopData, clearXShopCache, getXShopCacheStatus } from "./xshopApi.js";
@@ -284,19 +286,7 @@ function parseEuroCurrency(val: string): number {
   return negative ? -num : num;
 }
 
-const COST_SECTION_MAP: Record<string, string> = {
-  'Venue Operations': 'venue_ops',
-  'GameDay': 'gameday',
-  'Merchandising': 'merchandising',
-  'Sponsorship': 'sponsorship',
-  'Team Operations': 'team_ops',
-  'Marketing': 'marketing',
-  'Office': 'office',
-  'Utilities and Maintenance': 'utilities',
-  'Financial': 'financial',
-  'Contingencies': 'contingencies',
-  'Professional Services': 'professional_services',
-};
+registerFinanceLedgerRoutes(app);
 
 const COST_LINE_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#10b981', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef'];
 

@@ -8,6 +8,7 @@ import type { CostData } from './CostCenter';
 import { parseBopsSheetData } from './BOpsDashboard';
 import { parseVenueOpsSheetData } from './VenueOpsDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
+import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
 
 const formatCurrency = (val: number) => `€${Math.abs(val).toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
 const formatCurrencySign = (val: number) => val < 0 ? `(${formatCurrency(val)})` : formatCurrency(val);
@@ -52,16 +53,22 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const [venueOpsYTD, setVenueOpsYTD] = useState(0);
   const [merchSales, setMerchSales] = useState(91742);
   const [vbPnl, setVbPnl] = useState<VbPnlData | null>(null);
+  const [financeError, setFinanceError] = useState('');
+  const [financeLoading, setFinanceLoading] = useState(true);
+  const [financeMonths, setFinanceMonths] = useState<string[]>([]);
 
   useEffect(() => {
-    fetch('/api/costs/data')
-      .then(r => r.json())
+    let remaining = 4;
+    const finish = () => { if (--remaining === 0) setFinanceLoading(false); };
+    readFinanceLedger('/api/costs/data')
       .then(res => {
-        if (res.success && res.data) setCostData(res.data);
+        if (res.success && res.data) {
+          setCostData(res.data);
+          setFinanceMonths(res.periods || []);
+        }
       })
-      .catch(() => {});
-    fetch('/api/revenue/sheet-data/bops')
-      .then(r => r.json())
+      .catch(error => setFinanceError(error.message)).finally(finish);
+    readFinanceLedger('/api/revenue/sheet-data/bops')
       .then(res => {
         if (res.success && res.data) {
           const parsed = parseBopsSheetData(res.data);
@@ -71,9 +78,8 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
           }
         }
       })
-      .catch(() => {});
-    fetch('/api/revenue/sheet-data/venue_ops')
-      .then(r => r.json())
+      .catch(error => setFinanceError(error.message)).finally(finish);
+    readFinanceLedger('/api/revenue/sheet-data/venue_ops')
       .then(res => {
         if (res.success && res.data) {
           const parsed = parseVenueOpsSheetData(res.data);
@@ -83,16 +89,15 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
           }
         }
       })
-      .catch(() => {});
-    fetch('/api/revenue/sheet-data/vb_pnl')
-      .then(r => r.json())
+      .catch(error => setFinanceError(error.message)).finally(finish);
+    readFinanceLedger('/api/revenue/sheet-data/vb_pnl')
       .then(res => {
         if (res.success && res.data) {
           const parsed = parseVbPnlSheetData(res.data);
           if (parsed) setVbPnl(parsed);
         }
       })
-      .catch(() => {});
+      .catch(error => setFinanceError(error.message)).finally(finish);
     Promise.all([
       fetch('/api/merch/season-revenue').then(r => r.json()).catch(() => ({ success: false })),
       fetch('/api/gameday/merch-revenue').then(r => r.json()).catch(() => ({ success: false })),
@@ -105,9 +110,11 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
     });
   }, []);
 
+  if (financeLoading) return <div className="p-8 text-gray-500">Loading finance ledger…</div>;
+  if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
   const hasCsv = !!costData;
   const dataMonthCount = hasCsv ? (Object.values(costData).find(v => v?.[0]))?.[0]?.values.length || 6 : 6;
-  const period = periodLabel(dataMonthCount);
+  const period = financePeriodLabel(financeMonths);
 
   const dynGamedayCos = hasCsv && costData.gameday ? Math.round(sectionTotal(costData.gameday)) : 206015;
   const dynSponsorshipCos = hasCsv && costData.sponsorship ? Math.round(sectionTotal(costData.sponsorship)) : 30854;
@@ -125,9 +132,9 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const laborProrated = Math.round(511145 * 6 / 12) + dynProfServices;
   const sharedSga = laborProrated + dynTeamOps + dynMarketing + dynOffice + dynUtilities + dynFinancial + dynContingencies;
 
-  const vbSales = vbPnl ? Math.round(vbPnl.revenueSections.reduce((s, sec) => s + sec.total, 0)) : 386020;
-  const vbCos = vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : 260635;
-  const vbSga = vbPnl ? Math.round(vbPnl.sga.reduce((s, l) => s + l.total, 0)) : VB_SGA_DEFAULT;
+  const vbSales = vbPnl ? Math.round(vbPnl.revenueSections.reduce((s, sec) => s + sec.total, 0)) : 0;
+  const vbCos = vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : 0;
+  const vbSga = vbPnl ? Math.round(vbPnl.sga.reduce((s, l) => s + l.total, 0)) : 0;
   const TOTAL_SGA = sharedSga + vbSga;
 
   const VERTICALS: Vertical[] = [

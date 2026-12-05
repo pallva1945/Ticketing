@@ -3,8 +3,10 @@ import { Trophy, Flag, Activity, TrendingUp, Calendar, Dumbbell, FileSpreadsheet
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
 
 const MODULE_KEY = 'vb_pnl';
+const SHEET_CONTROLS_ENABLED = false;
 const SEASON_MONTHS = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
 
 const formatCurrency = (val: number) => `€${Math.abs(val).toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
@@ -94,7 +96,7 @@ export function parseVbPnlSheetData(rows: string[][]): VbPnlData | null {
     }
   }
 
-  if (Object.keys(monthIndices).length < 2) return null;
+  if (Object.keys(monthIndices).length < 1) return null;
 
   let maxMonthIdx = -1;
   for (const idx of Object.values(monthIndices)) {
@@ -282,23 +284,18 @@ export const VareseBasketballDashboard: React.FC = () => {
   const [sheetName, setSheetName] = useState('');
   const [savedConfig, setSavedConfig] = useState({ sheetId: '', sheetName: '' });
   const [syncMessage, setSyncMessage] = useState('');
+  const [financeError, setFinanceError] = useState('');
+  const [financeMonths, setFinanceMonths] = useState<string[]>([]);
 
   useEffect(() => {
-    Promise.all([
-      fetch(`/api/revenue/sheet-data/${MODULE_KEY}`).then(r => r.json()).catch(() => ({ success: false })),
-      fetch(`/api/revenue/sheet-config/${MODULE_KEY}`).then(r => r.json()).catch(() => ({ success: false })),
-    ]).then(([dataRes, configRes]) => {
+    readFinanceLedger(`/api/revenue/sheet-data/${MODULE_KEY}`).then(dataRes => {
       if (dataRes.success && dataRes.data) {
         const parsed = parseVbPnlSheetData(dataRes.data);
         if (parsed) setPnlData(parsed);
       }
-      if (configRes.success) {
-        setSheetId(configRes.sheetId || '');
-        setSheetName(configRes.sheetName || '');
-        setSavedConfig({ sheetId: configRes.sheetId || '', sheetName: configRes.sheetName || '' });
-      }
-      setLoading(false);
-    });
+      setFinanceMonths(dataRes.periods || []);
+    }).catch(error => { setPnlData(null); setFinanceError(error.message); })
+      .finally(() => setLoading(false));
   }, []);
 
   const handleSaveConfig = async () => {
@@ -343,7 +340,7 @@ export const VareseBasketballDashboard: React.FC = () => {
 
   const totalRevenue = pnlData ? pnlData.revenueSections.reduce((s, sec) => s + sec.total, 0) : 0;
   const monthCount = pnlData?.monthCount || 7;
-  const periodLabel = monthCount <= 6 ? 'Jul–Dec 2025' : `Jul 2025–${SEASON_MONTHS[monthCount - 1]} 2026`;
+  const periodLabel = financePeriodLabel(financeMonths);
 
   const getSectionByKey = (key: string) => pnlData?.revenueSections.find(s => s.key === key);
 
@@ -355,7 +352,8 @@ export const VareseBasketballDashboard: React.FC = () => {
     );
   }
 
-  const SyncToolbar = () => (
+  const SyncToolbar = () => <span className="text-xs text-teal-600">BigQuery · Finance ledger</span>;
+  const RetiredSyncToolbar = () => (
     <div className="flex items-center gap-2 flex-wrap">
       {pnlData && (
         <span className="text-[10px] font-medium text-teal-600 bg-teal-50 dark:bg-teal-900/30 px-2 py-1 rounded-full flex items-center gap-1">
@@ -492,7 +490,7 @@ export const VareseBasketballDashboard: React.FC = () => {
         <SyncToolbar />
       </div>
 
-      {showConfig && (
+      {SHEET_CONTROLS_ENABLED && showConfig && (
         <div className={`p-4 rounded-xl border ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'} shadow-sm`}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs font-bold text-gray-700 dark:text-gray-300">{t('Google Sheet Configuration')}</p>
@@ -520,18 +518,10 @@ export const VareseBasketballDashboard: React.FC = () => {
       {!pnlData ? (
         <div className={`text-center py-16 rounded-xl border-2 border-dashed ${isDark ? 'border-gray-700 bg-gray-900/50' : 'border-gray-200 bg-gray-50'}`}>
           <FileSpreadsheet size={48} className="mx-auto text-gray-300 dark:text-gray-600 mb-4" />
-          <h3 className="text-lg font-bold text-gray-700 dark:text-gray-300 mb-2">{t('Connect Your VB P&L')}</h3>
+          <h3 className="text-lg font-bold text-gray-700 dark:text-gray-300 mb-2">{financeError ? 'Finance ledger unavailable' : 'No published VB finance data'}</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-6">
-            {t('Configure a Google Sheet with the Varese Basketball P&L to populate revenue data.')}
+            {financeError || 'Varese Basketball data now comes from the finance ledger in BigQuery.'}
           </p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mb-4">
-            {t('Expected structure: Sections (Revenue, CoS, SG&A) with line items in rows and months in columns.')}
-          </p>
-          <button onClick={() => setShowConfig(true)}
-            className="px-6 py-3 text-sm font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 transition-colors">
-            <FileSpreadsheet size={16} className="inline mr-2" />
-            {t('Configure Google Sheet')}
-          </button>
         </div>
       ) : activeView === 'overview' ? (
         <>
