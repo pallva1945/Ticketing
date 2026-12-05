@@ -6,7 +6,7 @@ import { accrual, scaleBopsSeason, scaleLabor, costCenterTotals, costLineSubtitl
 import { aggregateLaborRows } from '../server/laborFinancials.ts';
 import { createCostFinancialReaders, financialCache } from '../server/costFinancialSheets.ts';
 import { registerBopsCostRoutes } from '../server/bopsCostRoutes.ts';
-import { renderCostOverview } from './cost-center-render-harness.mjs';
+import { renderCostOverview, renderCostDetails } from './cost-center-render-harness.mjs';
 import { parseBopsCostSheet } from '../src/utils/bopsCostSheet.ts';
 
 // Synthetic fixture only: no real employee information is stored in this test.
@@ -212,6 +212,38 @@ test('the actual overview renders live category counts, ledger badges, revised t
   assert.match(text, /Professional Services/);
   assert.match(text, /BOps Financial sheet/);
   assert.match(text, /Labor Financials sheet/);
+  assert.equal((text.match(/YTD prorated/g) || []).length, 2);
+  assert.equal((text.match(/Open full season/g) || []).length, 2);
   assert.doesNotMatch(text, /Google Sheet|VB P&L Sheet|Stock|Campus - Rental|Internal \+ External|12 categories/);
   assert.ok((text.match(/Ledger/g) || []).length >= 5);
+});
+
+test('BOps and Labor details render full-season values while overview/API YTD values stay separate', () => {
+  const category = { name: 'Players', salaries: 100, taxes: 20, agents: 5, relatedCost: 10, total: 135 };
+  const annualData = ['22/23', '23/24', '24/25', '25/26', '26/27'].map((season, index) => ({
+    season, players: category, coaches: { ...category, name: 'Coaches' },
+    management: { ...category, name: 'Management' }, staff: { ...category, name: 'Staff' },
+    anr: { personnel: 30, softServices: 20, total: 50 }, luxuryTax: 10,
+    totalBops: index === 4 ? 7937785 : (index + 1) * 1000, netSalaryRatio: 0.4,
+  }));
+  const bops = { annualData, data: annualData.map(row => scaleBopsSeason(row, 0.2)), months: 2 };
+  const annual = aggregateLaborRows(laborRows());
+  const labor = { annual, data: scaleLabor(annual, 4 / 12), months: 4 };
+  const markup = renderCostDetails({ bops, labor });
+  const bopsText = markup.bops.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  const laborText = markup.labor.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(bopsText, /€7[.,]937[.,]785/);
+  assert.doesNotMatch(bopsText, /€1[.,]587[.,]557|YTD/);
+  for (const season of annualData.map(row => row.season)) assert.ok(bopsText.includes(`${season} · Full season`));
+  assert.match(laborText, /€800/);
+  assert.match(laborText, /Total Labor Cost €800/);
+  assert.doesNotMatch(laborText, /Total Labor Cost €267|YTD|4\/12/);
+  assert.match(laborText, /Net Salary · Full season/);
+  assert.match(laborText, /Full season/);
+  assert.doesNotMatch(laborText, /SYNTHETIC_PERSON|SYNTHETIC_ROLE/);
+  assert.equal(bops.data.at(-1).totalBops, 1587557);
+  assert.equal(labor.data.totals.total, 266.67);
+  const source = fs.readFileSync(new URL('../src/components/BOpsCostDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(source, /setServerSeasons\(result\.annualData\)/);
+  assert.doesNotMatch(source, /accruedMonths|priorYtd|setServerSeasons\(.*result\.data/);
 });

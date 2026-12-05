@@ -2,7 +2,6 @@ import React from 'react';
 import { HardHat, Euro, Users, TrendingUp } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
-import { financePeriodLabel } from '../utils/financeLedgerClient';
 import type { LaborFinancials } from '../utils/costFinancials';
 
 const currency = (value: number) => `€${value.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
@@ -11,7 +10,7 @@ const COLORS = ['#ef4444', '#f97316', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b'
 /** The prop contains department aggregates only; no person-level data is requested by this component. */
 export const LaborCostDashboard: React.FC<{ financials: LaborFinancials }> = ({ financials }) => {
   const { t } = useLanguage();
-  const { totals, departments } = financials.data;
+  const { totals, departments } = financials.annual;
   const sorted = [...departments].sort((a, b) => b.total - a.total)
     .map((department, index) => ({ ...department, color: COLORS[index % COLORS.length] }));
   const structure = [
@@ -26,7 +25,7 @@ export const LaborCostDashboard: React.FC<{ financials: LaborFinancials }> = ({ 
         <div className="p-2.5 bg-orange-100 dark:bg-orange-900/20 rounded-xl"><HardHat className="text-orange-600" size={22} /></div>
         <div>
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('Labor')} — {t('Cost Structure')}</h2>
-          <p className="text-xs text-gray-500">{financePeriodLabel(financials.periods)} · PV {(financials.data.pvShare * 100).toFixed(1)}% · YTD {financials.months}/12</p>
+          <p className="text-xs text-gray-500">26/27 · PV {(financials.annual.pvShare * 100).toFixed(1)}% · {t('Full season')}</p>
         </div>
         <span className="ml-auto text-[10px] text-emerald-600">Labor Financials sheet</span>
       </div>
@@ -73,11 +72,11 @@ export const LaborCostDashboard: React.FC<{ financials: LaborFinancials }> = ({ 
         </div>
       </div>
       <div className={cardClass}>
-        <h3 className="font-semibold text-gray-800 dark:text-white mb-4">{t('Department Breakdown')} · PV YTD</h3>
+        <h3 className="font-semibold text-gray-800 dark:text-white mb-4">{t('Department Breakdown')} · PV · {t('Full season')}</h3>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead><tr className="text-gray-500 border-b dark:border-gray-800">
-              {['Department', 'Headcount', 'Net Salary', 'Taxes', 'Related Costs', 'Total'].map((label, index) => <th key={label} className={`p-3 ${index ? 'text-right' : 'text-left'}`}>{t(label)}</th>)}
+              {['Department', 'Headcount', 'Net Salary', 'Taxes', 'Related Costs', 'Total'].map((label, index) => <th key={label} className={`p-3 ${index ? 'text-right' : 'text-left'}`}>{t(label)}{index > 1 ? ` · ${t('Full season')}` : ''}</th>)}
             </tr></thead>
             <tbody>
               {sorted.map(department => <tr key={department.department} className="border-b border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300">
@@ -90,7 +89,7 @@ export const LaborCostDashboard: React.FC<{ financials: LaborFinancials }> = ({ 
             </tbody>
           </table>
         </div>
-        <p className="text-[10px] text-gray-400 mt-3">PV allocation × {financials.months}/12. {t('Professional Services')} {t('is included in General & Administrative, not Labor.')}</p>
+        <p className="text-[10px] text-gray-400 mt-3">{t('Full season')} · PV allocation. {t('Professional Services')} {t('is included in General & Administrative, not Labor.')}</p>
       </div>
     </div>
   );

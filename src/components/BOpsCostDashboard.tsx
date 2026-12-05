@@ -4,7 +4,6 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import type { BopsCostSeasonData as SeasonData, BopsCostCategory as CategoryLine } from '../utils/bopsCostSheet';
-import { financePeriodLabel } from '../utils/financeLedgerClient';
 
 const formatCurrency = (val: number) => `€${val.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
 const formatPct = (val: number) => `${val.toFixed(1)}%`;
@@ -36,8 +35,6 @@ export const BOpsCostDashboard: React.FC = () => {
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
-  const [publishedPeriods, setPublishedPeriods] = useState<string[]>([]);
-  const [accruedMonths, setAccruedMonths] = useState(0);
   const [sheetId, setSheetId] = useState('');
   const [sheetName, setSheetName] = useState('');
   const [configured, setConfigured] = useState(false);
@@ -55,10 +52,9 @@ export const BOpsCostDashboard: React.FC = () => {
       const response = await fetch('/api/costs/bops/data', { credentials: 'include' });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Could not load BOPs data.');
-      setServerSeasons(Array.isArray(result.data) ? result.data : null);
+      if (!Array.isArray(result.annualData)) throw new Error('Full-season BOps financials are unavailable.');
+      setServerSeasons(result.annualData);
       setUpdatedAt(result.updatedAt || null);
-      setPublishedPeriods(result.periods || []);
-      setAccruedMonths(result.months ?? 0);
     } catch (error) {
       setServerSeasons([]);
       setDataError(error instanceof Error ? error.message : 'Could not load BOPs data.');
@@ -151,9 +147,7 @@ export const BOpsCostDashboard: React.FC = () => {
   const current = currentIdx >= 0 ? seasons[currentIdx] : null;
   const previous = currentIdx > 0 ? seasons[currentIdx - 1] : null;
 
-  // Compare equal accrual windows, rather than partial current YTD against a full prior season.
-  const priorYtd = previous ? previous.totalBops * accruedMonths / 10 : 0;
-  const yoyChange = current && selectedSeason === '26/27' && priorYtd ? ((current.totalBops - priorYtd) / priorYtd) * 100 : null;
+  const yoyChange = current && previous?.totalBops ? ((current.totalBops - previous.totalBops) / previous.totalBops) * 100 : null;
 
   const pieData = current ? [
     { name: t('Players'), value: current.players.total, color: CATEGORY_COLORS.Players },
@@ -206,7 +200,7 @@ export const BOpsCostDashboard: React.FC = () => {
           </div>
           <div>
             <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('BOps — Cost Structure')}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Basketball Operations')} · {financePeriodLabel(publishedPeriods)} · YTD {accruedMonths}/10 · BOps Financial sheet</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Basketball Operations')} · {t('Full season')} · {selectedSeason} · BOps Financial sheet</p>
           </div>
         </div>
         <div className="flex flex-col sm:items-end gap-2">
@@ -256,7 +250,7 @@ export const BOpsCostDashboard: React.FC = () => {
         <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-5">
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 mb-1">
             <Euro size={13} />
-            <span>{t('Total BOps Cost')}</span>
+            <span>{t('Total BOps Cost')} · {t('Full season')}</span>
           </div>
           <div className="text-2xl font-bold text-gray-900 dark:text-white">{formatCurrency(current.totalBops)}</div>
           {yoyChange !== null && (
@@ -443,14 +437,14 @@ export const BOpsCostDashboard: React.FC = () => {
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-5">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-4">{t('Season-over-Season Comparison')}</h3>
+          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-4">{t('Season-over-Season Comparison')} · {t('Full season')}</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-gray-200 dark:border-gray-700">
                   <th className="text-left py-2 text-gray-500 dark:text-gray-400 font-medium">{t('Category')}</th>
                   {seasons.map(s => (
-                    <th key={s.season} className={`text-right py-2 font-medium ${s.season === selectedSeason ? 'text-red-600' : 'text-gray-500 dark:text-gray-400'}`}>{s.season}</th>
+                    <th key={s.season} className={`text-right py-2 font-medium ${s.season === selectedSeason ? 'text-red-600' : 'text-gray-500 dark:text-gray-400'}`}>{s.season} · {t('Full season')}</th>
                   ))}
                 </tr>
               </thead>

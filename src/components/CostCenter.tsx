@@ -372,7 +372,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                             <div className="text-[10px] text-gray-400 dark:text-gray-500">
                               {card.detail}
                             </div>
-                            <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}</div>
+                            <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}{card.id === 'bops' ? ` · ${t('YTD prorated')} · ${t('Open full season')}` : ''}</div>
                             <div className={`mt-1 px-1.5 py-0.5 border rounded text-[9px] inline-block ${card.badgeStyle}`}>
                               {card.badge}
                             </div>
@@ -423,6 +423,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                       <span className="text-xs font-semibold text-orange-500">{sgaTotal > 0 ? ((laborProrated / sgaTotal) * 100).toFixed(1) : '0'}%</span>
                     </div>
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{laborFinancials.data.totals.headcount} {t('headcount')}</div>
+                    <div className="text-[10px] text-gray-400 dark:text-gray-500">{t('YTD prorated')} · {t('Open full season')}</div>
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}</div>
                     <div className="mt-1 px-1.5 py-0.5 border rounded text-[9px] inline-block bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400">
                       Labor Financials sheet

@@ -17,3 +17,22 @@ export function renderCostOverview({ costs, bops, labor, vbPnl = null, periods }
   });
   return renderToStaticMarkup(React.createElement(CostCenter, { onBackToLanding: () => {} }));
 }
+
+export function renderCostDetails({ bops, labor }) {
+  const common = {
+    React, useEffect: () => {},
+    useLanguage: () => ({ t: value => value }),
+    useAuth: () => ({ isAdmin: false }),
+  };
+  const states = ['26/27', bops.annualData, false, '', bops.updatedAt || null,
+    '', '', false, false, '', '', false, false, null];
+  let index = 0;
+  const BOps = loadFinanceParser('BOpsCostDashboard', '__END_OF_FILE__', 'BOpsCostDashboard', {
+    ...common, useState: () => [states[index++], () => {}],
+  });
+  const Labor = loadFinanceParser('LaborCostDashboard', '__END_OF_FILE__', 'LaborCostDashboard', common);
+  return {
+    bops: renderToStaticMarkup(React.createElement(BOps)),
+    labor: renderToStaticMarkup(React.createElement(Labor, { financials: labor })),
+  };
+}
