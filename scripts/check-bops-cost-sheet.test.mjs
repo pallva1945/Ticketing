@@ -48,9 +48,9 @@ test('sheet URLs normalize safely; tab names and IDs are required', () => {
   assert.throws(() => normalizeBopsSheetConfig('https://evil.example/spreadsheets/d/abcdefghijklmnopqrstuvwxyz', 'Tab'), /Google Sheets/);
   assert.throws(() => normalizeBopsSheetConfig('abcdefghijklmnopqrstuvwxyz', ''), /tab name/);
 });
-test('owner-only config and refresh persist data, reject other users, and preserve prior snapshots after failed imports', async () => {
+test('owner-only configuration remains protected; costs read live and manual snapshot refresh is retired', async () => {
   const store = new Map();
-  let rows = sample(), providerFailure = false;
+  let providerFailure = false;
   const app = express();
   app.use(express.json());
   registerBopsCostRoutes(app, {
@@ -63,7 +63,8 @@ test('owner-only config and refresh persist data, reject other users, and preser
     getUserPermissions: async () => ['cost'],
     getSetting: async key => store.get(key) || null,
     setSetting: async (key, value) => { store.set(key, value); },
-    readRows: async () => { if (providerFailure) throw new Error('provider unavailable'); return rows; },
+    clearBops: () => {},
+    loadBops: async () => { if (providerFailure) throw new Error('provider unavailable'); return { success: true, data: parseBopsCostSheet(sample()) }; },
   });
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const url = `http://127.0.0.1:${server.address().port}/api/costs/bops`;
@@ -76,19 +77,14 @@ test('owner-only config and refresh persist data, reject other users, and preser
       assert.equal((await request(path, method, 'reader', {})).status, 403);
     }
     assert.equal((await request('data', 'GET', '')).status, 401);
-    assert.equal((await request('sync-sheet', 'POST')).status, 400);
+    assert.equal((await request('sync-sheet', 'POST')).status, 410);
     const config = { sheetId: 'abcdefghijklmnopqrstuvwxyz', sheetName: 'Financial Format' };
     assert.equal((await request('sheet-config', 'POST', 'owner', config)).status, 200);
     assert.equal((await (await request('sheet-config')).json()).sheetName, config.sheetName);
-    const synced = await (await request('sync-sheet', 'POST')).json();
-    assert.equal(synced.success, true); assert.equal(synced.data[1].totalBops, 49402);
     const read = await (await request('data', 'GET', 'reader')).json();
-    assert.deepEqual(read.data, synced.data);
-    rows = [['bad sheet']];
-    assert.equal((await request('sync-sheet', 'POST')).status, 422);
-    assert.deepEqual((await (await request('data')).json()).data, synced.data);
+    assert.equal(read.data[1].totalBops, 49402);
+    assert.equal(store.has('bops_cost_sheet_snapshot'), false);
     providerFailure = true;
-    assert.equal((await request('sync-sheet', 'POST')).status, 500);
-    assert.deepEqual((await (await request('data')).json()).data, synced.data);
+    assert.equal((await request('data')).status, 503);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

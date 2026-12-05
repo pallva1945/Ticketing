@@ -14,6 +14,7 @@ import { LaborCostDashboard } from './LaborCostDashboard';
 import { SGACombinedDashboard } from './SGACombinedDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
 import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
+import { costCenterTotals, costLineSubtitle, GENERAL_ADMIN_GROUPS, type BopsFinancials, type LaborFinancials } from '../utils/costFinancials';
 
 const SHEET_CONTROLS_ENABLED = false; // These costs now come exclusively from the finance ledger.
 
@@ -65,12 +66,18 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
   const [financeError, setFinanceError] = useState('');
   const [financeLoading, setFinanceLoading] = useState(true);
   const [financeMonths, setFinanceMonths] = useState<string[]>([]);
+  const [bopsFinancials, setBopsFinancials] = useState<BopsFinancials | null>(null);
+  const [laborFinancials, setLaborFinancials] = useState<LaborFinancials | null>(null);
 
   useEffect(() => {
     Promise.all([
       readFinanceLedger('/api/costs/data'),
       readFinanceLedger('/api/revenue/sheet-data/vb_pnl'),
-    ]).then(([costs, vb]) => {
+      readFinanceLedger('/api/costs/bops/data'),
+      readFinanceLedger('/api/costs/labor/data'),
+    ]).then(([costs, vb, bops, labor]) => {
+      setBopsFinancials(bops);
+      setLaborFinancials(labor);
       setCostData(costs.data);
       setFinanceMonths(costs.periods || []);
       setVbPnl(parseVbPnlSheetData(vb.data));
@@ -124,28 +131,26 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
   };
 
   if (financeLoading) return <div className="p-8 text-gray-500">Loading finance ledger…</div>;
-  if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
+  if (financeError) return <div role="alert" className="p-8 text-red-600">Cost financials unavailable: {financeError}</div>;
+  if (!costData || !bopsFinancials || !laborFinancials) return <div className="p-8">No cost financials available.</div>;
   const hasDynamic = !!costData;
-  const dynGameday = hasDynamic ? sectionTotal(costData.gameday) : 177396;
-  const dynMerch = hasDynamic ? sectionTotal(costData.merchandising) : 81849;
-  const dynVenueOps = hasDynamic ? sectionTotal(costData.venue_ops) : 49876;
-  const dynSponsorship = hasDynamic ? sectionTotal(costData.sponsorship) : 30854;
-  const bopsProrated = Math.round(3989726 * 6 / 15);
-
-  const dynTeamOps = hasDynamic ? sectionTotal(costData.team_ops) : 189691;
-  const dynMarketing = hasDynamic ? sectionTotal(costData.marketing) : 40726;
-  const dynOffice = hasDynamic ? sectionTotal(costData.office) : 36646;
-  const dynUtilities = hasDynamic ? sectionTotal(costData.utilities) : 89117;
-  const dynFinancial = hasDynamic ? sectionTotal(costData.financial) : 8375;
-  const dynContingencies = hasDynamic ? sectionTotal(costData.contingencies) : 6410;
+  const dynGameday = sectionTotal(costData.gameday);
+  const dynMerch = sectionTotal(costData.merchandising);
+  const dynVenueOps = sectionTotal(costData.venue_ops);
+  const dynSponsorship = sectionTotal(costData.sponsorship);
+  const currentBops = bopsFinancials.data.find(row => row.season === '26/27');
+  const annualBops = bopsFinancials.annualData.find(row => row.season === '26/27');
+  if (!currentBops || !annualBops) return <div role="alert" className="p-8">BOps Financial sheet has no 26/27 data.</div>;
+  const bopsProrated = currentBops.totalBops;
 
   const dataMonthCount = hasDynamic ? (Object.values(costData).find(v => v?.[0]))?.[0]?.values.length || 6 : 6;
   const period = financePeriodLabel(financeMonths);
 
-  const dynProfServices = hasDynamic ? sectionTotal(costData.professional_services) : 53185;
-  const laborProrated = Math.round(511145 * 6 / 12) + dynProfServices;
-  const sgaOtherTotal = dynTeamOps + dynMarketing + dynOffice + dynUtilities + dynFinancial + dynContingencies;
-  const sgaTotal = laborProrated + sgaOtherTotal;
+  const totals = costCenterTotals(costData, bopsProrated, laborFinancials.data.totals.total);
+  const laborProrated = totals.labor;
+  const sgaOtherTotal = totals.generalAdministrative;
+  const sgaTotal = totals.sga;
+  const generalGroups = GENERAL_ADMIN_GROUPS.map(([key, name]) => ({ name, total: sectionTotal(costData[key]) })).filter(row => row.total !== 0);
 
   const COS_MODULES: { id: CostModule; label: string; icon: any }[] = [
     { id: 'bops', label: t('BOps'), icon: Activity },
@@ -323,20 +328,20 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                   <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('Direct costs tied to revenue verticals')}</p>
                 </div>
                 <div className="ml-auto text-right">
-                  <div className="text-lg font-bold text-red-600">{formatCurrency(bopsProrated + dynGameday + dynMerch + dynVenueOps + dynSponsorship)}</div>
+                  <div className="text-lg font-bold text-red-600">{formatCurrency(totals.costOfSales)}</div>
                   <div className="text-[10px] text-gray-400">{period} · {t('BOps prorated')}</div>
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {(() => {
                   const COST_CARDS: { id: CostModule; amount: number; detail: string; badge: string; badgeStyle: string }[] = [
-                    { id: 'bops', amount: bopsProrated, detail: `${t('Players')}: 78% · ${t('Coaches')}: 10.3%`, badge: t('YTD Prorated'), badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
-                    { id: 'gameday', amount: dynGameday, detail: `12 ${t('categories')}`, badge: hasDynamic && costData.gameday ? t('Google Sheet') : t('Monthly Actuals'), badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
-                    { id: 'merchandising', amount: dynMerch, detail: `${t('Stock')}: 82.6%`, badge: hasDynamic && costData.merchandising ? t('Google Sheet') : t('Monthly Actuals'), badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
-                    { id: 'venue_ops', amount: dynVenueOps, detail: `${t('Campus - Rental')}: 79.7%`, badge: hasDynamic && costData.venue_ops ? t('Google Sheet') : t('Monthly Actuals'), badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
-                    { id: 'sponsorship', amount: dynSponsorship, detail: `${t('Events')}: 66.3% · ${t('Materials & Ads')}: 33.7%`, badge: hasDynamic && costData.sponsorship ? t('Google Sheet') : t('Monthly Actuals'), badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
+                    { id: 'bops', amount: bopsProrated, detail: annualBops.totalBops ? `${t('Players')}: ${(annualBops.players.total / annualBops.totalBops * 100).toFixed(1)}% · ${t('Coaches')}: ${(annualBops.coaches.total / annualBops.totalBops * 100).toFixed(1)}%` : t('No costs recorded YTD'), badge: 'BOps Financial sheet', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
+                    { id: 'gameday', amount: dynGameday, detail: costLineSubtitle(costData.gameday, t), badge: 'Ledger', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
+                    { id: 'merchandising', amount: dynMerch, detail: costLineSubtitle(costData.merchandising, t, 1), badge: 'Ledger', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
+                    { id: 'venue_ops', amount: dynVenueOps, detail: costLineSubtitle(costData.venue_ops, t, 1), badge: 'Ledger', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
+                    { id: 'sponsorship', amount: dynSponsorship, detail: costLineSubtitle(costData.sponsorship, t, 2), badge: 'Ledger', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
                     { id: 'ebp', amount: 0, detail: t('No costs recorded YTD'), badge: t('Zero Activity'), badgeStyle: 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400' },
-                    { id: 'varese_basketball', amount: vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : -1, detail: vbPnl ? `${t('BOps')} + ${t('EBP')}` : '', badge: vbPnl ? t('VB P&L Sheet') : t('Coming Soon'), badgeStyle: vbPnl ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' : '' },
+                    { id: 'varese_basketball', amount: vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : 0, detail: costLineSubtitle(vbPnl?.cosSections.map(row => ({ name: row.label, total: row.total })), t, 2), badge: 'Ledger', badgeStyle: 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' },
                   ];
                   const sorted = [...COST_CARDS].sort((a, b) => b.amount - a.amount);
                   const totalCOS = COST_CARDS.filter(c => c.amount >= 0).reduce((s, c) => s + c.amount, 0);
@@ -417,10 +422,10 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                       <div className="text-lg font-bold text-gray-900 dark:text-white">{formatCurrency(laborProrated)}</div>
                       <span className="text-xs font-semibold text-orange-500">{sgaTotal > 0 ? ((laborProrated / sgaTotal) * 100).toFixed(1) : '0'}%</span>
                     </div>
-                    <div className="text-[10px] text-gray-400 dark:text-gray-500">20 {t('headcount')} · {t('Internal')} + {t('External')}</div>
+                    <div className="text-[10px] text-gray-400 dark:text-gray-500">{laborFinancials.data.totals.headcount} {t('headcount')}</div>
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}</div>
                     <div className="mt-1 px-1.5 py-0.5 border rounded text-[9px] inline-block bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400">
-                      {t('YTD Prorated')}
+                      Labor Financials sheet
                     </div>
                   </div>
                 </button>
@@ -441,16 +446,16 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                       <div className="text-lg font-bold text-gray-900 dark:text-white">{formatCurrency(sgaOtherTotal)}</div>
                       <span className="text-xs font-semibold text-orange-500">{sgaTotal > 0 ? ((sgaOtherTotal / sgaTotal) * 100).toFixed(1) : '0'}%</span>
                     </div>
-                    <div className="text-[10px] text-gray-400 dark:text-gray-500">{t('Team Ops')} · {t('Marketing')} · {t('Office')} · {t('Utilities & Maint.')} · {t('Financial')} · {t('Contingencies')}</div>
+                    <div className="text-[10px] text-gray-400 dark:text-gray-500">{generalGroups.length ? generalGroups.map(group => t(group.name)).join(' · ') : t('No costs recorded YTD')}</div>
                     <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}</div>
                     <div className={`mt-1 px-1.5 py-0.5 border rounded text-[9px] inline-block ${
                       hasDynamic ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400' : 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
                     }`}>
-                      {hasDynamic ? t('Google Sheet') : t('Monthly Actuals')}
+                      Ledger
                     </div>
                   </div>
                 </button>
-                {vbPnl && vbPnl.sgaSections && vbPnl.sgaSections.length > 0 && (
+                {(
                   <button
                     onClick={() => setActiveModule('vb_sga')}
                     className={`text-left p-5 rounded-xl border transition-all hover:shadow-lg cursor-pointer ${
@@ -465,12 +470,12 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                     </div>
                     <div className="mt-2 space-y-2">
                       <div className="flex items-baseline gap-2">
-                        <div className="text-lg font-bold text-gray-900 dark:text-white">{formatCurrency(Math.round(vbPnl.sgaSections.reduce((s, sec) => s + sec.total, 0)))}</div>
+                        <div className="text-lg font-bold text-gray-900 dark:text-white">{formatCurrency(Math.round(vbPnl?.sgaSections.reduce((s, sec) => s + sec.total, 0) || 0))}</div>
                       </div>
-                      <div className="text-[10px] text-gray-400 dark:text-gray-500">{vbPnl.sgaSections.map(s => s.label).join(' · ')}</div>
+                      <div className="text-[10px] text-gray-400 dark:text-gray-500">{costLineSubtitle(vbPnl?.sgaSections.map(row => ({ name: row.label, total: row.total })), t, 2)}</div>
                       <div className="text-[10px] text-gray-400 dark:text-gray-500">{period}</div>
                       <div className="mt-1 px-1.5 py-0.5 border rounded text-[9px] inline-block bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400">
-                        {t('Google Sheet')}
+                        Ledger
                       </div>
                     </div>
                   </button>
@@ -489,7 +494,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
         ) : activeModule === 'merchandising' ? (
           <MerchandisingCostDashboard costLines={costData?.merchandising} period={period} />
         ) : activeModule === 'sga_labor' ? (
-          <LaborCostDashboard professionalServices={costData?.professional_services} />
+          <LaborCostDashboard financials={laborFinancials} />
         ) : activeModule === 'sga_other' ? (
           <SGACombinedDashboard costData={costData || undefined} period={period} />
         ) : activeModule === 'ebp' ? (

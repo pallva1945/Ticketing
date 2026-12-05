@@ -9,12 +9,12 @@ import { parseBopsSheetData } from './BOpsDashboard';
 import { parseVenueOpsSheetData } from './VenueOpsDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
 import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
+import { costCenterTotals } from '../utils/costFinancials';
 
 const formatCurrency = (val: number) => `€${Math.abs(val).toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
 const formatCurrencySign = (val: number) => val < 0 ? `(${formatCurrency(val)})` : formatCurrency(val);
 
 const VB_SGA_DEFAULT = 148459;
-const BOPS_COS = 1691290;
 
 interface Vertical {
   id: string;
@@ -56,10 +56,16 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const [financeError, setFinanceError] = useState('');
   const [financeLoading, setFinanceLoading] = useState(true);
   const [financeMonths, setFinanceMonths] = useState<string[]>([]);
+  const [bopsCostYTD, setBopsCostYTD] = useState(0);
+  const [laborCostYTD, setLaborCostYTD] = useState(0);
 
   useEffect(() => {
-    let remaining = 4;
+    let remaining = 5;
     const finish = () => { if (--remaining === 0) setFinanceLoading(false); };
+    readFinanceLedger('/api/costs/financial-summary').then(res => {
+      setBopsCostYTD(res.bops);
+      setLaborCostYTD(res.labor);
+    }).catch(error => setFinanceError(error.message)).finally(finish);
     readFinanceLedger('/api/costs/data')
       .then(res => {
         if (res.success && res.data) {
@@ -111,7 +117,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   }, []);
 
   if (financeLoading) return <div className="p-8 text-gray-500">Loading finance ledger…</div>;
-  if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
+  if (financeError) return <div role="alert" className="p-8 text-red-600">Cost financials unavailable: {financeError}</div>;
   const hasCsv = !!costData;
   const dataMonthCount = hasCsv ? (Object.values(costData).find(v => v?.[0]))?.[0]?.values.length || 6 : 6;
   const period = financePeriodLabel(financeMonths);
@@ -121,7 +127,6 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const dynMerchCos = hasCsv && costData.merchandising ? Math.round(sectionTotal(costData.merchandising)) : 81849;
   const dynVenueOpsCos = hasCsv && costData.venue_ops ? Math.round(sectionTotal(costData.venue_ops)) : 49877;
 
-  const dynProfServices = hasCsv && costData.professional_services ? Math.round(sectionTotal(costData.professional_services)) : 53185;
   const dynTeamOps = hasCsv && costData.team_ops ? Math.round(sectionTotal(costData.team_ops)) : 189691;
   const dynMarketing = hasCsv && costData.marketing ? Math.round(sectionTotal(costData.marketing)) : 40726;
   const dynOffice = hasCsv && costData.office ? Math.round(sectionTotal(costData.office)) : 36646;
@@ -129,8 +134,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const dynFinancial = hasCsv && costData.financial ? Math.round(sectionTotal(costData.financial)) : 8375;
   const dynContingencies = hasCsv && costData.contingencies ? Math.round(sectionTotal(costData.contingencies)) : 6410;
 
-  const laborProrated = Math.round(511145 * 6 / 12) + dynProfServices;
-  const sharedSga = laborProrated + dynTeamOps + dynMarketing + dynOffice + dynUtilities + dynFinancial + dynContingencies;
+  const sharedSga = costCenterTotals(costData || {}, bopsCostYTD, laborCostYTD).sga;
 
   const vbSales = vbPnl ? Math.round(vbPnl.revenueSections.reduce((s, sec) => s + sec.total, 0)) : 0;
   const vbCos = vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : 0;
@@ -138,7 +142,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const TOTAL_SGA = sharedSga + vbSga;
 
   const VERTICALS: Vertical[] = [
-    { id: 'gameday_bops', labelKey: 'GameDay & BOps', color: '#ef4444', sales: 1177289 + bopsYTD, cos: dynGamedayCos + BOPS_COS, sgaPct: 0.60, sgaFixed: null },
+    { id: 'gameday_bops', labelKey: 'GameDay & BOps', color: '#ef4444', sales: 1177289 + bopsYTD, cos: dynGamedayCos + bopsCostYTD, sgaPct: 0.60, sgaFixed: null },
     { id: 'sponsorship', labelKey: 'Sponsorship', color: '#f97316', sales: 1097254, cos: dynSponsorshipCos, sgaPct: 0.30, sgaFixed: null },
     { id: 'merchandising', labelKey: 'Merchandising', color: '#3b82f6', sales: merchSales, cos: dynMerchCos, sgaPct: 0.05, sgaFixed: null },
     { id: 'venue_ops', labelKey: 'Venue Ops', color: '#8b5cf6', sales: venueOpsYTD, cos: dynVenueOpsCos, sgaPct: 0.05, sgaFixed: null },

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 
 /** Execute the actual pure frontend parser prefixes; UI imports are inert stubs. */
-export function loadFinanceParser(file, end, name) {
+export function loadFinanceParser(file, end, name, overrides = {}) {
   const source = fs.readFileSync(new URL(`../src/components/${file}.tsx`, import.meta.url), 'utf8').split(end)[0];
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const dependencies = [];
@@ -15,8 +15,8 @@ export function loadFinanceParser(file, end, name) {
     }
   }
   const body = source.replace(/import[\s\S]*?from\s+['"][^'"]+['"];?/g, '').replace(/^export /gm, '');
-  const compiled = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  return new Function(...dependencies, `${compiled}\nreturn ${name};`)(...dependencies.map(() => () => null));
+  const compiled = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React } }).outputText;
+  return new Function(...dependencies, `${compiled}\nreturn ${name};`)(...dependencies.map(name => overrides[name] ?? (() => null)));
 }
 
 export const parseVb = loadFinanceParser('VareseBasketballDashboard', 'const COLORS =', 'parseVbPnlSheetData');

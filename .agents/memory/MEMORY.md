@@ -11,7 +11,7 @@
 - [CRM fixture scope](crm-fixture-scope.md) — repeated opponents are distinct matches; filter by match season, not purchase date.
 - [CRM full-season capacity](crm-full-season-capacity.md) — validate subscription names against real events; partial subscriptions and packs must retain historical Flexible classification.
 - [Complete CRM snapshots](crm-complete-snapshots.md) — full local search needs coherent complete detail; future detail pagination must move filtering and search together.
-- [BOPs cost source access](bops-cost-source-access.md) — Google Sheet configuration and manual refresh are owner-only and distinct from revenue and SG&A sources.
+- [BOPs cost source access](bops-cost-source-access.md) — source configuration stays owner-only; the user replaced manual Update with automatic cached reads.
 - [Preview authentication diagnostics](preview-auth-diagnostics.md) — diagnose Google sign-in at the real HTTPS preview origin; localhost capture errors can be misleading.
 - [Preview hot-reload verification](preview-hot-reload.md) — shared translation edits can briefly fail during hot reload; distinguish those errors from fresh-load failures.
 - [Played-game performance](played-game-performance.md) — upcoming games stay accessible for sales monitoring but must not distort Ticketing, GameDay, or Executive performance.

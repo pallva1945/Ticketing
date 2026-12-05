@@ -4,58 +4,13 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import type { BopsCostSeasonData as SeasonData, BopsCostCategory as CategoryLine } from '../utils/bopsCostSheet';
+import { financePeriodLabel } from '../utils/financeLedgerClient';
 
 const formatCurrency = (val: number) => `€${val.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
 const formatPct = (val: number) => `${val.toFixed(1)}%`;
+const share = (value: number, total: number) => total ? value / total * 100 : 0;
 
 type Season = string;
-
-const HISTORICAL_FALLBACK: SeasonData[] = [
-  {
-    season: '22/23',
-    players: { name: 'Players', salaries: 840345, taxes: 668649, agents: 84871, relatedCost: 283750, total: 1877615 },
-    coaches: { name: 'Coaches', salaries: 178000, taxes: 223000, agents: 14800, relatedCost: 54000, total: 469800 },
-    management: { name: 'Management', salaries: 101000, taxes: 110191, agents: 0, relatedCost: 27500, total: 238691 },
-    staff: { name: 'Staff', salaries: 80792, taxes: 54365, agents: 0, relatedCost: 17500, total: 152657 },
-    anr: { personnel: 62357, softServices: 29000, total: 91357 },
-    luxuryTax: 0,
-    totalBops: 2830120,
-    netSalaryRatio: 0.30,
-  },
-  {
-    season: '23/24',
-    players: { name: 'Players', salaries: 958586, taxes: 688176, agents: 113364, relatedCost: 347051, total: 2107177 },
-    coaches: { name: 'Coaches', salaries: 156802, taxes: 118049, agents: 11033, relatedCost: 66182, total: 352066 },
-    management: { name: 'Management', salaries: 56000, taxes: 26060, agents: 0, relatedCost: 26000, total: 108060 },
-    staff: { name: 'Staff', salaries: 82133, taxes: 8021, agents: 0, relatedCost: 12660, total: 102814 },
-    anr: { personnel: 94225, softServices: 79025, total: 173250 },
-    luxuryTax: 0,
-    totalBops: 2843367,
-    netSalaryRatio: 0.34,
-  },
-  {
-    season: '24/25',
-    players: { name: 'Players', salaries: 1206569, taxes: 943136, agents: 190323, relatedCost: 494882, total: 2834910 },
-    coaches: { name: 'Coaches', salaries: 212277, taxes: 160142, agents: 21565, relatedCost: 59352, total: 453335 },
-    management: { name: 'Management', salaries: 110408, taxes: 75226, agents: 0, relatedCost: 32014, total: 217648 },
-    staff: { name: 'Staff', salaries: 78169, taxes: 9251, agents: 3000, relatedCost: 16488, total: 106908 },
-    anr: { personnel: 54504, softServices: 24416, total: 78920 },
-    luxuryTax: 40000,
-    totalBops: 3731721,
-    netSalaryRatio: 0.32,
-  },
-  {
-    season: '25/26',
-    players: { name: 'Players', salaries: 1463535, taxes: 1062374, agents: 160754, relatedCost: 424178, total: 3110841 },
-    coaches: { name: 'Coaches', salaries: 176700, taxes: 169078, agents: 14200, relatedCost: 49383, total: 409361 },
-    management: { name: 'Management', salaries: 75000, taxes: 57858, agents: 0, relatedCost: 40785, total: 173643 },
-    staff: { name: 'Staff', salaries: 87000, taxes: 32890, agents: 3300, relatedCost: 15666, total: 138856 },
-    anr: { personnel: 59500, softServices: 57525, total: 117025 },
-    luxuryTax: 40000,
-    totalBops: 3989726,
-    netSalaryRatio: 0.37,
-  },
-];
 
 const CATEGORY_COLORS: Record<string, string> = {
   Players: '#ef4444',
@@ -81,6 +36,8 @@ export const BOpsCostDashboard: React.FC = () => {
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [publishedPeriods, setPublishedPeriods] = useState<string[]>([]);
+  const [accruedMonths, setAccruedMonths] = useState(0);
   const [sheetId, setSheetId] = useState('');
   const [sheetName, setSheetName] = useState('');
   const [configured, setConfigured] = useState(false);
@@ -100,6 +57,8 @@ export const BOpsCostDashboard: React.FC = () => {
       if (!response.ok || !result.success) throw new Error(result.message || 'Could not load BOPs data.');
       setServerSeasons(Array.isArray(result.data) ? result.data : null);
       setUpdatedAt(result.updatedAt || null);
+      setPublishedPeriods(result.periods || []);
+      setAccruedMonths(result.months ?? 0);
     } catch (error) {
       setServerSeasons([]);
       setDataError(error instanceof Error ? error.message : 'Could not load BOPs data.');
@@ -154,6 +113,7 @@ export const BOpsCostDashboard: React.FC = () => {
       setConfigured(Boolean(result.sheetId || formSheetId.trim()));
       setShowConfig(false);
       setFeedback({ kind: 'success', text: 'Google Sheet source saved.' });
+      await loadSeasons();
     } catch (error) {
       setFeedback({ kind: 'error', text: error instanceof Error ? error.message : 'Could not save sheet configuration.' });
     } finally {
@@ -161,32 +121,7 @@ export const BOpsCostDashboard: React.FC = () => {
     }
   };
 
-  const syncSheet = async () => {
-    if (!configured || syncing) return;
-    setSyncing(true);
-    setFeedback(null);
-    try {
-      const response = await fetch('/api/costs/bops/sync-sheet', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success || !Array.isArray(result.data)) throw new Error(result.message || 'Sheet update failed.');
-      setServerSeasons(result.data);
-      setUpdatedAt(result.updatedAt || new Date().toISOString());
-      setDataError('');
-      setFeedback({ kind: 'success', text: 'BOPs data updated from Google Sheets.' });
-    } catch (error) {
-      setFeedback({ kind: 'error', text: error instanceof Error ? error.message : 'Sheet update failed.' });
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const seasons = serverSeasons ?? HISTORICAL_FALLBACK;
-  const usingFallback = serverSeasons === null;
+  const seasons = serverSeasons ?? [];
   const seasonOptions = Array.from(new Set([...seasons.map(s => s.season), '26/27']))
     .sort((a, b) => {
       const [ay, am] = a.split('/').map(Number);
@@ -216,7 +151,9 @@ export const BOpsCostDashboard: React.FC = () => {
   const current = currentIdx >= 0 ? seasons[currentIdx] : null;
   const previous = currentIdx > 0 ? seasons[currentIdx - 1] : null;
 
-  const yoyChange = current && previous ? ((current.totalBops - previous.totalBops) / previous.totalBops) * 100 : null;
+  // Compare equal accrual windows, rather than partial current YTD against a full prior season.
+  const priorYtd = previous ? previous.totalBops * accruedMonths / 10 : 0;
+  const yoyChange = current && selectedSeason === '26/27' && priorYtd ? ((current.totalBops - priorYtd) / priorYtd) * 100 : null;
 
   const pieData = current ? [
     { name: t('Players'), value: current.players.total, color: CATEGORY_COLORS.Players },
@@ -244,10 +181,10 @@ export const BOpsCostDashboard: React.FC = () => {
   }));
 
   const categories: { key: string; icon: any; data: CategoryLine; pct: number }[] = current ? [
-    { key: 'Players', icon: Users, data: current.players, pct: (current.players.total / current.totalBops) * 100 },
-    { key: 'Coaches', icon: Briefcase, data: current.coaches, pct: (current.coaches.total / current.totalBops) * 100 },
-    { key: 'Management', icon: UserCog, data: current.management, pct: (current.management.total / current.totalBops) * 100 },
-    { key: 'Staff', icon: UsersRound, data: current.staff, pct: (current.staff.total / current.totalBops) * 100 },
+    { key: 'Players', icon: Users, data: current.players, pct: share(current.players.total, current.totalBops) },
+    { key: 'Coaches', icon: Briefcase, data: current.coaches, pct: share(current.coaches.total, current.totalBops) },
+    { key: 'Management', icon: UserCog, data: current.management, pct: share(current.management.total, current.totalBops) },
+    { key: 'Staff', icon: UsersRound, data: current.staff, pct: share(current.staff.total, current.totalBops) },
   ] : [];
 
   const stackedBarData = seasons.map(s => ({
@@ -269,7 +206,7 @@ export const BOpsCostDashboard: React.FC = () => {
           </div>
           <div>
             <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('BOps — Cost Structure')}</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Basketball Operations')} · {t('Full Season Cost Analysis')}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Basketball Operations')} · {financePeriodLabel(publishedPeriods)} · YTD {accruedMonths}/10 · BOps Financial sheet</p>
           </div>
         </div>
         <div className="flex flex-col sm:items-end gap-2">
@@ -278,9 +215,6 @@ export const BOpsCostDashboard: React.FC = () => {
               <button type="button" onClick={openConfig} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
                 <Settings size={14} /> Configure Sheet
               </button>
-              <button type="button" onClick={() => void syncSheet()} disabled={!configured || syncing || dataLoading} title={!configured ? 'Configure a Google Sheet first' : 'Update BOPs data'} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50">
-                <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Updating…' : 'Update'}
-              </button>
             </>}
             {seasonSelector}
           </div>
@@ -288,7 +222,6 @@ export const BOpsCostDashboard: React.FC = () => {
         </div>
       </div>
 
-      {usingFallback && !dataLoading && <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/15 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">Historical fallback · unsynced data. Import a sheet snapshot to replace these figures.</div>}
       {dataError && <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"><AlertCircle size={14} />{dataError}<button onClick={() => void loadSeasons()} className="ml-auto font-semibold underline">Retry</button></div>}
       {feedback && <div role={feedback.kind === 'error' ? 'alert' : 'status'} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${feedback.kind === 'error' ? 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300' : 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'}`}>{feedback.kind === 'success' ? <Check size={14} /> : <AlertCircle size={14} />}{feedback.text}<button aria-label="Dismiss message" onClick={() => setFeedback(null)} className="ml-auto"><X size={14} /></button></div>}
 
@@ -317,7 +250,7 @@ export const BOpsCostDashboard: React.FC = () => {
       </div> : !current ? <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-8 text-center">
         <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-500"><FileSpreadsheet size={18} /></div>
         <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t('No data available')} — {selectedSeason}</h3>
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{configured ? 'Use Update to import the configured financial sheet.' : 'No imported financial snapshot is available for this season.'}</p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">The live Financial sheet contains no data for this season.</p>
       </div> : <>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-5">
@@ -332,11 +265,6 @@ export const BOpsCostDashboard: React.FC = () => {
               <span>{yoyChange > 0 ? '+' : ''}{formatPct(yoyChange)} {t('vs prior season')}</span>
             </div>
           )}
-          {usingFallback && selectedSeason === '25/26' && (
-            <div className="mt-2 px-1.5 py-0.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded text-[9px] text-amber-600 dark:text-amber-400 inline-block">
-              {t('Season Projection')}
-            </div>
-          )}
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-5">
@@ -344,7 +272,7 @@ export const BOpsCostDashboard: React.FC = () => {
             <Users size={13} />
             <span>{t('Player Cost Share')}</span>
           </div>
-          <div className="text-2xl font-bold text-gray-900 dark:text-white">{formatPct((current.players.total / current.totalBops) * 100)}</div>
+          <div className="text-2xl font-bold text-gray-900 dark:text-white">{formatPct(share(current.players.total, current.totalBops))}</div>
           <div className="text-xs text-gray-500 dark:text-gray-400 mt-2">{formatCurrency(current.players.total)} {t('of')} {formatCurrency(current.totalBops)}</div>
         </div>
 
@@ -379,7 +307,7 @@ export const BOpsCostDashboard: React.FC = () => {
             {pieData.map((item) => (
               <div key={item.name} className="flex items-center gap-1.5 text-[11px] text-gray-600 dark:text-gray-400">
                 <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                {item.name} ({formatPct((item.value / current.totalBops) * 100)})
+                {item.name} ({formatPct(share(item.value, current.totalBops))})
               </div>
             ))}
           </div>
@@ -466,7 +394,7 @@ export const BOpsCostDashboard: React.FC = () => {
               </div>
               <div>
                 <span className="text-sm font-semibold text-gray-800 dark:text-white">{t('A&R')}</span>
-                <span className="text-xs text-gray-400 ml-2">{formatPct((current.anr.total / current.totalBops) * 100)} {t('of total')}</span>
+                <span className="text-xs text-gray-400 ml-2">{formatPct(share(current.anr.total, current.totalBops))} {t('of total')}</span>
               </div>
             </div>
             <span className="text-lg font-bold text-gray-900 dark:text-white">{formatCurrency(current.anr.total)}</span>

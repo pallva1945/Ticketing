@@ -1,12 +1,13 @@
 import type express from 'express';
 import { fetchFinanceSiteLines } from '../src/services/bigQueryService';
+import { loadFinanceLedger } from './financeLedgerStore';
 import {
   buildFinanceCostData, buildFinanceRevenueRows, createFinanceLedgerCache,
   FINANCE_MODULE_TABS, FINANCE_SOURCE_MESSAGE, financePeriods,
 } from './financeLedger';
 
 export function registerFinanceLedgerRoutes(app: express.Application, fetchRows = fetchFinanceSiteLines) {
-  const load = createFinanceLedgerCache(fetchRows);
+  const load = fetchRows === fetchFinanceSiteLines ? loadFinanceLedger : createFinanceLedgerCache(fetchRows);
   const retired: express.RequestHandler = (_req, res) => {
     res.status(410).json({ success: false, message: FINANCE_SOURCE_MESSAGE });
   };

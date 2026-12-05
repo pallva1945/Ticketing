@@ -7,8 +7,9 @@ import { MarketingCostDashboard } from './MarketingCostDashboard';
 import { OfficeCostDashboard } from './OfficeCostDashboard';
 import { UtilitiesCostDashboard } from './UtilitiesCostDashboard';
 import { FinancialCostDashboard } from './FinancialCostDashboard';
+import { costLineSubtitle } from '../utils/costFinancials';
 
-type SGASubModule = 'overview' | 'team_ops' | 'marketing' | 'office' | 'utilities' | 'financial' | 'contingencies';
+type SGASubModule = 'overview' | 'team_ops' | 'marketing' | 'office' | 'utilities' | 'financial' | 'contingencies' | 'professional_services';
 
 const formatCurrency = (val: number) => `€${val.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
 
@@ -26,6 +27,7 @@ const DEFAULT_SUB_MODULES: { id: SGASubModule; labelKey: string; icon: any; amou
   { id: 'utilities', labelKey: 'Utilities & Maint.', icon: Zap, amount: 89117, detailFn: (t) => `${t('Utilities')}: 37.3% · ${t('Maintenance')}: 36.3%` },
   { id: 'financial', labelKey: 'Financial', icon: DollarSign, amount: 8375, detailFn: (t) => `${t('Bank Charges')}: 92.3% · 4 ${t('categories')}` },
   { id: 'contingencies', labelKey: 'Contingencies', icon: AlertTriangle, amount: 6410, detailFn: () => '' },
+  { id: 'professional_services', labelKey: 'Professional Services', icon: Building2, amount: 0, detailFn: () => '' },
 ];
 
 interface SGACombinedDashboardProps {
@@ -44,12 +46,12 @@ export const SGACombinedDashboard: React.FC<SGACombinedDashboardProps> = ({ cost
     if (costData && costData[sectionKey]) {
       const lines = costData[sectionKey];
       const total = lines.reduce((s, l) => s + l.total, 0);
-      return { ...mod, amount: Math.round(total), detailFn: () => `${lines.length} ${t('categories')}` };
+      return { ...mod, amount: total, detailFn: () => costLineSubtitle(lines, t) };
     }
     return mod;
   });
 
-  const TOTAL_SGA_OTHER = SUB_MODULES.filter(m => m.amount > 0).reduce((s, m) => s + m.amount, 0);
+  const TOTAL_SGA_OTHER = SUB_MODULES.reduce((s, m) => s + m.amount, 0);
   const sorted = [...SUB_MODULES].sort((a, b) => b.amount - a.amount);
 
   return (
@@ -64,7 +66,7 @@ export const SGACombinedDashboard: React.FC<SGACombinedDashboardProps> = ({ cost
         </div>
         <div className="ml-auto text-right">
           <div className="text-xl font-bold text-orange-600">{formatCurrency(TOTAL_SGA_OTHER)}</div>
-          <div className="text-[10px] text-gray-400">6 {t('categories')}</div>
+          <div className="text-[10px] text-gray-400">{SUB_MODULES.filter(mod => mod.amount !== 0).length} {t('categories')} · Ledger</div>
         </div>
       </div>
 
@@ -155,8 +157,8 @@ export const SGACombinedDashboard: React.FC<SGACombinedDashboardProps> = ({ cost
         <UtilitiesCostDashboard costLines={costData?.utilities} period={period} />
       ) : activeSub === 'financial' ? (
         <FinancialCostDashboard costLines={costData?.financial} period={period} />
-      ) : activeSub === 'contingencies' ? (
-        costData?.contingencies && costData.contingencies.length > 0 ? (
+      ) : (activeSub === 'contingencies' || activeSub === 'professional_services') ? (
+        activeSub === 'contingencies' && costData?.contingencies && costData.contingencies.length > 0 ? (
           <div className="space-y-6 animate-fade-in">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-orange-100 dark:bg-orange-900/20 rounded-xl">
@@ -217,6 +219,19 @@ export const SGACombinedDashboard: React.FC<SGACombinedDashboardProps> = ({ cost
                 </table>
               </div>
             </div>
+          </div>
+        ) : activeSub === 'professional_services' ? (
+          <div className={`rounded-xl border p-5 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'}`}>
+            <h2 className="font-bold text-gray-800 dark:text-white mb-4">{t('Professional Services')} · Ledger</h2>
+            {(costData?.professional_services || []).length ? (
+              <table className="w-full text-sm"><thead><tr className="text-gray-500"><th className="py-2 text-left">{t('Category')}</th><th className="py-2 text-right">YTD</th></tr></thead>
+                <tbody>{costData!.professional_services.map(line => (
+                  <tr key={line.name} className="border-t dark:border-gray-800 text-gray-700 dark:text-gray-300">
+                    <td className="py-3">{t(line.name)}</td><td className="py-3 text-right tabular-nums">{formatCurrency(line.total)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            ) : <p className="text-gray-500">{t('No costs recorded YTD')}</p>}
           </div>
         ) : (
           <div className={`rounded-xl border p-12 text-center ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-200'}`}>

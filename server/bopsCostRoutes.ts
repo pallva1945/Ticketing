@@ -1,24 +1,19 @@
 import type express from 'express';
 import { authenticateAdmin, authenticateUser } from './adminRoutes.js';
 import { getSetting, setSetting, getUserByEmail, getUserPermissions } from './db.js';
-import { getUncachableGoogleSheetClient } from './googleSheets.js';
-import { normalizeBopsSheetConfig, parseBopsCostSheet } from '../src/utils/bopsCostSheet.js';
+import { normalizeBopsSheetConfig } from '../src/utils/bopsCostSheet.js';
+import { costFinancialReaders } from './costFinancialSheets.js';
 
 const CONFIG_KEY = 'bops_cost_sheet_config';
-const DATA_KEY = 'bops_cost_sheet_snapshot';
 const defaultDependencies = {
   authenticateAdmin, authenticateUser, getSetting, setSetting, getUserByEmail, getUserPermissions,
-  readRows: async (config: { sheetId: string; sheetName: string }) => {
-    const sheets = await getUncachableGoogleSheetClient();
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: config.sheetId, range: `'${config.sheetName.replace(/'/g, "''")}'`,
-    });
-    return response.data.values || [];
-  },
+  loadBops: () => costFinancialReaders.bops(),
+  loadLabor: () => costFinancialReaders.labor(),
+  clearBops: () => costFinancialReaders.clearBops(),
 };
 export function registerBopsCostRoutes(app: express.Application, overrides: Partial<typeof defaultDependencies> = {}) {
   const deps = { ...defaultDependencies, ...overrides };
-  app.get('/api/costs/bops/data', async (req, res) => {
+  const readFinancials = (kind: 'bops' | 'labor' | 'summary'): express.RequestHandler => async (req, res) => {
     const auth = deps.authenticateUser(req);
     if (!auth) { res.status(401).json({ success: false, message: 'Not authenticated' }); return; }
     try {
@@ -26,15 +21,26 @@ export function registerBopsCostRoutes(app: express.Application, overrides: Part
       if (!user || user.status !== 'active' || (user.expires_at && new Date(user.expires_at) < new Date())) {
         res.status(403).json({ success: false, message: 'Your access is not active' }); return;
       }
-      if (user.access_level !== 'full' && !(await deps.getUserPermissions(user.id)).includes('cost')) {
+      const allowedPages = kind === 'summary' ? ['cost', 'pnl'] : ['cost'];
+      if (user.access_level !== 'full' && !(await deps.getUserPermissions(user.id)).some(page => allowedPages.includes(page))) {
         res.status(403).json({ success: false, message: 'Cost Center access required' }); return;
       }
-      const saved = await deps.getSetting(DATA_KEY);
-      res.json({ success: true, ...(saved ? JSON.parse(saved) : { data: null, updatedAt: null }) });
-    } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message || 'Could not load BOps costs.' });
+      let data;
+      if (kind === 'summary') {
+        const [bops, labor] = await Promise.all([deps.loadBops(), deps.loadLabor()]);
+        const current = bops.data.find(row => row.season === '26/27');
+        if (!current) throw new Error('No BOps financials.');
+        data = { success: true, bops: current.totalBops, labor: labor.data.totals.total, cutoff: bops.cutoff };
+      } else data = await (kind === 'bops' ? deps.loadBops() : deps.loadLabor());
+      res.set('Cache-Control', 'private, no-store').json(data);
+    } catch {
+      // In particular, never serialize provider errors that might contain Labor rows.
+      res.status(503).json({ success: false, message: `Could not read ${kind === 'bops' ? 'BOps Financial sheet' : 'Labor Financials sheet'} or the published finance cut-off. No fallback data is used.` });
     }
-  });
+  };
+  app.get('/api/costs/bops/data', readFinancials('bops'));
+  app.get('/api/costs/labor/data', readFinancials('labor'));
+  app.get('/api/costs/financial-summary', readFinancials('summary'));
   app.get('/api/costs/bops/sheet-config', async (req, res) => {
     if (!deps.authenticateAdmin(req, res)) return;
     try {
@@ -51,6 +57,7 @@ export function registerBopsCostRoutes(app: express.Application, overrides: Part
     catch (error: any) { res.status(400).json({ success: false, message: error.message }); return; }
     try {
       await deps.setSetting(CONFIG_KEY, JSON.stringify(config));
+      deps.clearBops();
       res.json({ success: true, ...config });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message || 'Could not save sheet configuration.' });
@@ -58,22 +65,6 @@ export function registerBopsCostRoutes(app: express.Application, overrides: Part
   });
   app.post('/api/costs/bops/sync-sheet', async (req, res) => {
     if (!deps.authenticateAdmin(req, res)) return;
-    try {
-      const saved = await deps.getSetting(CONFIG_KEY);
-      if (!saved) { res.status(400).json({ success: false, message: 'Configure the BOps cost sheet first.' }); return; }
-      const config = JSON.parse(saved);
-      const rows = await deps.readRows(config);
-      let data;
-      try { data = parseBopsCostSheet(rows); }
-      catch (error: any) { res.status(422).json({ success: false, message: error.message }); return; }
-      const snapshot = { data, updatedAt: new Date().toISOString() };
-      // Validate everything before replacing the saved snapshot. A failed refresh
-      // must leave the last successfully imported financial figures intact.
-      await deps.setSetting(DATA_KEY, JSON.stringify(snapshot));
-      res.json({ success: true, ...snapshot });
-    } catch (error: any) {
-      console.error('BOps cost sheet sync failed:', error.message);
-      res.status(500).json({ success: false, message: 'Could not read the BOps cost sheet. Check its sharing permissions, tab name and Google Sheets connection.' });
-    }
+    res.status(410).json({ success: false, message: 'BOps costs are read live from the Financial sheet with a 10-minute cache. Manual updates are retired.' });
   });
 }
