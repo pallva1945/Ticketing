@@ -423,6 +423,21 @@ const UI_IT: Record<string, string> = {
   'Choose a case, movement or decision': 'Scegli un caso, un movimento o una decisione',
   'Unknown decision': 'Decisione sconosciuta',
   'Change cancelled': 'Modifica annullata',
+  // Workload strip (task names come from the view in English and are not translated)
+  'Workload': 'Carico di lavoro',
+  'Hours needed': 'Ore necessarie',
+  'Hours done': 'Ore fatte',
+  'Hours left': 'Ore rimanenti',
+  'Calculated hours, not measured': 'Ore calcolate, non misurate',
+  'Workload not available': 'Carico di lavoro non disponibile',
+  'No workload data yet.': 'Nessun dato sul carico di lavoro.',
+  'Show workload detail': 'Mostra il dettaglio del carico di lavoro',
+  'Hide workload detail': 'Nascondi il dettaglio del carico di lavoro',
+  'Tasks in {month}': 'Attività di {month}',
+  'Task': 'Attività',
+  'Units done / needed': 'Unità fatte / necessarie',
+  'Minutes per unit': 'Minuti per unità',
+  'No task detail for this month.': 'Nessun dettaglio attività per questo mese.',
 };
 
 const MONTHS = {

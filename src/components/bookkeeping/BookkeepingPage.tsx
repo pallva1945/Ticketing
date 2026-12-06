@@ -15,6 +15,7 @@ import { EntryGroups } from './EntryGroups';
 import { MovementDrawer } from './MovementDrawer';
 import { MovementDetailView } from './MovementDetail';
 import { ReviewProgress, workingMonth } from './ReviewProgress';
+import { WorkloadStrip } from './WorkloadStrip';
 import { displayAmount, formatAmount } from '../../utils/bookkeepingFormat';
 import { useBk } from './useBk';
 import { PublishedCancelled } from './publishedConfirm';
@@ -319,6 +320,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
           {header}
+
+          <WorkloadStrip workingMonth={wm} />
 
           <nav role="tablist" className="flex gap-6 border-b border-gray-200 dark:border-gray-800">
             {tabButton('review', t('Review'), <BookOpenCheck size={16} />)}

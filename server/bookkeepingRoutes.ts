@@ -4,14 +4,17 @@ import { getUserByEmail, getUserPermissions, getUserNamesByEmails } from './db.j
 import { checkBookkeepingAccess, type BookkeepingAccessDeps, type BookkeepingUser } from './bookkeepingAccess';
 import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingStore';
 import crypto from 'crypto';
+import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
 import { makePublishedGuard, presentCase, registerCaseRoutes, withDecidedNamesFor } from './bookkeepingCaseRoutes';
 import { AI_VERDICTS, BK_BULK_LIMIT, BK_EXPLANATION_MAX, BK_EXPORT_LIMIT, BK_FEEDBACK_COMMENT_MAX, BK_PAGE_SIZE, parseFilters, toCsv, type AiVerdict } from './bookkeepingQuery';
 
 const SUMMARY_TTL_MS = 60_000;
 const FACETS_TTL_MS = 10 * 60_000;
+const WORKLOAD_TTL_MS = 10 * 60_000;
 
 interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
+  loadWorkload: () => Promise<WorkloadResponse>;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
   now: () => number;
   newId?: () => string;
@@ -19,7 +22,7 @@ interface Deps extends BookkeepingAccessDeps {
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
-  store: bigQueryBookkeepingStore, now: () => Date.now(),
+  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, now: () => Date.now(),
 };
 
 /**
@@ -32,6 +35,8 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   // invalidated on every write. Responses themselves are never cached (no-store).
   const summaryCache = new Map<string, { at: number; value: unknown }>();
   let facetsCache: { at: number; value: unknown } | null = null;
+  // Read-only calculated hours; identical for every permitted user, never written by the app.
+  let workloadCache: { at: number; value: WorkloadResponse } | null = null;
   const published = makePublishedGuard(deps.store);
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
@@ -75,6 +80,17 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       if (!facetsCache || deps.now() - facetsCache.at > FACETS_TTL_MS) facetsCache = { at: deps.now(), value: await deps.store.facets() };
       res.json({ success: true, ...(facetsCache.value as object) });
     } catch (error) { fail(res, 'facets', error); }
+  }));
+
+  app.get('/api/bookkeeping/workload', guarded(async (_req, res) => {
+    try {
+      if (!workloadCache || deps.now() - workloadCache.at > WORKLOAD_TTL_MS) workloadCache = { at: deps.now(), value: await deps.loadWorkload() };
+      res.json({ success: true, months: workloadCache.value.months });
+    } catch (error) {
+      const code = (error as any)?.code ?? (error as any)?.errors?.[0]?.reason ?? 'unknown';
+      console.error(`[bookkeeping] workload failed (code: ${code})`);
+      res.status(503).json({ success: false, code: 'workload_unavailable' });
+    }
   }));
 
   app.get('/api/bookkeeping/summary', guarded(async (req, res) => {

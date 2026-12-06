@@ -123,6 +123,15 @@ export class BookkeepingError extends Error {
   constructor(message: string, public status: number, public code?: string, public months?: string[]) { super(message); }
 }
 
+// ---- Workload (read-only calculated hours) -------------------------------------
+export interface WorkloadTask {
+  taskType: string; taskName: string; unit: string;
+  minutesPerUnit: number; unitsNeeded: number; unitsDone: number;
+  hoursNeeded: number; hoursDone: number; hoursLeft: number;
+}
+export interface WorkloadMonth { period: string; hoursNeeded: number; hoursDone: number; hoursLeft: number; tasks: WorkloadTask[] }
+export interface WorkloadResponse { months: WorkloadMonth[] }
+
 export async function bkFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/bookkeeping${path}`, { credentials: 'include', ...init });
   const data = await res.json().catch(() => ({}));
