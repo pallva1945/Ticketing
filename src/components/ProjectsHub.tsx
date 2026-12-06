@@ -186,6 +186,9 @@ const campusText = (lang: string) => {
 const FLOORPLAN_IMGS = ['/campus/floorplan_rilazato.png', '/campus/floorplan_palestra.png', '/campus/floorplan_negozio.png'];
 const DOC_ICONS = [LayoutGrid, FileSignature, Banknote, FileCheck2, FileLock2];
 
+const ARENA_WALL_RENDER_1 = '/arena/wall/westminster-wall-render-1.jpg';
+const ARENA_WALL_RENDER_2 = '/arena/wall/westminster-wall-render-2.jpg';
+
 const arenaText = (lang: string) => {
   const isEN = lang === 'en';
   return {
@@ -221,6 +224,26 @@ const arenaText = (lang: string) => {
       { icon: '⭐', title: 'Westminster Fan', desc: 'Un programma fedeltà che premia la presenza durante la stagione, finanziato dal club.' },
       { icon: '🍔', title: 'Ingresso e Fan Zone', desc: 'Ingresso e accessi rinnovati, con una fan zone per cibo, bevande e merchandising prima della palla a due.' },
     ],
+    rendersTitle: isEN ? 'Renderings' : 'Rendering',
+    renders: [
+      {
+        src: ARENA_WALL_RENDER_1,
+        alt: isEN
+          ? 'Rendering of the Westminster Wall in the Curva Nord, full of Varese supporters with red and white flags'
+          : 'Rendering del Westminster Wall nella Curva Nord, pieno di tifosi di Varese con bandiere biancorosse',
+        caption: isEN ? 'The Westminster Wall on a matchday.' : 'Il Westminster Wall in una serata di partita.',
+      },
+      {
+        src: ARENA_WALL_RENDER_2,
+        alt: isEN
+          ? 'Rendering of the completed Curva Nord terrace, empty, behind the basket'
+          : 'Rendering della gradinata della Curva Nord completata, vuota, dietro il canestro',
+        caption: isEN ? 'The Curva Nord completed, before the fans arrive.' : "La Curva Nord completata, prima dell'arrivo dei tifosi.",
+      },
+    ],
+    rendersNote: isEN
+      ? 'Images are for illustration only; updated renders will follow.'
+      : 'Immagini a solo scopo illustrativo; seguiranno rendering aggiornati.',
     capacityTitle: isEN ? 'Arena Capacity Growth' : 'Crescita della Capienza',
     capacity: isEN ? [
       { value: '4,700', label: 'At takeover' },
@@ -380,17 +403,19 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       </header>
 
       <main>
-        <section className="bg-gradient-to-br from-blue-950 to-indigo-900 text-white">
-          <div className="max-w-7xl mx-auto px-6 py-20 md:py-28 text-center">
+        <section className="relative overflow-hidden bg-blue-950 text-white">
+          <img src={ARENA_WALL_RENDER_1} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-b from-blue-950/85 via-blue-950/75 to-indigo-950/90" />
+          <div className="relative max-w-7xl mx-auto px-6 py-20 md:py-28 text-center">
             <h1 className="text-3xl md:text-5xl lg:text-6xl font-black tracking-tight leading-tight mb-4">{tx.heroTitle}</h1>
             <p className="text-base md:text-lg text-blue-200/80 max-w-3xl mx-auto mb-8">{tx.heroDesc}</p>
             <a href="#arena-concept" onClick={(e) => scrollToSection(e, '#arena-concept')} className="inline-block bg-blue-600 text-white font-bold px-8 py-3.5 rounded-md hover:bg-blue-700 transition-all text-base shadow-lg">{tx.heroCTA}</a>
           </div>
-          <div className="max-w-5xl mx-auto px-6 pb-20 md:pb-28">
+          <div className="relative max-w-5xl mx-auto px-6 pb-20 md:pb-28">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {tx.kpis.map((kpi, i) => (
-                <div key={i} className="bg-white/5 border border-white/10 p-6 rounded-lg text-center hover:bg-white/10 hover:-translate-y-1 transition-all duration-300">
-                  <h3 className="text-blue-300/70 text-xs font-medium uppercase tracking-wider">{kpi.label}</h3>
+                <div key={i} className="bg-blue-950/40 backdrop-blur-sm border border-white/15 p-6 rounded-lg text-center hover:bg-blue-950/60 hover:-translate-y-1 transition-all duration-300">
+                  <h3 className="text-blue-200/80 text-xs font-medium uppercase tracking-wider">{kpi.label}</h3>
                   <p className={`text-3xl md:text-4xl font-bold mt-2 ${kpi.color}`}>{kpi.value}</p>
                 </div>
               ))}
@@ -412,6 +437,23 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+
+        <section id="arena-renderings" className="py-20 md:py-28 bg-gray-950">
+          <div className="max-w-5xl mx-auto px-6">
+            <div className="text-center max-w-3xl mx-auto mb-14">
+              <h2 id="renders-title" className={`text-3xl md:text-4xl font-extrabold text-white mb-4 ${fadeClass('renders-title')}`}>{tx.rendersTitle}</h2>
+            </div>
+            <div className="space-y-10">
+              {tx.renders.map((r, i) => (
+                <figure key={r.src} id={`render-${i}`} className={fadeClass(`render-${i}`)}>
+                  <img src={r.src} alt={r.alt} width={2576} height={i === 0 ? 1219 : 1218} loading="lazy" className="w-full h-auto rounded-xl shadow-2xl" />
+                  <figcaption className="mt-3 text-sm text-gray-300 text-center">{r.caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+            <p className="mt-8 text-xs text-gray-400 text-center">{tx.rendersNote}</p>
           </div>
         </section>
 
@@ -562,7 +604,6 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </section>
 
-        {/* TODO: add Westminster Wall renderings in /public/arena/wall/ when provided */}
       </main>
 
       <footer className="bg-gray-900 text-white">
@@ -911,7 +952,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({ onBackToWelcome }) => 
       title: t('Arena'),
       subtitle: 'The Westminster Wall',
       description: t('A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.'),
-      image: null as string | null,
+      image: ARENA_WALL_RENDER_1 as string | null,
       icon: Building2,
       color: 'blue',
       gradient: 'from-blue-600 to-indigo-600',
