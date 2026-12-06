@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Check, CheckCircle2, CircleDashed } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, CircleDashed, Clock3 } from 'lucide-react';
 import type { SummaryResponse } from './api';
 import { useBk } from './useBk';
 
@@ -34,7 +34,8 @@ export const ReviewProgress: React.FC<Props> = ({ summary, loading, activeMonth,
   if (!summary) return null;
   const { counters } = summary;
   const working = workingMonth(summary);
-  const overall = counters.total ? counters.reviewed / counters.total : 0;
+  const done = counters.reviewed + (counters.decided ?? 0);
+  const overall = counters.total ? done / counters.total : 0;
 
   const counter = (key: string, value: number, icon: React.ReactNode, tone: string) => {
     const active = activeStatus === key;
@@ -58,7 +59,7 @@ export const ReviewProgress: React.FC<Props> = ({ summary, loading, activeMonth,
         <div className="mb-2.5 flex items-baseline justify-between gap-3">
           <span className="text-xs font-medium uppercase tracking-wide text-gray-500">{t('Review progress by booked month')}</span>
           <span className="text-xs tabular-nums text-gray-500">
-            {n(counters.reviewed)} / {n(counters.total)} · {(overall * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%
+            {n(done)} / {n(counters.total)} · {(overall * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 })}%
           </span>
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -100,6 +101,7 @@ export const ReviewProgress: React.FC<Props> = ({ summary, loading, activeMonth,
       <div className="flex gap-3 overflow-x-auto">
         {counter('unreviewed', counters.unreviewed, <CircleDashed size={13} />, 'text-gray-500')}
         {counter('reviewed', counters.reviewed, <CheckCircle2 size={13} />, 'text-emerald-600 dark:text-emerald-400')}
+        {counter('decided', counters.decided ?? 0, <Clock3 size={13} />, 'text-sky-600 dark:text-sky-400')}
         {counter('changed_since_review', counters.changed_since_review, <AlertTriangle size={13} />, 'text-amber-600 dark:text-amber-400')}
       </div>
     </div>

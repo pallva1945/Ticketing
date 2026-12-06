@@ -18,16 +18,34 @@ export const BK_FEEDBACK_COMMENT_MAX = 1000;
  * registration no. + entry date). Registration numbers are reused, so the entry
  * key — not the registration number — defines "line X of Y".
  */
+export const BK_DECISIONS_TABLE = `\`${BK_DATASET}.bk_decisions\``;
+/** Latest row per decision id (the engine, Undo and replacements append rows; nothing is updated). */
+export const BK_DECISIONS_LATEST = `(SELECT * EXCEPT(rn) FROM (
+  SELECT d.*, ROW_NUMBER() OVER (PARTITION BY d.decision_id ORDER BY d.decided_at DESC, IFNULL(d.applied_at, d.decided_at) DESC) AS rn
+  FROM ${BK_DECISIONS_TABLE} d) WHERE rn = 1)`;
+/**
+ * Status view as the reviewer sees it: while a decision waiting to be applied
+ * covers a movement that is not reviewed, its status is 'decided' (the decision
+ * is the approval), never 'changed_since_review' or 'unreviewed'. Also carries
+ * the latest applied decision covering the movement.
+ */
+export const BK_EFFECTIVE_VIEW = `(SELECT s.* REPLACE (IF(pd.pending_decision_id IS NOT NULL AND s.review_status != 'reviewed', 'decided', s.review_status) AS review_status),
+    pd.pending_decision_id, ad.applied_decision_id
+  FROM ${BK_STATUS_VIEW} s
+  LEFT JOIN (SELECT k AS movement_key, MAX(l.decision_id) AS pending_decision_id FROM ${BK_DECISIONS_LATEST} l, UNNEST(l.movement_keys) k
+    WHERE l.status = 'pending_apply' GROUP BY k) pd ON pd.movement_key = s.movement_key
+  LEFT JOIN (SELECT k AS movement_key, ARRAY_AGG(l.decision_id ORDER BY IFNULL(l.applied_at, l.decided_at) DESC LIMIT 1)[OFFSET(0)] AS applied_decision_id
+    FROM ${BK_DECISIONS_LATEST} l, UNNEST(l.movement_keys) k WHERE l.status = 'applied' GROUP BY k) ad ON ad.movement_key = s.movement_key)`;
 export const BK_SOURCE = `(SELECT s.*, IF(s.entry_group_key IS NULL, NULL,
     ROW_NUMBER() OVER (PARTITION BY s.entry_group_key ORDER BY SAFE_CAST(s.journal_row_id AS INT64), s.movement_key)) AS line_in_entry
-  FROM ${BK_STATUS_VIEW} s)`;
+  FROM ${BK_EFFECTIVE_VIEW} s)`;
 export const BK_EXPLANATION_MAX = 4000;
 export const BK_LOCATION = 'EU';
 export const BK_PAGE_SIZE = 50;
 export const BK_EXPORT_LIMIT = 5000;
 export const BK_BULK_LIMIT = 200;
 
-export const REVIEW_STATUSES = ['unreviewed', 'reviewed', 'changed_since_review'] as const;
+export const REVIEW_STATUSES = ['unreviewed', 'reviewed', 'changed_since_review', 'decided'] as const;
 export type ReviewStatus = typeof REVIEW_STATUSES[number];
 
 export interface MovementFilters {
@@ -70,7 +88,7 @@ export const LIST_COLUMNS = [
   'debit', 'credit', 'amount_booked', 'ledger_amount', 'in_ledger', 'n_lines', 'first_period', 'last_period',
   'report_lines', 'accrual_rules', 'business_units', 'flag', 'to_review', 'review_status', 'reviewed_by', 'reviewed_at',
   'line_in_entry', 'rows_in_entry', 'entry_group_key', 'counterparty', 'subaccount_code', 'xero_code', 'explanation',
-  'explanation_author_kind', 'auto_explanation', 'ai_opinion', 'ai_confidence',
+  'explanation_author_kind', 'auto_explanation', 'ai_opinion', 'ai_confidence', 'pending_decision_id', 'applied_decision_id',
 ] as const;
 
 /** Every column of the status view a reader may see (treatment_hash stays server-side). */
@@ -303,7 +321,7 @@ export function buildTotalsQuery(filters: MovementFilters) {
 export function buildSummaryQuery(inLedger: 'yes' | 'all') {
   const where = inLedger === 'yes' ? 'WHERE IFNULL(m.in_ledger, FALSE)' : '';
   return {
-    query: `SELECT m.booked_month, m.review_status, COUNT(*) AS n\nFROM ${BK_STATUS_VIEW} m\n${where}\nGROUP BY 1, 2`,
+    query: `SELECT m.booked_month, m.review_status, COUNT(*) AS n\nFROM ${BK_EFFECTIVE_VIEW} m\n${where}\nGROUP BY 1, 2`,
     params: {},
   };
 }
@@ -351,4 +369,9 @@ export function toCsv(rows: Record<string, unknown>[]): string {
   const lines = [CSV_COLUMNS.map(([, label]) => csvCell(label)).join(',')];
   for (const row of rows) lines.push(CSV_COLUMNS.map(([key]) => csvCell(row[key])).join(','));
   return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+/** Distinct booked months of some movements (for the published-month check). */
+export function buildMovementMonthsQuery(keys: string[]) {
+  return { query: `SELECT DISTINCT m.booked_month FROM ${BK_STATUS_VIEW} m WHERE m.movement_key IN UNNEST(@keys)`, params: { keys } };
 }

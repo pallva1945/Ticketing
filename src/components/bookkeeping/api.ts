@@ -1,4 +1,7 @@
-export type ReviewStatus = 'unreviewed' | 'reviewed' | 'changed_since_review';
+import { withPublishedConfirm } from './publishedConfirm';
+
+/** 'decided' = covered by a decision waiting to be applied (the decision is the approval). */
+export type ReviewStatus = 'unreviewed' | 'reviewed' | 'changed_since_review' | 'decided';
 
 export interface MovementRow {
   movement_key: string;
@@ -43,6 +46,8 @@ export interface MovementRow {
   xero_code?: string | null;
   explanation?: string | null;
   explanation_author_kind?: 'person' | 'assistant' | string | null;
+  pending_decision_id?: string | null;
+  applied_decision_id?: string | null;
   auto_explanation?: string | null;
   // Detail-only fields
   accountant_section?: string | null;
@@ -72,6 +77,7 @@ export interface ExplanationVersion {
 export interface MovementDetail {
   movement: MovementRow; lines: TreatmentLine[]; reviews: ReviewEntry[];
   explanations: ExplanationVersion[]; entry: MovementRow[]; aiFeedback: AiFeedback | null;
+  case?: CaseRow | null; decisions?: DecisionLogRow[];
 }
 
 export type AiVerdict = 'agree' | 'disagree';
@@ -102,8 +108,9 @@ export interface MovementsResponse {
   totals: { debit: number; credit: number; net: number };
 }
 export interface SummaryResponse {
-  counters: { unreviewed: number; reviewed: number; changed_since_review: number; total: number };
-  months: { month: string; total: number; reviewed: number; changed: number }[];
+  counters: { unreviewed: number; reviewed: number; changed_since_review: number; decided: number; total: number };
+  /** reviewed includes decided (both count as done). */
+  months: { month: string; total: number; reviewed: number; changed: number; decided: number }[];
 }
 export interface Facets {
   companies: string[]; bookedMonths: string[]; plSections: string[]; reportLines: string[];
@@ -113,20 +120,18 @@ export interface Facets {
 export { FILTER_KEYS, toQuery, type FilterState, type Tab } from './hashState';
 
 export class BookkeepingError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string, public months?: string[]) { super(message); }
 }
 
 export async function bkFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/bookkeeping${path}`, { credentials: 'include', ...init });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success === false) throw new BookkeepingError(data.message || 'Request failed', res.status);
+  if (!res.ok || data.success === false) throw new BookkeepingError(data.message || 'Request failed', res.status, data.code, data.months);
   return data as T;
 }
 
 export async function postReview(keys: string[], action: 'review' | 'unreview', comment = '') {
-  return bkFetch<{ count: number; status: string }>('/reviews', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys, action, comment }),
-  });
+  return postJson<{ count: number; status: string; batchId: string | null }>('/reviews', { keys, action, comment });
 }
 
 export async function postAiFeedback(key: string, verdict: AiVerdict, comment: string) {
@@ -140,3 +145,70 @@ export async function postExplanation(key: string, explanation: string, language
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, explanation, language }),
   });
 }
+
+// ---- Stage 2: review by cases -------------------------------------------------
+export type OpinionKind = 'finding' | 'doubt' | 'routine' | 'closing';
+export type DecisionStatus = 'pending_apply' | 'applied' | 'needs_info' | 'withdrawn';
+
+export interface CaseRow {
+  case_key: string; booked_month: string | null; company: string | null; counterparty: string | null;
+  xero_account: string | null; account_name: string | null; report_lines: string | null; accrual_rules: string | null;
+  business_units: string | null; source: string | null; n_movements: number; amount_booked: number | null;
+  ledger_amount: number | null; amount: number; first_period: string | null; last_period: string | null;
+  n_reviewed: number; n_open: number; n_flagged: number; mapping_notes: string | null; sample_descriptions: string | null;
+  sample_documents: string | null; opinion_kind: OpinionKind; opinion: string | null; question: string | null;
+  options: string[]; suggested_option: string | null; confidence: string | null; opinion_author: string | null;
+  opinion_written_at: string | null; last_decision_id: string | null; last_chosen_option: string | null;
+  last_free_text: string | null; last_scope: string | null; last_decision_status: DecisionStatus | null;
+  last_decided_by: string | null; last_decided_at: string | null; priority_rank: number;
+  /** Left to do (unreviewed or changed) and decided (waiting to be applied). */
+  n_left?: number; n_decided?: number; last_applied_note?: string | null; last_decided_by_name?: string | null;
+}
+
+export interface CaseMonth {
+  booked_month: string; opinion_kind: OpinionKind; cases: number; open_cases: number;
+  movements: number; open_movements: number; pending_decisions: number; needs_info?: number;
+}
+
+export interface DecisionLogRow {
+  decision_id: string; case_key: string | null; n_movements: number | null; movement_keys?: string[] | null;
+  supersedes?: string | null; revert_of?: string | null; from_case?: string | null; scope: string; question: string | null;
+  chosen_option: string | null; free_text: string | null; split: string | null; proposed_treatment: string | null;
+  status: DecisionStatus; decided_by: string | null; decided_by_name: string | null; decided_at: string | null;
+  status_by?: string | null; status_by_name?: string | null; status_at?: string | null; applied_at: string | null; applied_note: string | null;
+  counterparty: string | null; account_name: string | null; xero_account: string | null; booked_month: string | null; opinion_kind: OpinionKind | null;
+}
+
+export interface DecisionPayload {
+  caseKey: string; scope: 'this_movement' | 'selected_movements' | 'whole_case' | 'rule_from_now_on'; alsoSimilar?: boolean;
+  movementKeys?: string[]; chosenOption?: string | null; freeText?: string | null; split?: unknown; timing?: unknown;
+  /** "Change this decision": the decision this one replaces. */
+  supersedes?: string | null;
+}
+export interface DecisionResult { decisionIds: string[]; cases: number; covered: number; keepsTreatment: boolean; reviewed: number }
+
+/** Every write goes through the published-month confirmation. */
+function postJson<T>(path: string, body: Record<string, unknown>) {
+  return withPublishedConfirm(b => bkFetch<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), body);
+}
+
+export const postDecision = (payload: DecisionPayload) => postJson<DecisionResult>('/decisions', { ...payload });
+export const approveCases = (body: { caseKeys: string[] } | { closingMonth: string }) => postJson<{ cases: number; count: number; batchId: string }>('/cases/approve', { ...body });
+/** Pending → withdrawn; applied → a new decision that puts it back as before. */
+export const withdrawDecision = (id: string) => postJson<{ success: true; reverted: boolean; decisionId?: string }>(`/decisions/${encodeURIComponent(id)}/withdraw`, {});
+export const reopenCase = (caseKey: string, reason: string) => postJson<{ count: number }>(`/cases/${encodeURIComponent(caseKey)}/reopen`, { reason });
+export const undoBatch = (batchId: string) => postJson<{ count: number }>(`/reviews/batches/${encodeURIComponent(batchId)}/undo`, {});
+
+export interface DecisionHistoryRow {
+  decision_id: string; case_key: string | null; n_movements: number | null; scope: string; chosen_option: string | null;
+  free_text: string | null; split: string | null; supersedes: string | null; revert_of: string | null; from_case: string | null;
+  movement_keys: string[] | null; proposed_treatment: string | null;
+  status: DecisionStatus; decided_by: string | null; decided_by_name: string | null; decided_at: string | null;
+  applied_at: string | null; applied_note: string | null;
+}
+export interface ReviewBatch {
+  batch_id: string; reviewed_by: string | null; reviewer_name: string | null; reviewed_at: string | null;
+  n: number; n_active: number; months: string[] | null;
+}
+export const decisionHistory = (target: { case?: string; movement?: string; decision?: string }) =>
+  bkFetch<{ history: DecisionHistoryRow[] }>(`/decisions/history?${new URLSearchParams(target as Record<string, string>).toString()}`);

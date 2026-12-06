@@ -5,6 +5,14 @@ import {
   buildExplanationInsert, buildExplanationHistoryQuery, buildDetailQuery, buildAiFeedbackInsert, buildAiFeedbackLatestQuery,
   BK_AI_FEEDBACK_DDL, type AiVerdict, type MovementFilters, type SortKey,
 } from './bookkeepingQuery';
+import {
+  buildCasesQuery, buildCaseQuery, buildCaseMonthsQuery, buildCaseMovementsQuery, buildCaseMemberKeysQuery, buildSimilarCasesQuery,
+  buildDecisionInsert, buildDecisionsLogQuery, buildWithdrawInsert, buildMovementCaseQuery, buildMovementDecisionsQuery, buildCaseReviewInsert, type DecisionRow,
+  buildDecisionByIdQuery, buildRevertInsert, buildDecisionHistoryQuery, buildCaseReopenInsert, buildReopenTaggedInsert, buildTaggedKeysQuery, buildBatchesQuery,
+} from './bookkeepingCases';
+import { buildMovementMonthsQuery } from './bookkeepingQuery';
+import { loadFinanceLedger } from './financeLedgerStore';
+import { financePeriods } from './financeLedger';
 
 /** Convert BigQuery wrapper values (DATE/TIMESTAMP objects, NUMERIC Big) to plain JSON. */
 export function plain(value: unknown): unknown {
@@ -34,6 +42,10 @@ export interface MovementDetail {
   entry: Record<string, unknown>[];
   /** Latest Agree/Disagree verdict on the AI opinion, if any. */
   aiFeedback: Record<string, unknown> | null;
+  /** The review case this movement belongs to (P&L movements only). */
+  case?: Record<string, unknown> | null;
+  /** Decisions whose movement list includes this movement, newest first. */
+  decisions?: Record<string, unknown>[];
 }
 
 // The feedback table is created on first use (CREATE TABLE IF NOT EXISTS); retried after a failure.
@@ -64,6 +76,30 @@ export interface BookkeepingStore {
   existingKeys(keys: string[]): Promise<string[]>;
   insertReviews(keys: string[], status: 'reviewed' | 'unreviewed', reviewer: string, comment: string): Promise<number>;
   exportRows(filters: MovementFilters, sort: SortKey): Promise<Record<string, unknown>[]>;
+  // Stage 2 — cases and decisions
+  cases(month: string): Promise<Record<string, unknown>[]>;
+  caseMonths(): Promise<Record<string, unknown>[]>;
+  caseByKey(caseKey: string): Promise<Record<string, unknown> | null>;
+  caseMovements(caseKey: string): Promise<Record<string, unknown>[]>;
+  /** case_key → member movement keys, for the given cases only. */
+  caseMemberKeys(caseKeys: string[]): Promise<Map<string, string[]>>;
+  similarCases(caseKey: string): Promise<Record<string, unknown>[]>;
+  insertDecisions(rows: DecisionRow[]): Promise<number>;
+  decisions(status?: string): Promise<Record<string, unknown>[]>;
+  withdrawDecision(decisionId: string, by: string, note?: string): Promise<number>;
+  approveCases(caseKeys: string[], reviewer: string, comment: string): Promise<number>;
+  // Going back: every change is a new appended row.
+  decisionById(decisionId: string): Promise<Record<string, unknown> | null>;
+  revertDecision(newId: string, decisionId: string, by: string): Promise<number>;
+  decisionHistory(target: { caseKey?: string; movementKey?: string; decisionId?: string }): Promise<Record<string, unknown>[]>;
+  reopenCase(caseKey: string, by: string, reason: string): Promise<number>;
+  /** Reopen the movements whose latest review carries this tag (batch:<id> or decision:<id>). */
+  reopenTagged(tag: string, by: string, comment: string): Promise<number>;
+  taggedKeys(tag: string): Promise<string[]>;
+  batches(): Promise<Record<string, unknown>[]>;
+  movementMonths(keys: string[]): Promise<string[]>;
+  /** Last month published on the site (YYYY-MM), from the finance ledger cut-off. */
+  publishedThrough(): Promise<string | null>;
 }
 
 export const bigQueryBookkeepingStore: BookkeepingStore = {
@@ -98,7 +134,9 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     const history = buildExplanationHistoryQuery(key);
     const detail = buildDetailQuery(key);
     const feedback = buildAiFeedbackLatestQuery(key);
-    const [movements, lines, reviews, explanations, feedbackRows] = await Promise.all([
+    const ofCase = buildMovementCaseQuery(key);
+    const covering = buildMovementDecisionsQuery(key);
+    const [movements, lines, reviews, explanations, feedbackRows, caseRows, decisions] = await Promise.all([
       run(detail.query, detail.params),
       run(`SELECT period, entry_type, description, business_unit, report_line, statement_section, category, subcategory, detail,
              accrual_rule, rule_source, split_weight, amount_booked, amount
@@ -107,6 +145,8 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
            WHERE movement_key = @key ORDER BY reviewed_at DESC`, { key }),
       run(history.query, history.params),
       ensureFeedbackTable().then(() => run(feedback.query, feedback.params)),
+      run(ofCase.query, ofCase.params),
+      run(covering.query, covering.params),
     ]);
     const movement = movements[0] ?? null;
     let entry: Record<string, unknown>[] = [];
@@ -114,7 +154,7 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
       const same = buildSameEntryQuery(String(movement.entry_group_key));
       entry = await run(same.query, same.params);
     }
-    return { movement, lines, reviews, explanations, entry, aiFeedback: feedbackRows[0] ?? null };
+    return { movement, lines, reviews, explanations, entry, aiFeedback: feedbackRows[0] ?? null, case: caseRows[0] ?? null, decisions };
   },
   async groups(filters, sort, page) {
     const list = buildGroupQuery(filters, sort, page);
@@ -143,5 +183,89 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     const { query, params } = buildListQuery(filters, sort, 1, BK_EXPORT_LIMIT, DETAIL_COLUMNS);
     return run(query, params);
   },
+  async cases(month) {
+    const { query, params } = buildCasesQuery(month);
+    return run(query, params);
+  },
+  async caseMonths() {
+    const { query, params } = buildCaseMonthsQuery();
+    return run(query, params);
+  },
+  async caseByKey(caseKey) {
+    const { query, params } = buildCaseQuery(caseKey);
+    return (await run(query, params))[0] ?? null;
+  },
+  async caseMovements(caseKey) {
+    const { query, params } = buildCaseMovementsQuery(caseKey);
+    return run(query, params);
+  },
+  async caseMemberKeys(caseKeys) {
+    const out = new Map<string, string[]>();
+    if (!caseKeys.length) return out;
+    const { query, params } = buildCaseMemberKeysQuery(caseKeys);
+    for (const r of await run(query, params)) {
+      const list = out.get(String(r.case_key)) ?? [];
+      list.push(String(r.movement_key));
+      out.set(String(r.case_key), list);
+    }
+    return out;
+  },
+  async similarCases(caseKey) {
+    const { query, params } = buildSimilarCasesQuery(caseKey);
+    return run(query, params);
+  },
+  async insertDecisions(rows) {
+    const { query, params } = buildDecisionInsert(rows);
+    return dml(query, params);
+  },
+  async decisions(status) {
+    const { query, params } = buildDecisionsLogQuery(status);
+    return run(query, params);
+  },
+  async withdrawDecision(decisionId, by, note) {
+    const { query, params } = buildWithdrawInsert(decisionId, by, note);
+    return dml(query, params);
+  },
+  async decisionById(decisionId) {
+    const { query, params } = buildDecisionByIdQuery(decisionId);
+    return (await run(query, params))[0] ?? null;
+  },
+  async revertDecision(newId, decisionId, by) {
+    const { query, params } = buildRevertInsert(newId, decisionId, by);
+    return dml(query, params);
+  },
+  async decisionHistory(target) {
+    const { query, params } = buildDecisionHistoryQuery(target);
+    return run(query, params);
+  },
+  async reopenCase(caseKey, by, reason) {
+    const { query, params } = buildCaseReopenInsert(caseKey, by, reason);
+    return dml(query, params);
+  },
+  async reopenTagged(tag, by, comment) {
+    const { query, params } = buildReopenTaggedInsert(tag, by, comment);
+    return dml(query, params);
+  },
+  async taggedKeys(tag) {
+    const { query, params } = buildTaggedKeysQuery(tag);
+    return (await run(query, params)).map(r => String(r.movement_key));
+  },
+  async batches() {
+    const { query, params } = buildBatchesQuery();
+    return run(query, params);
+  },
+  async movementMonths(keys) {
+    if (!keys.length) return [];
+    const { query, params } = buildMovementMonthsQuery(keys);
+    return (await run(query, params)).map(r => String(r.booked_month ?? '')).filter(Boolean);
+  },
+  async publishedThrough() {
+    const { rows } = await loadFinanceLedger();
+    const last = financePeriods(rows).at(-1);
+    return last ? last.slice(0, 7) : null;
+  },
+  async approveCases(caseKeys, reviewer, comment) {
+    const { query, params } = buildCaseReviewInsert(caseKeys, reviewer, comment);
+    return dml(query, params);
+  },
 };
-

@@ -102,7 +102,7 @@ export const FilterBar: React.FC<Props> = ({ tab, filters, facets, onChange, ext
   const moreCount = active.filter(([k]) => !PRIMARY.includes(k)).length;
   const clearAll = () => onChange({ sort: filters.sort, inLedger: tab === 'review' ? filters.inLedger : undefined });
 
-  const statusOpts = ['unreviewed', 'reviewed', 'changed_since_review'].map(s => ({ value: s, label: v('status', s) }));
+  const statusOpts = ['unreviewed', 'reviewed', 'decided', 'changed_since_review'].map(s => ({ value: s, label: v('status', s) }));
   const sortOpts = [
     { value: 'date_asc', label: t('Oldest first') },
     { value: 'amount_desc', label: t('Largest amount') },

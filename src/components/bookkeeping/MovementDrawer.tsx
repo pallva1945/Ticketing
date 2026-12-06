@@ -10,6 +10,8 @@ interface Props {
   onReview: (key: string, action: 'review' | 'unreview', comment: string) => void;
   onOpenKey: (key: string) => void;
   onToast: (message: string) => void;
+  onChanged: (message: string) => void;
+  reportLines: string[];
 }
 
 /** Side drawer (about 600 px on desktop) around the shared movement detail. */

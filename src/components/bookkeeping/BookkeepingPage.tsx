@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Download, Home, Inbox, Layers, Loader2, Lock, Search } from 'lucide-react';
+import { CasesView, casesLeft } from './CasesView';
+import { DecisionsView } from './DecisionsView';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   bkFetch, postReview, toQuery,
-  type Facets, type FilterState, type GroupsResponse, type MovementRow, type MovementsResponse, type SummaryResponse, type Tab,
+  type CaseMonth, type Facets, type FilterState, type GroupsResponse, type MovementRow, type MovementsResponse, type SummaryResponse, type Tab,
 } from './api';
-import { buildHash, isBookkeepingHash, parseHash, type HashState } from './hashState';
+import { buildHash, isBookkeepingHash, parseHash, type HashState, type ReviewView } from './hashState';
 import { FilterBar } from './FilterBar';
 import { MovementTable } from './MovementTable';
 import { EntryGroups } from './EntryGroups';
@@ -15,6 +17,8 @@ import { MovementDetailView } from './MovementDetail';
 import { ReviewProgress, workingMonth } from './ReviewProgress';
 import { displayAmount, formatAmount } from '../../utils/bookkeepingFormat';
 import { useBk } from './useBk';
+import { PublishedCancelled } from './publishedConfirm';
+import { PublishedConfirmDialog } from './PublishedConfirmDialog';
 
 const BULK_LIMIT = 200;
 const EXPORT_LIMIT = 5000;
@@ -40,6 +44,10 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
     search: initial.tab === 'search' ? initial.filters : {},
   });
   const [group, setGroup] = useState(initial.group);
+  const [view, setView] = useState<ReviewView>(initial.view);
+  const [focusCase, setFocusCase] = useState<string | null>(initial.caseKey);
+  const [focusDecision, setFocusDecision] = useState<string | null>(initial.decision);
+  const [caseMonths, setCaseMonths] = useState<CaseMonth[] | null>(null);
   const [pageMovement, setPageMovement] = useState<string | null>(initial.movement);
   // Review opens on what is left to do unless the link carried its own filters.
   const [pendingDefault, setPendingDefault] = useState(initial.tab === 'review' && !initial.explicit && !initial.movement);
@@ -80,6 +88,9 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       if (next.movement) return;
       setTab(next.tab);
       setGroup(next.group);
+      setView(next.view);
+      setFocusCase(next.caseKey);
+      setFocusDecision(next.decision);
       setTabFilters(prev => ({ ...prev, [next.tab]: next.filters }));
       setPendingDefault(next.tab === 'review' && !next.explicit);
       setShowAll(next.tab === 'review' && next.explicit && !next.filters.status && !next.filters.bookedMonth);
@@ -91,12 +102,17 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
 
   useEffect(() => {
     if (pageMovement || pendingDefault) return;
-    const hash = buildHash({ tab, filters, group, all: tab === 'review' && showAll });
+    const hash = buildHash({ tab, filters, group, all: tab === 'review' && showAll, view, caseKey: view === 'cases' ? focusCase : null, decision: view === 'decisions' ? focusDecision : null });
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-  }, [tab, filters, group, showAll, pageMovement, pendingDefault]);
+  }, [tab, filters, group, showAll, pageMovement, pendingDefault, view, focusCase, focusDecision]);
 
   useEffect(() => { setSelected(new Map()); setOpenKey(null); }, [tab]);
   useEffect(() => { bkFetch<Facets>('/facets').then(setFacets).catch(() => setFacets(null)); }, []);
+  useEffect(() => {
+    if (tab !== 'review') return;
+    bkFetch<{ months: CaseMonth[] }>('/cases/months').then(r => setCaseMonths(r.months)).catch(() => setCaseMonths(null));
+  }, [tab, refreshToken]);
+  const rowsVisible = tab === 'search' || view === 'rows';
 
   const summaryScope = effective.inLedger === 'yes' ? 'yes' : 'all';
   useEffect(() => {
@@ -125,7 +141,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
   }, [pendingDefault, summary, summaryLoading, summarySettled, summaryScope, tab, applyLeftToDo]);
 
   useEffect(() => {
-    if (pendingDefault || pageMovement) return;
+    if (pendingDefault || pageMovement || !rowsVisible) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -134,7 +150,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       .catch(e => { if (!cancelled) { setError(e.message); setData(null); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [query, refreshToken, pendingDefault, pageMovement]);
+  }, [query, refreshToken, pendingDefault, pageMovement, rowsVisible]);
 
   useEffect(() => {
     if (!toast) return;
@@ -153,10 +169,11 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       const result = await postReview(keys, action, comment);
       setToast(action === 'review'
         ? t(result.count === 1 ? '1 movement marked reviewed' : '{n} movements marked reviewed', { n: result.count })
-        : t('Review undone'));
+        : t(result.count === 1 ? 'Reopened' : '{n} movements reopened', { n: result.count }));
       setRefreshToken(x => x + 1);
       return true;
     } catch (e: any) {
+      if (e instanceof PublishedCancelled) return false;
       setToast(t(e.message || 'Could not save the review'));
       return false;
     } finally {
@@ -165,8 +182,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
   }, [busy, t]);
 
   // Keyboard: ↑/↓ move, Enter opens, R marks reviewed, Esc closes.
-  const stateRef = useRef({ rows, focused, openKey, review, confirmBulk, pageMovement });
-  stateRef.current = { rows, focused, openKey, review, confirmBulk, pageMovement };
+  const stateRef = useRef({ rows, focused, openKey, review, confirmBulk, pageMovement, rowsVisible });
+  stateRef.current = { rows, focused, openKey, review, confirmBulk, pageMovement, rowsVisible };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -178,7 +195,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       const s = stateRef.current;
       if (s.pageMovement) return;
       if (e.key === 'Escape') { if (s.confirmBulk) setConfirmBulk(false); else setOpenKey(null); return; }
-      if (s.confirmBulk) return;
+      if (s.confirmBulk || !s.rowsVisible) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!s.rows.length) return;
         e.preventDefault();
@@ -215,6 +232,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
   const selectedTotal = [...selected.values()].reduce((a, b) => a + b, 0);
 
   const wm = workingMonth(summary);
+  const casesMonth = filters.bookedMonth && /^\d{4}-\d{2}$/.test(filters.bookedMonth) ? filters.bookedMonth : wm;
+  const casesInfo = casesLeft(caseMonths, casesMonth);
   const leftToDo = tab === 'review' && filters.status === 'unreviewed' && (filters.bookedMonth ?? undefined) === wm && !showAll;
   const emptyState = (() => {
     if (tab === 'review' && filters.status === 'unreviewed' && !filters.q) {
@@ -284,10 +303,12 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
                 onClose={backToList} onReview={(key, action, comment) => { review([key], action, comment); }}
                 onOpenKey={key => { window.location.hash = buildHash({ tab, filters: {}, movement: key }); }}
                 onToast={setToast}
+                onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }} reportLines={facets?.reportLines ?? []}
               />
             </div>
           </div>
           {toastEl}
+          <PublishedConfirmDialog bk={bk} />
         </div>
       </div>
     );
@@ -308,6 +329,14 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
             <div className="space-y-4 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-900" role="group" aria-label={t('View')}>
+                    {(['cases', 'rows', 'decisions'] as const).map(id => (
+                      <button key={id} onClick={() => { setView(id); setOpenKey(null); }} aria-pressed={view === id} className={segBtn(view === id)}>
+                        {t(id === 'cases' ? 'Cases' : id === 'rows' ? 'Rows' : 'Decisions')}
+                      </button>
+                    ))}
+                  </div>
+                  {view === 'rows' && <>
                   <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-900" role="group">
                     {[{ id: undefined, label: t('P&L movements') }, { id: 'all', label: t('All journal rows') }].map(o => (
                       <button key={o.label} onClick={() => setFilters({ ...filters, inLedger: o.id, page: undefined })} aria-pressed={(filters.inLedger === 'all') === (o.id === 'all')} className={segBtn((filters.inLedger === 'all') === (o.id === 'all'))}>{o.label}</button>
@@ -317,17 +346,39 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
                     <button onClick={() => applyLeftToDo(summary)} aria-pressed={leftToDo} className={segBtn(leftToDo)}>{t('Left to do')}</button>
                     <button onClick={() => { setFilters({ ...filters, status: undefined, bookedMonth: undefined, page: undefined }); setShowAll(true); }} aria-pressed={showAll} className={segBtn(showAll)}>{t('Show all')}</button>
                   </div>
+                  </>}
                 </div>
-                <span className="hidden text-xs text-gray-500 md:inline">{t('Keyboard: ↑ ↓ move · Enter open · R mark reviewed · Esc close')}</span>
+                {view === 'rows' && <span className="hidden text-xs text-gray-500 md:inline">{t('Keyboard: ↑ ↓ move · Enter open · R mark reviewed · Esc close')}</span>}
               </div>
-              <ReviewProgress
-                summary={summary} loading={summaryLoading}
-                activeMonth={filters.bookedMonth} activeStatus={filters.status}
-                onMonth={m => { setShowAll(false); setFilters({ ...filters, bookedMonth: m, page: undefined }); }}
-                onStatus={s => { setShowAll(false); setFilters({ ...filters, status: s, page: undefined }); }}
-              />
+              {view !== 'decisions' && (
+                <ReviewProgress
+                  summary={summary} loading={summaryLoading}
+                  activeMonth={view === 'cases' ? casesMonth : filters.bookedMonth} activeStatus={view === 'cases' ? undefined : filters.status}
+                  onMonth={m => { setShowAll(false); setFocusCase(null); setFilters({ ...filters, bookedMonth: m ?? (view === 'cases' ? casesMonth : undefined), page: undefined }); }}
+                  onStatus={s => { setShowAll(false); setView('rows'); setFilters({ ...filters, status: s, page: undefined }); }}
+                />
+              )}
+              {view === 'cases' && casesMonth && (
+                <p className="text-sm tabular-nums text-gray-600 dark:text-gray-400">
+                  <span className="font-medium text-gray-900 dark:text-white">{bk.month(casesMonth, true)}</span>
+                  {' · '}{t('{a} of {b} cases left', { a: casesInfo.open, b: casesInfo.cases })}
+                  {casesInfo.pending > 0 && <> · {t('{n} decided · being applied', { n: casesInfo.pending })}</>}
+                </p>
+              )}
             </div>
           )}
+          {tab === 'review' && view === 'cases' && (
+            <CasesView
+              bk={bk} month={casesMonth} focusCase={focusCase} reportLines={facets?.reportLines ?? []} refreshToken={refreshToken}
+              onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }}
+              onOpenMovement={setOpenKey} onFocusCase={setFocusCase} keyboardPaused={!!openKey}
+            />
+          )}
+          {tab === 'review' && view === 'decisions' && (
+            <DecisionsView bk={bk} refreshToken={refreshToken} focusDecision={focusDecision} onFocusDecision={setFocusDecision}
+              reportLines={facets?.reportLines ?? []} onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }} />
+          )}
+          {rowsVisible && <>
           <div className="top-0 z-30 -mx-4 mt-4 border-b border-gray-200/80 bg-gray-50/95 px-4 pb-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6 md:sticky dark:border-gray-800/80 dark:bg-gray-950/95">
             <FilterBar
               tab={tab} filters={filters} facets={facets}
@@ -387,9 +438,10 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
             />
           )}
           <div className="flex justify-end py-4"><Pager page={page} pages={pages} onPage={p => setFilters({ ...filters, page: p === 1 ? undefined : String(p) })} /></div>
+          </>}
         </div>
 
-        {tab === 'review' && selected.size > 0 && (
+        {tab === 'review' && rowsVisible && selected.size > 0 && (
           <div className="fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
             <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm shadow-xl dark:border-gray-700 dark:bg-gray-900">
               <span className="tabular-nums">{t('{n} selected', { n: selected.size })} · {formatAmount(selectedTotal)}</span>
@@ -429,7 +481,9 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
           onClose={() => setOpenKey(null)}
           onReview={(key, action, comment) => { review([key], action, comment); }}
           onOpenKey={setOpenKey} onToast={setToast}
+          onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }} reportLines={facets?.reportLines ?? []}
         />
+        <PublishedConfirmDialog bk={bk} />
         {toastEl}
       </div>
     </div>

@@ -5,6 +5,8 @@
  *   #bookkeeping?tab=search&group=entry          search grouped by accountant entry
  */
 export type Tab = 'review' | 'search';
+/** Review tab views: cases (default), the row table, or the decisions log. */
+export type ReviewView = 'cases' | 'rows' | 'decisions';
 
 export interface FilterState {
   q?: string; inLedger?: string; status?: string; bookedMonth?: string; period?: string; company?: string;
@@ -23,6 +25,11 @@ export interface HashState {
   filters: FilterState;
   movement: string | null;
   group: boolean;
+  view: ReviewView;
+  /** Case to focus in the Cases view. */
+  caseKey: string | null;
+  /** Decision to show in the Decisions view. */
+  decision: string | null;
   /** True when the link carried explicit filters, so defaults must not override them. */
   explicit: boolean;
 }
@@ -57,17 +64,36 @@ export function parseHash(hash: string): HashState {
     movement: params.get('movement') || null,
     // 'registration' is the older name of the same toggle; old links keep working.
     group: params.get('group') === 'entry' || params.get('group') === 'registration',
+    view: params.get('view') === 'rows' ? 'rows' : params.get('view') === 'decisions' ? 'decisions' : 'cases',
+    caseKey: params.get('case') || null,
+    decision: params.get('decision') || null,
     explicit,
   };
 }
 
-export function buildHash(state: { tab: Tab; filters: FilterState; movement?: string | null; group?: boolean; all?: boolean }): string {
+export function buildHash(state: { tab: Tab; filters: FilterState; movement?: string | null; group?: boolean; all?: boolean; view?: ReviewView; caseKey?: string | null; decision?: string | null }): string {
   if (state.movement) return `#bookkeeping?movement=${encodeURIComponent(state.movement)}`;
   const query = toQuery(state.filters);
-  const extra = [state.group && state.tab === 'search' ? 'group=entry' : '', state.all ? 'all=1' : ''].filter(Boolean).join('&');
+  const review = state.tab === 'review';
+  const extra = [
+    review && state.view && state.view !== 'cases' ? `view=${state.view}` : '',
+    review && state.caseKey ? `case=${encodeURIComponent(state.caseKey)}` : '',
+    review && state.decision ? `decision=${encodeURIComponent(state.decision)}` : '',
+    state.group && state.tab === 'search' ? 'group=entry' : '', state.all ? 'all=1' : '',
+  ].filter(Boolean).join('&');
   return `#bookkeeping?tab=${state.tab}${query ? `&${query}` : ''}${extra ? `&${extra}` : ''}`;
+}
+
+/** Link to a case in the Cases view of its month. */
+export function caseHref(caseKey: string, month?: string | null): string {
+  return buildHash({ tab: 'review', filters: month ? { bookedMonth: month } : {}, view: 'cases', caseKey });
 }
 
 export function movementHref(key: string): string {
   return buildHash({ tab: 'review', filters: {}, movement: key });
+}
+
+/** Link to one decision (with its full history) in the Decisions view. */
+export function decisionHref(id: string): string {
+  return buildHash({ tab: 'review', filters: {}, view: 'decisions', decision: id });
 }

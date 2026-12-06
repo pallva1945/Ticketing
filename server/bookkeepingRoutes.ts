@@ -3,6 +3,8 @@ import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions, getUserNamesByEmails } from './db.js';
 import { checkBookkeepingAccess, type BookkeepingAccessDeps, type BookkeepingUser } from './bookkeepingAccess';
 import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingStore';
+import crypto from 'crypto';
+import { makePublishedGuard, presentCase, registerCaseRoutes, withDecidedNamesFor } from './bookkeepingCaseRoutes';
 import { AI_VERDICTS, BK_BULK_LIMIT, BK_EXPLANATION_MAX, BK_EXPORT_LIMIT, BK_FEEDBACK_COMMENT_MAX, BK_PAGE_SIZE, parseFilters, toCsv, type AiVerdict } from './bookkeepingQuery';
 
 const SUMMARY_TTL_MS = 60_000;
@@ -12,6 +14,7 @@ interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
   now: () => number;
+  newId?: () => string;
 }
 
 const defaultDeps: Deps = {
@@ -29,6 +32,8 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   // invalidated on every write. Responses themselves are never cached (no-store).
   const summaryCache = new Map<string, { at: number; value: unknown }>();
   let facetsCache: { at: number; value: unknown } | null = null;
+  const published = makePublishedGuard(deps.store);
+  const newId = deps.newId ?? (() => crypto.randomUUID());
 
   const fail = (res: express.Response, where: string, error: unknown) => {
     const code = (error as any)?.code ?? (error as any)?.errors?.[0]?.reason ?? 'unknown';
@@ -61,7 +66,8 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   };
 
   app.get('/api/bookkeeping/access', guarded(async (_req, res, user) => {
-    res.json({ success: true, allowed: true, email: user.email, name: user.name || user.email });
+    const publishedThrough = await deps.store.publishedThrough().catch(() => null);
+    res.json({ success: true, allowed: true, email: user.email, name: user.name || user.email, publishedThrough });
   }));
 
   app.get('/api/bookkeeping/facets', guarded(async (_req, res) => {
@@ -77,15 +83,17 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       const cached = summaryCache.get(scope);
       let rows = cached && deps.now() - cached.at <= SUMMARY_TTL_MS ? cached.value as Awaited<ReturnType<BookkeepingStore['summary']>> : null;
       if (!rows) { rows = await deps.store.summary(scope); summaryCache.set(scope, { at: deps.now(), value: rows }); }
-      const counters = { unreviewed: 0, reviewed: 0, changed_since_review: 0, total: 0 };
-      const months = new Map<string, { month: string; total: number; reviewed: number; changed: number }>();
+      // 'decided' (covered by a decision waiting to be applied) counts as done.
+      const counters = { unreviewed: 0, reviewed: 0, changed_since_review: 0, decided: 0, total: 0 };
+      const months = new Map<string, { month: string; total: number; reviewed: number; changed: number; decided: number }>();
       for (const r of rows) {
         const key = r.review_status as keyof typeof counters;
         if (key in counters) counters[key] += r.n;
         counters.total += r.n;
-        const m = months.get(r.booked_month) ?? { month: r.booked_month, total: 0, reviewed: 0, changed: 0 };
+        const m = months.get(r.booked_month) ?? { month: r.booked_month, total: 0, reviewed: 0, changed: 0, decided: 0 };
         m.total += r.n;
-        if (r.review_status === 'reviewed') m.reviewed += r.n;
+        if (r.review_status === 'reviewed' || r.review_status === 'decided') m.reviewed += r.n;
+        if (r.review_status === 'decided') m.decided += r.n;
         if (r.review_status === 'changed_since_review') m.changed += r.n;
         months.set(r.booked_month, m);
       }
@@ -124,6 +132,8 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
         success: true, movement, lines: detail.lines, reviews: await withNames(detail.reviews),
         explanations: await withNames(detail.explanations), entry: await withNames(detail.entry),
         aiFeedback: detail.aiFeedback ? (await withNames([detail.aiFeedback]))[0] : null,
+        case: detail.case ? presentCase(detail.case) : null,
+        decisions: await withDecidedNamesFor(detail.decisions ?? [], deps.getUserNamesByEmails),
       });
     } catch (error) { fail(res, 'movement detail', error); }
   }));
@@ -139,10 +149,14 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
     try {
       const existing = await deps.store.existingKeys(keys);
       if (existing.length !== keys.length) { res.status(400).json({ success: false, message: 'Some movements no longer exist; refresh and try again' }); return; }
+      if (!await published(req, res, await deps.store.movementMonths(keys))) return;
+      // A bulk approval carries a batch id in the comment so "Undo this batch" can reopen exactly it.
+      const batchId = action === 'reviewed' && keys.length > 1 ? newId() : null;
+      const stored = batchId ? `batch:${batchId}${comment ? ` ${comment}` : ''}` : comment;
       // Treatment hash is resolved inside the INSERT from the status view; any client value is ignored.
-      const inserted = await deps.store.insertReviews(keys, action, user.email, comment);
+      const inserted = await deps.store.insertReviews(keys, action, user.email, stored);
       summaryCache.clear();
-      res.json({ success: true, status: action, count: inserted });
+      res.json({ success: true, status: action, count: inserted, batchId });
     } catch (error) { fail(res, 'review insert', error); }
   }));
 
@@ -177,6 +191,11 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       res.json({ success: true, verdict });
     } catch (error) { fail(res, 'ai feedback insert', error); }
   }));
+
+  registerCaseRoutes(app, {
+    store: deps.store, guarded, fail, names: deps.getUserNamesByEmails,
+    invalidate: () => summaryCache.clear(), newId: deps.newId, published,
+  });
 
   app.get('/api/bookkeeping/export.csv', guarded(async (req, res) => {
     const { filters, sort } = parseFilters(req.query as Record<string, unknown>);

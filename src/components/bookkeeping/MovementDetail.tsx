@@ -3,7 +3,10 @@ import { AlertTriangle, Bot, CheckCircle2, ChevronDown, ExternalLink, HelpCircle
 import { bkFetch, postAiFeedback, postExplanation, type AiFeedback, type AiVerdict, type MovementDetail as Detail, type MovementRow, type TreatmentLine } from './api';
 import { StatusChip } from './StatusChip';
 import { displayAmount, formatAmount, formatDate, formatDateTime } from '../../utils/bookkeepingFormat';
-import { movementHref } from './hashState';
+import { caseHref, movementHref } from './hashState';
+import { KindTag } from './CaseCard';
+import { DecisionHistory } from './DecisionHistory';
+import { caseTitle, caseWhat, reviewComment } from './caseText';
 import { lineOf } from './MovementTable';
 import { useBk, type Bk } from './useBk';
 
@@ -16,6 +19,9 @@ interface Props {
   onReview: (key: string, action: 'review' | 'unreview', comment: string) => void;
   onOpenKey: (key: string) => void;
   onToast: (message: string) => void;
+  /** A decision was changed/withdrawn from the drawer: toast + refresh everything. */
+  onChanged: (message: string) => void;
+  reportLines: string[];
 }
 
 const has = (v: unknown) => v !== null && v !== undefined && !(typeof v === 'string' && v.trim() === '');
@@ -181,7 +187,7 @@ const AiCard: React.FC<{ m: MovementRow; feedback: AiFeedback | null; bk: Bk; on
   );
 };
 
-export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken, busy, variant, onClose, onReview, onOpenKey, onToast }) => {
+export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken, busy, variant, onClose, onReview, onOpenKey, onToast, onChanged, reportLines }) => {
   const bk = useBk();
   const { t, v, month } = bk;
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -243,7 +249,7 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
           {m ? (
             <>
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <StatusChip status={m.review_status} reviewer={m.reviewer_name} />
+                <StatusChip status={m.review_status} reviewer={m.reviewer_name} appliedDecision={m.applied_decision_id} />
                 {m.reviewed_at && <span className="text-xs tabular-nums text-gray-500">{formatDateTime(m.reviewed_at)}</span>}
               </div>
               <h2 className="text-lg font-semibold leading-snug text-gray-900 dark:text-white">{m.description || t('Movement')}</h2>
@@ -269,6 +275,30 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
           <>
             {/* b) What the AI thinks — first, right under the header */}
             <AiCard m={m} feedback={detail.aiFeedback ?? null} bk={bk} onSent={msg => { onToast(msg); setLocalToken(x => x + 1); }} />
+
+            {/* Case this movement belongs to, and decisions covering it */}
+            {(detail.case || (detail.decisions?.length ?? 0) > 0) && (
+              <Section title={t('Case')}>
+                {detail.case && (
+                  <a href={caseHref(detail.case.case_key, detail.case.booked_month)} onClick={onClose} className="block rounded-lg border border-gray-200 px-4 py-3 transition-colors duration-150 hover:border-gray-400 dark:border-gray-800 dark:hover:border-gray-600">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <KindTag bk={bk} kind={detail.case.opinion_kind} />
+                      <span className="font-medium text-gray-900 dark:text-gray-100">{caseTitle(detail.case)}</span>
+                      <span className="text-xs text-gray-500">{bk.count(Number(detail.case.n_movements), '1 movement', '{n} movements')} · {formatAmount(detail.case.amount)}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-gray-500">{caseWhat(bk.lang, detail.case)}</p>
+                    {detail.case.question && <p className="mt-1.5 text-sm text-gray-700 dark:text-gray-300">{detail.case.question}</p>}
+                  </a>
+                )}
+                {(detail.decisions?.length ?? 0) > 0 && (
+                  <div className="mt-4">
+                    <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">{t('Decisions, newest first')}</p>
+                    <DecisionHistory bk={bk} target={{ movement: m.movement_key }} refreshToken={refreshToken + localToken} caseRow={detail.case ?? null}
+                      reportLines={reportLines} onChanged={msg => { setLocalToken(x => x + 1); onChanged(msg); }} />
+                  </div>
+                )}
+              </Section>
+            )}
 
             {/* c) Reviewer's note — the person's explanation, versioned */}
             <Section
@@ -494,9 +524,9 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
                     <li key={i} className="flex gap-3 text-sm">
                       <span className={`mt-1.5 h-2 w-2 flex-none rounded-full ${r.status === 'reviewed' ? 'bg-emerald-500' : 'bg-gray-400'}`} aria-hidden />
                       <div>
-                        <div className="text-gray-900 dark:text-gray-100"><span className="font-medium">{t(r.status === 'reviewed' ? 'Marked reviewed' : 'Review undone')}</span> {t('by {name}', { name: r.reviewer_name || r.reviewed_by || '' })}</div>
+                        <div className="text-gray-900 dark:text-gray-100"><span className="font-medium">{t(r.status === 'reviewed' ? 'Marked reviewed' : 'Reopened')}</span> {t('by {name}', { name: r.reviewer_name || r.reviewed_by || '' })}</div>
                         <div className="text-xs tabular-nums text-gray-500">{formatDateTime(r.reviewed_at)}</div>
-                        {r.comment && <p className="mt-1 text-gray-600 dark:text-gray-400">“{r.comment}”</p>}
+                        {r.comment && <p className="mt-1 text-gray-600 dark:text-gray-400">{reviewComment(bk, r.comment)}</p>}
                       </div>
                     </li>
                   ))}
@@ -517,12 +547,12 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
           <div className="flex items-center justify-between gap-3">
             <span className="hidden items-center gap-1.5 text-xs text-gray-500 sm:flex"><Lock size={12} /> {t('Amounts are read-only in this stage')}</span>
             <div className="flex gap-2">
-              {m.review_status !== 'unreviewed' && (
-                <button disabled={busy} onClick={() => onReview(m.movement_key, 'unreview', comment)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition-colors duration-150 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
-                  <Undo2 size={15} /> {t('Undo review')}
+              {(m.review_status === 'reviewed' || m.review_status === 'changed_since_review') && (
+                <button disabled={busy} onClick={() => onReview(m.movement_key, 'unreview', comment)} title={t('Put it back to do. The comment is kept as the reason.')} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-sm font-medium text-gray-700 transition-colors duration-150 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
+                  <Undo2 size={15} /> {t('Reopen')}
                 </button>
               )}
-              {m.review_status !== 'reviewed' && (
+              {m.review_status !== 'reviewed' && m.review_status !== 'decided' && (
                 <button disabled={busy} onClick={() => onReview(m.movement_key, 'review', comment)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gray-900 px-3.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-gray-700 disabled:opacity-50 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200">
                   {busy ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} {t('Mark reviewed')} <kbd className="ml-1 rounded border border-white/30 px-1 text-[10px] dark:border-gray-900/30">R</kbd>
                 </button>

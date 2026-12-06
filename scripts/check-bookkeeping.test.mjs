@@ -59,6 +59,9 @@ function makeStore() {
     existingKeys: async keys => keys.filter(k => k.startsWith('k')),
     insertReviews: async (...a) => { calls.push(['insert', ...a]); return a[0].length; },
     exportRows: async () => [row],
+    movementMonths: async keys => (keys.some(k => k === 'k3') ? ['2026-10', '2026-11'] : ['2026-11']),
+    published: null,
+    async publishedThrough() { return this.published; },
   };
 }
 
@@ -122,7 +125,9 @@ test('review insert reads the treatment hash server-side and ignores any client 
     assert.equal(res.status, 200);
     const insert = store.calls.find(c => c[0] === 'insert');
     // Reviewer comes from the database user, never from the request; no hash is passed through.
-    assert.deepEqual(insert.slice(1), [['k1', 'k2'], 'reviewed', 'granted@example.invalid', 'fine']);
+    assert.deepEqual(insert.slice(1, 4), [['k1', 'k2'], 'reviewed', 'granted@example.invalid']);
+    // Bulk approvals carry a batch id (for "Undo this batch") followed by the comment.
+    assert.match(insert[4], /^batch:[0-9a-f-]{36} fine$/);
     assert.ok(!JSON.stringify(insert).includes('FORGED'));
     const undo = await fetch(`${base}/api/bookkeeping/reviews`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-user': 'granted@example.invalid' }, body: JSON.stringify({ keys: ['k1'], action: 'unreview' }) });
     assert.equal(undo.status, 200);
@@ -349,4 +354,372 @@ test('Italian/English rendering of statuses, rules and automatic summaries', () 
   assert.equal(vocab('it', 'confidence', 'high'), 'Alta');
   assert.equal(translate('it', 'What the AI thinks'), "Cosa pensa l'IA");
   assert.equal(translate('it', 'Same entry'), 'Stessa registrazione');
+});
+
+// ---------------------------------------------------------------- Stage 2: cases and decisions
+import {
+  buildDecisionInsert, buildWithdrawInsert, buildCaseReviewInsert, buildCasesQuery, buildSimilarCasesQuery, BK_DECISIONS_TABLE,
+} from '../server/bookkeepingCases.ts';
+import { validateSplit, validateAnswer, keepsTreatment, previewTiming } from '../src/components/bookkeeping/decisionRules.ts';
+
+const CASES = {
+  doubt1: { case_key: 'doubt1', opinion_kind: 'doubt', booked_month: '2026-11', company: 'PV', counterparty: 'SYN SUPPLIER', xero_account: '400', account_name: 'Syn', report_lines: 'Marketing', business_units: 'PV', question: 'Who pays?', options: JSON.stringify(['80% VB / 20% PV', 'Leave it 100% PV']), suggested_option: '80% VB / 20% PV', amount_booked: 1000, n_movements: 2, n_open: 2 },
+  sim1: { case_key: 'sim1', opinion_kind: 'doubt', booked_month: '2026-10', amount_booked: 500, n_movements: 1, n_open: 1 },
+  routine1: { case_key: 'routine1', opinion_kind: 'routine', booked_month: '2026-11', amount_booked: 50, n_movements: 1, n_open: 1, options: null },
+  closing1: { case_key: 'closing1', opinion_kind: 'closing', booked_month: '2026-11', amount_booked: 70, n_movements: 1, n_open: 1, options: null },
+};
+const MEMBERS = { doubt1: ['k1', 'k2'], sim1: ['k3'], routine1: ['k4'], closing1: ['k5'] };
+const MOVES = { k1: { movement_key: 'k1', amount_booked: 600 }, k2: { movement_key: 'k2', amount_booked: 400 } };
+
+function makeCaseStore() {
+  const s = makeStore();
+  s.decisionRows = [];
+  s.withdrawn = [];
+  // Append-only logs mirroring bk_decisions and bk_reviews.
+  let clock = 0;
+  const at = () => new Date(Date.UTC(2026, 11, 6, 0, 0, ++clock)).toISOString();
+  s.log = [
+    { decision_id: 'aaaaaaaa-0001', case_key: 'doubt1', movement_keys: ['k1'], status: 'pending_apply', decided_at: at(), proposed_treatment: {} },
+    { decision_id: 'bbbbbbbb-0002', case_key: 'doubt1', movement_keys: ['k2'], status: 'pending_apply', decided_at: at(), proposed_treatment: {} },
+    { decision_id: 'bbbbbbbb-0002', case_key: 'doubt1', movement_keys: ['k2'], status: 'withdrawn', decided_at: at(), proposed_treatment: {} },
+  ];
+  s.reviewLog = [];
+  const latest = id => s.log.filter(r => r.decision_id === id).at(-1) ?? null;
+  const latestReview = k => s.reviewLog.filter(r => r.movement_key === k).at(-1);
+  const tagged = (r, tag) => r && (r.comment === tag || r.comment?.startsWith(`${tag} `));
+  Object.assign(s, {
+    insertReviews: async (keys, status, by, comment) => { s.calls.push(['insert', keys, status, by, comment]); for (const k of keys) s.reviewLog.push({ movement_key: k, status, by, comment, at: at() }); return keys.length; },
+    decisionById: async id => { const l = latest(id); return l ? { ...l, booked_month: CASES[l.case_key]?.booked_month ?? null } : null; },
+    async withdrawDecision(id, by, note) {
+      s.calls.push(['withdraw', id, by, note]);
+      const l = latest(id);
+      if (!l || !['pending_apply', 'needs_info'].includes(l.status)) return 0;
+      s.log.push({ ...l, status: 'withdrawn', decided_by: by, decided_at: at(), applied_note: note });
+      return 1;
+    },
+    async revertDecision(newId, id, by) {
+      const l = latest(id);
+      if (l?.status !== 'applied') return 0;
+      s.log.push({ ...l, decision_id: newId, status: 'pending_apply', decided_by: by, decided_at: at(), proposed_treatment: { revert_of: id } });
+      return 1;
+    },
+    decisionHistory: async ({ caseKey }) => [...s.log].filter(r => r.case_key === caseKey).reverse(),
+    async reopenCase(caseKey, by, reason) {
+      const keys = (MEMBERS[caseKey] ?? []).filter(k => latestReview(k)?.status === 'reviewed');
+      for (const k of keys) s.reviewLog.push({ movement_key: k, status: 'unreviewed', by, comment: reason, at: at() });
+      return keys.length;
+    },
+    async reopenTagged(tag, by, comment) {
+      const keys = [...new Set(s.reviewLog.map(r => r.movement_key))].filter(k => latestReview(k).status === 'reviewed' && tagged(latestReview(k), tag));
+      for (const k of keys) s.reviewLog.push({ movement_key: k, status: 'unreviewed', by, comment, at: at() });
+      return keys.length;
+    },
+    taggedKeys: async tag => [...new Set(s.reviewLog.filter(r => r.status === 'reviewed' && tagged(r, tag)).map(r => r.movement_key))],
+    batches: async () => [],
+    cases: async month => Object.values(CASES).filter(c => c.booked_month === month),
+    caseMonths: async () => [{ booked_month: '2026-11', cases: 3, open_cases: 3, pending_decisions: 0 }],
+    caseByKey: async k => CASES[k] ?? null,
+    caseMovements: async k => (MEMBERS[k] ?? []).map(m => MOVES[m] ?? { movement_key: m, amount_booked: 1 }),
+    caseMemberKeys: async keys => new Map(keys.filter(k => MEMBERS[k]).map(k => [k, MEMBERS[k]])),
+    similarCases: async k => (k === 'doubt1' ? [CASES.sim1] : []),
+    async insertDecisions(rows) {
+      s.calls.push(['decisions', rows]); s.decisionRows.push(...rows);
+      for (const r of rows) s.log.push({ decision_id: r.decisionId, case_key: r.caseKey, movement_keys: r.movementKeys, chosen_option: r.chosenOption, status: 'pending_apply', decided_by: r.decidedBy, decided_at: at(), proposed_treatment: r.proposedTreatment });
+      return rows.length;
+    },
+    decisions: async () => s.decisionRows.map(r => ({ decision_id: r.decisionId, status: 'pending_apply', decided_by: r.decidedBy })),
+    async approveCases(keys, reviewer, comment) {
+      s.calls.push(['approve', keys, reviewer]);
+      const moved = keys.flatMap(k => MEMBERS[k] ?? []);
+      for (const k of moved) s.reviewLog.push({ movement_key: k, status: 'reviewed', by: reviewer, comment, at: at() });
+      return moved.length;
+    },
+  });
+  return s;
+}
+const postJ = (base, path, user, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(user ? { 'x-test-user': user } : {}) }, body: JSON.stringify(body) });
+const G = 'granted@example.invalid';
+
+test('case routes: same explicit permission check as the rest', async () => {
+  await withApp(async base => {
+    const gets = ['/api/bookkeeping/cases/months', '/api/bookkeeping/cases?month=2026-11', '/api/bookkeeping/cases/doubt1/movements', '/api/bookkeeping/cases/doubt1/similar', '/api/bookkeeping/decisions'];
+    for (const path of gets) {
+      assert.equal((await get(base, path)).status, 401, path);
+      for (const user of ['admin@example.invalid', 'full@example.invalid', 'external@example.invalid', 'revoked@example.invalid']) assert.equal((await get(base, path, user)).status, 403, `${path} ${user}`);
+      const ok = await get(base, path, G);
+      assert.equal(ok.status, 200, path);
+      assert.match(ok.headers.get('cache-control') ?? '', /no-store/);
+    }
+    for (const [path, body] of [['/api/bookkeeping/decisions', { caseKey: 'doubt1', scope: 'whole_case', chosenOption: 'Leave it 100% PV' }], ['/api/bookkeeping/cases/approve', { caseKeys: ['routine1'] }], ['/api/bookkeeping/decisions/aaaaaaaa-0001/withdraw', {}]]) {
+      assert.equal((await postJ(base, path, null, body)).status, 401);
+      assert.equal((await postJ(base, path, 'admin@example.invalid', body)).status, 403);
+      assert.equal((await postJ(base, path, 'full@example.invalid', body)).status, 403);
+    }
+  }, makeCaseStore());
+});
+
+test('decision insert is parameterised, append-only and re-checks movement keys', () => {
+  const evil = "x'); DROP TABLE t; --";
+  const built = buildDecisionInsert([
+    { decisionId: 'd1', caseKey: 'c1', movementKeys: ['k1', evil], scope: 'whole_case', question: evil, chosenOption: evil, freeText: null, split: null, proposedTreatment: { a: evil }, decidedBy: 'u@x' },
+    { decisionId: 'd2', caseKey: null, movementKeys: ['k2'], scope: 'this_movement', question: 'q', chosenOption: null, freeText: 'free', split: { parts: [] }, proposedTreatment: null, decidedBy: 'u@x' },
+  ]);
+  assert.match(built.query, /^INSERT INTO /);
+  assert.doesNotMatch(built.query, /UPDATE|DELETE|DROP/);
+  assert.ok(!built.query.includes(evil));
+  assert.match(built.query, /UNION ALL/);
+  assert.match(built.query, /'pending_apply'/);
+  assert.match(built.query, /WHERE k IN \(SELECT movement_key FROM/);
+  assert.equal(built.params.case1, '');
+  assert.deepEqual(built.params.keys0, ['k1', evil]);
+  const w = buildWithdrawInsert('d1', 'u@x');
+  assert.match(w.query, /^INSERT INTO /); assert.match(w.query, /'withdrawn'/); assert.match(w.query, /l\.status IN \('pending_apply', 'needs_info'\)/);
+  assert.doesNotMatch(w.query, /UPDATE|DELETE/);
+  const a = buildCaseReviewInsert(['c1'], 'u@x', 'ok');
+  assert.match(a.query, /SELECT m\.movement_key, 'reviewed', m\.treatment_hash, @reviewer/);
+  assert.match(a.query, /opinion_kind IN \('routine', 'closing'\)/);
+  for (const q of [buildCasesQuery("2026-11'"), buildSimilarCasesQuery(evil)]) assert.ok(!q.query.includes("'2026-11''") && !q.query.includes(evil));
+  assert.ok(BK_DECISIONS_TABLE.includes('bk_decisions'));
+});
+
+test('split sums: percent must reach 100, amount must reach the total; remainder goes to the largest part', () => {
+  const part = (share, extra = {}) => ({ share, report_line: 'Marketing', business_unit: 'PV', ...extra });
+  assert.equal(validateSplit({ mode: 'percent', parts: [part(50), part(40)] }, 100).ok, false);
+  assert.equal(validateSplit({ mode: 'percent', parts: [part(100)] }, 100).ok, false);
+  assert.equal(validateSplit({ mode: 'percent', parts: [part(20), part(20), part(20), part(20), part(20)] }, 100).ok, false);
+  const ok = validateSplit({ mode: 'percent', parts: [part(33.33), part(33.33), part(33.34)] }, 100);
+  assert.ok(ok.ok);
+  assert.equal(ok.value.parts.reduce((a, p) => a + p.amount, 0).toFixed(2), '100.00');
+  const neg = validateSplit({ mode: 'amount', parts: [part(60), part(40, { business_unit: 'custom', pv_pct: 30 })] }, -100);
+  assert.ok(neg.ok);
+  assert.deepEqual(neg.value.parts.map(p => p.amount), [-60, -40]);
+  assert.deepEqual([neg.value.parts[1].pv_pct, neg.value.parts[1].vb_pct], [30, 70]);
+  assert.equal(validateSplit({ mode: 'amount', parts: [part(60), part(30)] }, 100).ok, false);
+  assert.equal(validateSplit({ mode: 'percent', parts: [part(50), part(50, { report_line: '' })] }, 100).ok, false);
+  assert.equal(validateSplit({ mode: 'percent', parts: [part(50), part(50, { business_unit: 'custom', pv_pct: 120 })] }, 100).ok, false);
+});
+
+test('answers: one of preset, free text or split; Other always needs text; timing preview adds up', () => {
+  const opts = ['A', 'B'];
+  assert.equal(validateAnswer({}, opts, 10).ok, false);
+  assert.equal(validateAnswer({ freeText: '   ' }, opts, 10).ok, false);
+  assert.equal(validateAnswer({ chosenOption: 'C' }, opts, 10).ok, false);
+  assert.equal(validateAnswer({ chosenOption: 'A', freeText: 'x' }, opts, 10).ok, false);
+  assert.ok(validateAnswer({ freeText: 'my own answer' }, [], 10).ok);
+  assert.ok(validateAnswer({ chosenOption: 'A', timing: { kind: 'spread_sep_jun' } }, opts, 10).ok);
+  assert.equal(validateAnswer({ chosenOption: 'A', timing: { kind: 'specific_month' } }, opts, 10).ok, false);
+  const p = previewTiming(1000, { kind: 'spread_sep_jun' }, '2026-11');
+  assert.equal(p.length, 10); assert.equal(p[0].month, '2026-09'); assert.equal(p[9].month, '2027-06');
+  assert.equal(p.reduce((a, m) => a + m.amount, 0).toFixed(2), '1000.00');
+  assert.equal(previewTiming(1000, { kind: 'per_home_game' }, '2026-11'), null);
+  assert.ok(keepsTreatment('Leave it 100% PV', {}));
+  assert.ok(keepsTreatment('No, zero is right', {}));
+  assert.ok(keepsTreatment('100% PV', { business_units: 'PV' }));
+  assert.equal(keepsTreatment('80% VB / 20% PV', { business_units: 'PV' }), false);
+  assert.equal(keepsTreatment('Something new', { report_lines: 'Marketing' }), false);
+});
+
+test('decisions: reviewed only when the treatment is kept; scopes and similar cases', async () => {
+  let n = 0;
+  const store = makeCaseStore();
+  const app = express(); app.use(express.json());
+  registerBookkeepingRoutes(app, {
+    store, newId: () => `00000000-${String(++n).padStart(4, '0')}`,
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'] } : null),
+    getUserByEmail: async e => USERS[e] ?? null, getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [], getUserNamesByEmails: async () => ({}),
+  });
+  const server = app.listen(0); const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // Change of treatment: recorded, not reviewed.
+    let r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: '80% VB / 20% PV', treatment_hash: 'FORGED' })).json();
+    assert.equal(r.keepsTreatment, false); assert.equal(r.reviewed, 0);
+    assert.equal(store.calls.filter(c => c[0] === 'insert').length, 0);
+    assert.deepEqual(store.decisionRows[0].movementKeys, ['k1', 'k2']);
+    assert.equal(store.decisionRows[0].decidedBy, G);
+    // Keeps treatment: reviewed through the server-side-hash insert.
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: 'Leave it 100% PV' })).json();
+    assert.equal(r.keepsTreatment, true); assert.equal(r.reviewed, 2);
+    assert.deepEqual(store.calls.find(c => c[0] === 'insert').slice(1, 4), [['k1', 'k2'], 'reviewed', G]);
+    assert.match(store.calls.find(c => c[0] === 'insert')[4], /^decision:00000000-\d{4} Leave it 100% PV$/);
+    // Keeping option + timing change is a change.
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: 'Leave it 100% PV', timing: { kind: 'spread_12' } })).json();
+    assert.equal(r.keepsTreatment, false);
+    // Also similar cases: one row per case, linked by batch.
+    const before = store.decisionRows.length;
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', alsoSimilar: true, freeText: 'Different, see contract' })).json();
+    assert.equal(r.cases, 2);
+    const [main, sim] = store.decisionRows.slice(before);
+    assert.equal(sim.caseKey, 'sim1'); assert.deepEqual(sim.movementKeys, ['k3']);
+    assert.equal(main.proposedTreatment.batch_id, sim.proposedTreatment.batch_id);
+    assert.equal(sim.proposedTreatment.similar_to, 'doubt1');
+    // Similar only with whole case; amount split not across cases.
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'selected_movements', alsoSimilar: true, movementKeys: ['k1'], freeText: 'x' })).status, 400);
+    const amountSplit = { mode: 'amount', parts: [{ share: 600, report_line: 'A', business_unit: 'PV' }, { share: 400, report_line: 'B', business_unit: 'VB' }] };
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', alsoSimilar: true, split: amountSplit })).status, 400);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', split: amountSplit })).status, 200);
+    // Take one movement out: no case_key, origin kept; split sums to that movement only.
+    const one = { mode: 'amount', parts: [{ share: 300, report_line: 'A', business_unit: 'PV' }, { share: 300, report_line: 'B', business_unit: 'VB' }] };
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'this_movement', movementKeys: ['k1'], split: one })).json();
+    const taken = store.decisionRows.at(-1);
+    assert.equal(taken.caseKey, null); assert.equal(taken.proposedTreatment.from_case, 'doubt1'); assert.deepEqual(taken.movementKeys, ['k1']);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'this_movement', movementKeys: ['k1', 'k2'], freeText: 'x' })).status, 400);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'selected_movements', movementKeys: ['k9'], freeText: 'x' })).status, 400);
+    // Rule from now on stores the rule.
+    await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'rule_from_now_on', chosenOption: '80% VB / 20% PV' });
+    assert.equal(store.decisionRows.at(-1).proposedTreatment.rule.counterparty, 'SYN SUPPLIER');
+    // Bulk approval: limit, unknown cases, closing month.
+    assert.equal((await postJ(base, '/api/bookkeeping/cases/approve', G, { caseKeys: Array.from({ length: 101 }, (_, i) => `c${i}`) })).status, 400);
+    assert.equal((await postJ(base, '/api/bookkeeping/cases/approve', G, { caseKeys: ['nope'] })).status, 400);
+    r = await (await postJ(base, '/api/bookkeeping/cases/approve', G, { closingMonth: '2026-11' })).json();
+    assert.deepEqual([r.cases, r.count], [1, 1]);
+    assert.deepEqual(store.calls.at(-1), ['approve', ['closing1'], G]);
+    // Undo: only pending.
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions/aaaaaaaa-0001/withdraw', G, {})).status, 200);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions/bbbbbbbb-0002/withdraw', G, {})).status, 409);
+  } finally { server.close(); }
+});
+
+// ---------------------------------------------------------------- Going back: change, withdraw, revert, reopen
+import { buildRevertInsert, buildDecisionHistoryQuery, buildCaseReopenInsert, buildReopenTaggedInsert, buildBatchesQuery } from '../server/bookkeepingCases.ts';
+import { BK_EFFECTIVE_VIEW, buildSummaryQuery } from '../server/bookkeepingQuery.ts';
+import { caseState } from '../src/components/bookkeeping/caseText.ts';
+import { withPublishedConfirm } from '../src/components/bookkeeping/publishedConfirm.ts';
+
+async function withCaseApp(fn, store = makeCaseStore()) {
+  let n = 0;
+  const app = express(); app.use(express.json());
+  registerBookkeepingRoutes(app, {
+    store, newId: () => `00000000-${String(++n).padStart(4, '0')}`,
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'] } : null),
+    getUserByEmail: async e => USERS[e] ?? null, getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [], getUserNamesByEmails: async () => ({}),
+  });
+  const server = app.listen(0);
+  try { await fn(`http://127.0.0.1:${server.address().port}`, store); } finally { server.close(); }
+}
+
+test('changing a decision appends a new row that supersedes it; the old rows stay', async () => {
+  await withCaseApp(async (base, store) => {
+    // Pending decision that changes treatment, then "Change this decision".
+    let r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: '80% VB / 20% PV' })).json();
+    const first = r.decisionIds[0];
+    const before = store.log.length;
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', freeText: 'Actually 50/50', supersedes: first })).json();
+    const second = r.decisionIds[0];
+    assert.notEqual(second, first);
+    const appended = store.log.slice(before);
+    // Withdraw row for the pending one first, then the new decision; nothing edited.
+    assert.deepEqual(appended.map(x => [x.decision_id, x.status]), [[first, 'withdrawn'], [second, 'pending_apply']]);
+    assert.equal(appended[0].applied_note, `Replaced by ${second}`);
+    assert.equal(appended[1].proposed_treatment.supersedes, first);
+    assert.equal(store.log.filter(x => x.decision_id === first).length, 2, 'original pending row is kept');
+    assert.equal(store.log.find(x => x.decision_id === first).status, 'pending_apply');
+    // A decision that had marked movements reviewed: replacing it reopens them.
+    r = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: 'Leave it 100% PV', supersedes: second })).json();
+    const kept = r.decisionIds[0];
+    assert.equal(r.reviewed, 2);
+    await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: '80% VB / 20% PV', supersedes: kept });
+    assert.deepEqual(['k1', 'k2'].map(k => store.reviewLog.filter(x => x.movement_key === k).at(-1).status), ['unreviewed', 'unreviewed']);
+    // Unknown or malformed predecessor.
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', freeText: 'x', supersedes: 'not an id!' })).status, 400);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', freeText: 'x', supersedes: 'cccccccc-9999' })).status, 404);
+  });
+});
+
+test('withdrawing an applied decision reverts it with a new decision; withdrawn rows stay', async () => {
+  await withCaseApp(async (base, store) => {
+    // The engine applied a decision (appended row).
+    store.log.push({ decision_id: 'dddddddd-0004', case_key: 'doubt1', movement_keys: ['k1', 'k2'], status: 'pending_apply', decided_at: '2026-12-01T00:00:00Z', proposed_treatment: {} });
+    store.log.push({ decision_id: 'dddddddd-0004', case_key: 'doubt1', movement_keys: ['k1', 'k2'], status: 'applied', decided_at: '2026-12-01T00:00:01Z', proposed_treatment: {} });
+    const n = store.log.length;
+    const r = await (await postJ(base, '/api/bookkeeping/decisions/dddddddd-0004/withdraw', G, {})).json();
+    assert.equal(r.reverted, true);
+    const added = store.log.slice(n);
+    assert.equal(added.length, 1);
+    assert.deepEqual([added[0].decision_id, added[0].status, added[0].proposed_treatment.revert_of], [r.decisionId, 'pending_apply', 'dddddddd-0004']);
+    assert.deepEqual(store.log.filter(x => x.decision_id === 'dddddddd-0004').map(x => x.status), ['pending_apply', 'applied'], 'applied decision untouched');
+    // Pending: withdrawn row appended; already withdrawn: 409.
+    assert.equal((await (await postJ(base, '/api/bookkeeping/decisions/aaaaaaaa-0001/withdraw', G, {})).json()).reverted, false);
+    assert.equal(store.log.filter(x => x.decision_id === 'aaaaaaaa-0001').length, 2);
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions/aaaaaaaa-0001/withdraw', G, {})).status, 409);
+    // SQL: revert is an INSERT…SELECT from the latest applied row, nothing updated.
+    const q = buildRevertInsert('n1', 'd1', 'u@x');
+    assert.match(q.query, /^INSERT INTO /); assert.match(q.query, /'revert_of', l\.decision_id/); assert.match(q.query, /l\.status = 'applied'/);
+    assert.doesNotMatch(q.query, /UPDATE|DELETE/);
+    // History lists every row of the chain, newest first.
+    const h = buildDecisionHistoryQuery({ decisionId: "d1' OR 1=1" });
+    assert.ok(!h.query.includes("OR 1=1")); assert.match(h.query, /ORDER BY d\.decided_at DESC/); assert.match(h.query, /\$\.supersedes/);
+  });
+});
+
+test('reopen works for one movement, a case and a bulk batch', async () => {
+  await withCaseApp(async (base, store) => {
+    // Single movement: an 'unreviewed' row with the reason.
+    await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k1'], action: 'review' });
+    const one = await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k1'], action: 'unreview', comment: 'Wrong line' });
+    assert.equal(one.status, 200);
+    assert.deepEqual(store.calls.filter(c => c[0] === 'insert').at(-1).slice(1), [['k1'], 'unreviewed', G, 'Wrong line']);
+    // Case: reviewed members reopen.
+    await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k1', 'k2'], action: 'review' });
+    let r = await (await postJ(base, '/api/bookkeeping/cases/doubt1/reopen', G, { reason: 'Mistake' })).json();
+    assert.equal(r.count, 2);
+    assert.equal(store.reviewLog.at(-1).comment, 'Mistake');
+    assert.equal((await postJ(base, '/api/bookkeeping/cases/nope/reopen', G, {})).status, 404);
+    // Batch: approve two cases, someone re-reviews one movement later; undo reopens only the batch's own.
+    r = await (await postJ(base, '/api/bookkeeping/cases/approve', G, { caseKeys: ['routine1', 'closing1'] })).json();
+    assert.match(r.batchId, /^00000000-/);
+    assert.equal(store.reviewLog.at(-1).comment, `batch:${r.batchId}`);
+    await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k5'], action: 'review', comment: 'checked again' });
+    const undo = await (await postJ(base, `/api/bookkeeping/reviews/batches/${r.batchId}/undo`, G, {})).json();
+    assert.equal(undo.count, 1);
+    assert.equal(store.reviewLog.filter(x => x.movement_key === 'k4').at(-1).status, 'unreviewed');
+    assert.equal(store.reviewLog.filter(x => x.movement_key === 'k5').at(-1).status, 'reviewed');
+    assert.equal((await postJ(base, '/api/bookkeeping/reviews/batches/eeeeeeee-0000/undo', G, {})).status, 404);
+    // SQL builders stay append-only and parameterised.
+    for (const b of [buildCaseReopenInsert("c' --", 'u', 'r'), buildReopenTaggedInsert("batch:x' --", 'u', 'c')]) {
+      assert.match(b.query, /^INSERT INTO /); assert.match(b.query, /'unreviewed'/); assert.doesNotMatch(b.query, /UPDATE|DELETE|' --/);
+    }
+    assert.match(buildBatchesQuery().query, /STARTS_WITH\(b\.comment, 'batch:'\)/);
+  });
+});
+
+test('published months need an explicit confirmation on every write', async () => {
+  const store = makeCaseStore();
+  store.published = '2026-10';
+  await withCaseApp(async base => {
+    // sim1 is October (published): including it needs the confirmation.
+    const body = { caseKey: 'doubt1', scope: 'whole_case', alsoSimilar: true, chosenOption: '80% VB / 20% PV' };
+    let res = await postJ(base, '/api/bookkeeping/decisions', G, body);
+    assert.equal(res.status, 409);
+    const j = await res.json();
+    assert.equal(j.code, 'published_month');
+    assert.deepEqual(j.months, ['2026-10']);
+    assert.equal(j.message, 'This month is already published on the site. The change will alter published numbers once applied.');
+    assert.equal(store.log.length, 3, 'nothing written before confirming');
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { ...body, confirmPublished: true });
+    assert.equal(res.status, 200);
+    // November is not published: no confirmation.
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'doubt1', scope: 'whole_case', chosenOption: '80% VB / 20% PV' })).status, 200);
+    // Reviews and reopen in a published month.
+    assert.equal((await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k3'], action: 'unreview' })).status, 409);
+    assert.equal((await postJ(base, '/api/bookkeeping/reviews', G, { keys: ['k3'], action: 'unreview', confirmPublished: true })).status, 200);
+    assert.equal((await postJ(base, '/api/bookkeeping/cases/sim1/reopen', G, {})).status, 409);
+    // The client helper shows the confirmation and retries only after "yes".
+    const asked = [];
+    const call = async b => { if (!b.confirmPublished) { const e = new Error('x'); e.code = 'published_month'; e.months = ['2026-10']; throw e; } return 'done'; };
+    assert.equal(await withPublishedConfirm(call, {}, async m => { asked.push(m); return true; }), 'done');
+    assert.deepEqual(asked, [['2026-10']]);
+    await assert.rejects(withPublishedConfirm(call, {}, async () => false), /cancelled/i);
+  }, store);
+});
+
+test('a pending decision shows "Decided · being applied" instead of the amber changed state', () => {
+  // Effective status: pending decision + not reviewed → 'decided' (never changed_since_review).
+  assert.match(BK_EFFECTIVE_VIEW, /IF\(pd\.pending_decision_id IS NOT NULL AND s\.review_status != 'reviewed', 'decided', s\.review_status\) AS review_status/);
+  assert.match(BK_EFFECTIVE_VIEW, /l\.status = 'pending_apply'/);
+  assert.match(buildSummaryQuery('yes').query, /pending_decision_id/);
+  // Cases: decided counts as done, needs_info returns to the queue.
+  assert.equal(caseState({ n_open: 2, n_left: 0, n_decided: 2, last_decision_status: 'pending_apply' }), 'decided');
+  assert.equal(caseState({ n_open: 2, n_left: 0, n_decided: 0, last_decision_status: 'needs_info' }), 'open');
+  assert.equal(caseState({ n_open: 0, n_left: 0, n_decided: 0, last_decision_status: 'applied' }), 'done');
+  assert.equal(caseState({ n_open: 1, n_left: 1, n_decided: 0, last_decision_status: null }), 'open');
 });
