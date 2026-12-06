@@ -1,6 +1,7 @@
 import React from 'react';
 import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck } from 'lucide-react';
 import { useBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
+import { useBk } from './bookkeeping/useBk';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { PV_LOGO_URL } from '../constants';
@@ -15,6 +16,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
   const { language, toggleLanguage, t } = useLanguage();
   const isDark = theme === 'dark';
   const bookkeeping = useBookkeepingAccess();
+  const bk = useBk();
 
   const sections: { id: string; title: string; description: string; icon: any; color: string; iconBg: string; iconColor: string; available: boolean; restricted?: boolean }[] = [
     {
@@ -69,8 +71,8 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
     },
     ...(bookkeeping === 'allowed' ? [{
       id: 'bookkeeping',
-      title: t('Bookkeeping'),
-      description: t('Review every journal movement and search purchases, expenses and invoices.'),
+      title: bk.t('Bookkeeping'),
+      description: bk.t('Review every journal movement and search purchases, expenses and invoices.'),
       icon: BookOpenCheck,
       color: 'from-slate-500 to-slate-700',
       iconBg: 'bg-slate-100 dark:bg-slate-800/60',
@@ -147,7 +149,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
                     {section.restricted ? (
                       <div className="flex items-center gap-1.5 rounded-full border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-gray-500 dark:text-gray-400">
                         <Lock size={12} />
-                        <span className="text-[11px] font-medium">{t('Restricted')}</span>
+                        <span className="text-[11px] font-medium">{bk.t('Restricted')}</span>
                       </div>
                     ) : section.available ? (
                       <ArrowRight size={20} className="text-gray-300 dark:text-gray-600 group-hover:text-gray-500 dark:group-hover:text-gray-400 group-hover:translate-x-1 transition-all" />

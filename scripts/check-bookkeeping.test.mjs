@@ -3,7 +3,14 @@ import test from 'node:test';
 import express from 'express';
 import { registerBookkeepingRoutes } from '../server/bookkeepingRoutes.ts';
 import { resolveGrantedPages, impliedPages, BOOKKEEPING_PAGE } from '../server/bookkeepingAccess.ts';
-import { buildWhere, buildListQuery, buildReviewInsert, parseFilters, toCsv, BK_STATUS_VIEW } from '../server/bookkeepingQuery.ts';
+import {
+  buildWhere, buildListQuery, buildReviewInsert, parseFilters, toCsv, BK_STATUS_VIEW,
+  buildExplanationInsert, buildExplanationHistoryQuery, buildGroupQuery, buildSameEntryQuery, SEARCH_FIELDS, BK_EXPLANATIONS_TABLE, CSV_COLUMNS,
+  buildAiFeedbackInsert, buildAiFeedbackLatestQuery, BK_AI_FEEDBACK_TABLE, BK_AI_FEEDBACK_DDL, buildDetailQuery,
+} from '../server/bookkeepingQuery.ts';
+import { parseHash, buildHash, isBookkeepingHash } from '../src/components/bookkeeping/hashState.ts';
+import { translate, vocab, translateAutoSummary, monthLabel } from '../src/components/bookkeeping/i18n.ts';
+import { excerpt, lineOf, EXCERPT_CHARS } from '../src/components/bookkeeping/MovementTable.tsx';
 
 // Synthetic users only.
 const USERS = {
@@ -24,7 +31,31 @@ function makeStore() {
     totals: async () => ({ n: 1, debit: 10, credit: 0 }),
     summary: async scope => { calls.push(['summary', scope]); return [{ booked_month: '2026-07', review_status: 'unreviewed', n: 3 }]; },
     facets: async () => ({ companies: [] }),
-    movement: async key => ({ movement: key === 'k1' ? row : null, lines: [], reviews: [] }),
+    explanations: [],
+    feedback: [],
+    async movement(key) {
+      if (key !== 'k1') return { movement: null, lines: [], reviews: [], explanations: [], entry: [], aiFeedback: null };
+      // Mirrors the view: newest version wins, history newest first.
+      const history = [...this.explanations].sort((a, b) => b.written_at.localeCompare(a.written_at));
+      const latest = history[0];
+      return {
+        movement: { ...row, explanation: latest?.explanation ?? null, explanation_author: latest?.author ?? null, explanation_author_kind: latest?.author_kind ?? null },
+        lines: [], reviews: [], explanations: history, entry: [row], aiFeedback: this.feedback.at(-1) ?? null,
+      };
+    },
+    groups: async (...a) => { calls.push(['groups', ...a]); return { rows: [{ group_key: 'SYN|1', registration_no: '1', n: 2, debit: 10, credit: 4 }], total: 1 }; },
+    async insertExplanation(key, explanation, language, author) {
+      calls.push(['explanation', key, explanation, language, author]);
+      if (key !== 'k1') return 0;
+      this.explanations.push({ explanation, language, author, author_kind: 'person', written_at: new Date(Date.UTC(2026, 11, 6, 0, 0, this.explanations.length)).toISOString() });
+      return 1;
+    },
+    async insertAiFeedback(key, verdict, comment, userEmail) {
+      calls.push(['feedback', key, verdict, comment, userEmail]);
+      if (key !== 'k1') return 0;
+      this.feedback.push({ verdict, comment: comment || null, user_email: userEmail, created_at: '2026-12-06T00:00:00Z' });
+      return 1;
+    },
     existingKeys: async keys => keys.filter(k => k.startsWith('k')),
     insertReviews: async (...a) => { calls.push(['insert', ...a]); return a[0].length; },
     exportRows: async () => [row],
@@ -144,4 +175,178 @@ test('CSV export neutralises spreadsheet formulas', () => {
   const csv = toCsv([{ description: '=HYPERLINK("x")', debit: -5, movement_key: 'k' }]);
   assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
   assert.ok(csv.includes(',-5,'));
+});
+
+const postJson = (base, path, user, body) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user }, body: JSON.stringify(body) });
+
+test('explanations: append-only insert by the database user, latest version is read back', async () => {
+  const built = buildExplanationInsert('k1', 'Second', 'it', 'granted@example.invalid');
+  assert.match(built.query, new RegExp(`^INSERT INTO ${BK_EXPLANATIONS_TABLE.replace(/[.`]/g, m => `\\${m}`)}`));
+  assert.match(built.query, /'person'/);
+  assert.doesNotMatch(built.query, /UPDATE|DELETE|MERGE/i);
+  assert.doesNotMatch(built.query, /Second|granted@/);
+  assert.deepEqual(built.params, { key: 'k1', explanation: 'Second', language: 'it', author: 'granted@example.invalid' });
+  assert.match(buildExplanationHistoryQuery('k1').query, /author_kind = 'person' ORDER BY written_at DESC/);
+
+  await withApp(async (base, store) => {
+    const user = 'granted@example.invalid';
+    assert.equal((await postJson(base, '/api/bookkeeping/explanations', 'admin@example.invalid', { key: 'k1', explanation: 'x' })).status, 403);
+    assert.equal((await postJson(base, '/api/bookkeeping/explanations', user, { key: 'k1', explanation: '   ' })).status, 400);
+    assert.equal((await postJson(base, '/api/bookkeeping/explanations', user, { key: 'k1', explanation: 'x'.repeat(4001) })).status, 400);
+    assert.equal((await postJson(base, '/api/bookkeeping/explanations', user, { key: 'nope', explanation: 'x' })).status, 404);
+    // Client-supplied author / author_kind are ignored.
+    for (const text of ['First version', 'Second version']) {
+      const res = await postJson(base, '/api/bookkeeping/explanations', user, { key: 'k1', explanation: text, language: 'it', author: 'evil@x', author_kind: 'assistant' });
+      assert.equal(res.status, 200);
+    }
+    const inserts = store.calls.filter(c => c[0] === 'explanation' && c[1] === 'k1');
+    assert.ok(inserts.every(c => c[4] === user));
+    const detail = await (await get(base, '/api/bookkeeping/movements/k1', user)).json();
+    assert.equal(detail.movement.explanation, 'Second version');
+    assert.equal(detail.movement.explanation_author_kind, 'person');
+    assert.deepEqual(detail.explanations.map(e => e.explanation), ['Second version', 'First version']);
+    assert.equal(detail.entry.length, 1);
+  });
+});
+
+test('deep links: tab, filters, movement and grouping survive a round trip', () => {
+  const s = parseHash('#bookkeeping?tab=search&q=Lavazza%20caff%C3%A8&reportLine=Marketing&inLedger=no&group=entry&counterparty=Lavazza&aiOpinion=low');
+  assert.equal(s.tab, 'search');
+  assert.equal(s.filters.counterparty, 'Lavazza');
+  assert.equal(s.filters.aiOpinion, 'low');
+  assert.equal(s.filters.q, 'Lavazza caffè');
+  assert.equal(s.filters.reportLine, 'Marketing');
+  assert.equal(s.filters.inLedger, 'no');
+  assert.equal(s.group, true);
+  assert.equal(s.explicit, true);
+  assert.equal(s.movement, null);
+  assert.deepEqual(parseHash(buildHash({ tab: s.tab, filters: s.filters, group: s.group })), s);
+
+  assert.equal(parseHash('#bookkeeping?tab=search&group=registration').group, true, 'older links still group');
+  assert.match(buildHash({ tab: 'search', filters: {}, group: true }), /group=entry/);
+
+  const m = parseHash('#bookkeeping?movement=journal%3A123%7Cabc');
+  assert.equal(m.movement, 'journal:123|abc');
+  assert.equal(buildHash({ tab: 'review', filters: { q: 'x' }, movement: 'journal:123|abc' }), '#bookkeeping?movement=journal%3A123%7Cabc');
+
+  const review = parseHash('#bookkeeping');
+  assert.equal(review.tab, 'review');
+  assert.equal(review.explicit, false, 'a bare link gets the "left to do" default');
+  assert.equal(parseHash('#bookkeeping?tab=review&all=1').explicit, true, '"Show all" is kept on reload');
+  assert.equal(parseHash('#bookkeeping?tab=review&sort=amount_desc').explicit, false);
+  assert.equal(parseHash('#bookkeeping?tab=bogus').tab, 'review');
+  assert.ok(isBookkeepingHash('#bookkeeping?tab=search') && isBookkeepingHash('#bookkeeping'));
+  assert.ok(!isBookkeepingHash('#bookkeeping-old') && !isBookkeepingHash('#landing'));
+});
+
+test('search covers the new fields and stays parameterised', () => {
+  for (const f of ['explanation', 'auto_explanation', 'ai_opinion', 'counterparty', 'subaccount_code', 'xero_code', 'xero_group', 'model_line', 'mapping_note', 'classifications']) {
+    assert.ok(SEARCH_FIELDS.includes(f), f);
+  }
+  const evil = "x'); DROP TABLE t; --";
+  const { where, params } = buildWhere({ q: `${evil} caffè`, entryGroup: evil, counterparty: `${evil} Società` });
+  for (const f of SEARCH_FIELDS) assert.ok(where.includes(`m.${f}`), `search uses ${f}`);
+  assert.doesNotMatch(where, /DROP|caff/);
+  assert.ok(Object.values(params).includes('drop') && Object.values(params).includes('caffe'), 'search words are folded, accent-free parameters');
+  const group = buildGroupQuery({ q: evil }, 'date_desc', 1);
+  assert.doesNotMatch(group.query, /DROP/);
+  assert.equal(params.entryGroup, evil);
+  assert.ok(String(params.counterparty).endsWith('societa'), 'counterparty is folded');
+  const same = buildSameEntryQuery(evil);
+  assert.doesNotMatch(same.query, /DROP/);
+  assert.match(same.query, /m\.entry_group_key = @entryGroup/);
+  assert.doesNotMatch(same.query, /registration_no = /, 'same entry is not same registration number');
+  assert.equal(same.params.entryGroup, evil);
+  assert.match(group.query, /IFNULL\(m\.entry_group_key, CONCAT\('#', m\.movement_key\)\)/);
+  assert.match(buildDetailQuery('k').query, /PARTITION BY s\.entry_group_key/);
+  for (const f of ['explanation', 'auto_explanation', 'entry_group_key', 'line_in_entry', 'rows_in_entry', 'counterparty', 'ai_opinion', 'ai_confidence', 'ai_basis', 'ai_author', 'ai_written_at', 'mapping_note', 'journal_entry_type']) {
+    assert.ok(CSV_COLUMNS.some(([k]) => k === f), `CSV has ${f}`);
+  }
+});
+
+test('AI-opinion and counterparty filters', () => {
+  assert.match(buildWhere({ aiOpinion: 'has' }).where, /NULLIF\(TRIM\(m\.ai_opinion\), ''\) IS NOT NULL/);
+  assert.match(buildWhere({ aiOpinion: 'missing' }).where, /NULLIF\(TRIM\(m\.ai_opinion\), ''\) IS NULL/);
+  assert.match(buildWhere({ aiOpinion: 'low' }).where, /m\.ai_confidence = 'low'/);
+  assert.deepEqual(parseFilters({ aiOpinion: 'bogus', counterparty: '  Lavazza ', entryGroup: 'A|1|2026-11-03' }).filters, { counterparty: 'Lavazza', entryGroup: 'A|1|2026-11-03' });
+  assert.match(buildWhere({ counterparty: 'x' }).where, /STRPOS\(.*m\.counterparty.*@counterparty\)/s);
+});
+
+test('table excerpt: AI opinion first, cut to ~90 chars; line X of Y is per entry', () => {
+  const bk = { summary: s => `S:${s}`, t: (k, p) => k.replace(/\{(\w+)\}/g, (_, n) => String(p[n])) };
+  const long = 'a'.repeat(200);
+  const e = excerpt(bk, { ai_opinion: long, explanation: 'note', auto_explanation: 'auto' });
+  assert.equal(e.kind, 'assistant');
+  assert.ok(e.text.length <= EXCERPT_CHARS + 1 && e.text.endsWith('…'));
+  assert.equal(e.full, long);
+  assert.equal(excerpt(bk, { ai_opinion: '  ', explanation: 'note', auto_explanation: 'auto' }).kind, 'person');
+  assert.equal(excerpt(bk, { ai_opinion: null, explanation: null, auto_explanation: 'auto' }).text, 'S:auto');
+  assert.equal(excerpt(bk, {}), null);
+  assert.equal(lineOf(bk, { line_in_entry: 2, rows_in_entry: 5 }), 'line 2 of 5');
+  assert.equal(lineOf(bk, { line_in_entry: null, rows_in_entry: 5 }), null);
+});
+
+test('AI feedback is an append-only verdict by the database user', async () => {
+  assert.match(BK_AI_FEEDBACK_DDL, /^CREATE TABLE IF NOT EXISTS /);
+  for (const c of ['movement_key STRING', 'verdict STRING', 'comment STRING', 'user_email STRING', 'created_at TIMESTAMP']) assert.ok(BK_AI_FEEDBACK_DDL.includes(c), c);
+  const ins = buildAiFeedbackInsert('k1', 'disagree', 'It is VAT', 'granted@example.invalid');
+  assert.match(ins.query, new RegExp(`^INSERT INTO ${BK_AI_FEEDBACK_TABLE.replace(/[.`]/g, m => `\\${m}`)}`));
+  assert.doesNotMatch(ins.query, /UPDATE|DELETE|MERGE|VAT|granted@/i);
+  assert.match(buildAiFeedbackLatestQuery('k1').query, /ORDER BY created_at DESC LIMIT 1/);
+
+  await withApp(async (base, store) => {
+    const user = 'granted@example.invalid';
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', 'admin@example.invalid', { key: 'k1', verdict: 'agree' })).status, 403);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: 'k1', verdict: 'maybe' })).status, 400);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: '', verdict: 'agree' })).status, 400);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: 'k1', verdict: 'disagree', comment: 'x'.repeat(1001) })).status, 400);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: 'nope', verdict: 'agree' })).status, 404);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: 'k1', verdict: 'agree', user_email: 'evil@x' })).status, 200);
+    assert.equal((await postJson(base, '/api/bookkeeping/ai-feedback', user, { key: 'k1', verdict: 'disagree', comment: ' Payroll, not rent ' })).status, 200);
+    const fb = store.calls.filter(c => c[0] === 'feedback' && c[1] === 'k1');
+    assert.deepEqual(fb.map(c => [c[2], c[3], c[4]]), [['agree', '', user], ['disagree', 'Payroll, not rent', user]]);
+    const detail = await (await get(base, '/api/bookkeeping/movements/k1', user)).json();
+    assert.equal(detail.aiFeedback.verdict, 'disagree', 'latest verdict wins');
+    assert.equal(detail.aiFeedback.comment, 'Payroll, not rent');
+  });
+});
+
+test('grouped search returns entry groups with totals', async () => {
+  await withApp(async base => {
+    const res = await get(base, '/api/bookkeeping/movements?group=entry&q=syn', 'granted@example.invalid');
+    const body = await res.json();
+    assert.equal(body.grouped, true);
+    assert.equal(body.groupTotal, 1);
+    assert.equal(body.groups[0].net, 6);
+    const legacy = await (await get(base, '/api/bookkeeping/movements?group=registration&q=syn', 'granted@example.invalid')).json();
+    assert.equal(legacy.grouped, true);
+  });
+});
+
+test('Italian/English rendering of statuses, rules and automatic summaries', () => {
+  assert.equal(vocab('en', 'status', 'changed_since_review'), 'Changed since review');
+  assert.equal(vocab('it', 'status', 'changed_since_review'), 'Modificato dopo la revisione');
+  assert.equal(vocab('it', 'status', 'unreviewed'), 'Da revisionare');
+  assert.equal(vocab('en', 'rule', '12 months flat'), '12 months flat');
+  assert.equal(vocab('it', 'rule', '12 months flat'), '12 mesi costanti');
+  assert.equal(vocab('it', 'rule', 'month of the cost | 12 months flat'), 'mese del costo | 12 mesi costanti');
+  assert.equal(vocab('it', 'rule', 'over the period stated (3 months)'), 'sul periodo indicato (3 mesi)');
+  assert.equal(vocab('it', 'rule', 'an unknown rule'), 'an unknown rule', 'unknown values fall back to English');
+  assert.equal(vocab('it', 'entryType', 'accrual without invoice'), 'rateo senza fattura');
+  assert.equal(translate('it', 'line {x} of {y}', { x: 2, y: 5 }), 'riga 2 di 5');
+  assert.equal(translate('en', 'line {x} of {y}', { x: 2, y: 5 }), 'line 2 of 5');
+  assert.equal(translate('it', 'Not a known key'), 'Not a known key');
+  assert.equal(monthLabel('it', '2026-10'), 'ott 26');
+  assert.equal(monthLabel('en', '2026-10', true), 'October');
+  const en = 'Management entry with no accountant row (accrual without invoice). Goes to Office under the rule "accrual or source sheet", 5 monthly line(s) from Jul 2026 to Nov 2026, total 1000.00.';
+  assert.equal(translateAutoSummary('en', en), en);
+  assert.equal(translateAutoSummary('it', en), 'Scrittura gestionale senza riga del commercialista (rateo senza fattura). Va a Office con la regola «rateo o foglio sorgente», 5 righe mensili da lug 2026 a nov 2026, totale € 1.000,00.');
+  const bs = 'Accountant row on FORNITORI SYNTHETIC (BS). It does not reach the management P&L.';
+  assert.equal(translateAutoSummary('it', bs), 'Riga del commercialista su FORNITORI SYNTHETIC (BS). Non entra nel P&L gestionale.', 'accountant text kept verbatim');
+  assert.equal(translateAutoSummary('it', 'Accountant row on A / B (P&L). It does not reach the management P&L: synthetic note.'), 'Riga del commercialista su A / B (P&L). Non entra nel P&L gestionale: synthetic note.');
+  const inPl = 'Accountant row on A / B, mapped to X. In the management P&L it goes to Marketing (Ads), unit PV, under the rule "12 months flat": 12 line(s) from Jul 2026 to Jun 2027, total 1200.00 against 1200.00 booked.';
+  assert.match(translateAutoSummary('it', inPl), /^Riga del commercialista su A \/ B, mappata su X\. .*«12 mesi costanti»: 12 righe da lug 2026 a giu 2027, totale € 1\.200,00 a fronte di € 1\.200,00 registrati\.$/);
+  assert.equal(vocab('it', 'confidence', 'high'), 'Alta');
+  assert.equal(translate('it', 'What the AI thinks'), "Cosa pensa l'IA");
+  assert.equal(translate('it', 'Same entry'), 'Stessa registrazione');
 });

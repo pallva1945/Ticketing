@@ -3,7 +3,7 @@ import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions, getUserNamesByEmails } from './db.js';
 import { checkBookkeepingAccess, type BookkeepingAccessDeps, type BookkeepingUser } from './bookkeepingAccess';
 import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingStore';
-import { BK_BULK_LIMIT, BK_EXPORT_LIMIT, BK_PAGE_SIZE, parseFilters, toCsv } from './bookkeepingQuery';
+import { AI_VERDICTS, BK_BULK_LIMIT, BK_EXPLANATION_MAX, BK_EXPORT_LIMIT, BK_FEEDBACK_COMMENT_MAX, BK_PAGE_SIZE, parseFilters, toCsv, type AiVerdict } from './bookkeepingQuery';
 
 const SUMMARY_TTL_MS = 60_000;
 const FACETS_TTL_MS = 10 * 60_000;
@@ -48,9 +48,16 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
     };
 
   const withNames = async (rows: Record<string, unknown>[]) => {
-    const emails = [...new Set(rows.map(r => r.reviewed_by).filter((e): e is string => typeof e === 'string' && !!e))];
+    const emails = [...new Set(rows.flatMap(r => [r.reviewed_by, r.explanation_author, r.author, r.user_email]).filter((e): e is string => typeof e === 'string' && e.includes('@')))];
     const names = emails.length ? await deps.getUserNamesByEmails(emails) : {};
-    return rows.map(r => ({ ...r, reviewer_name: typeof r.reviewed_by === 'string' ? names[r.reviewed_by] ?? r.reviewed_by : null }));
+    const name = (v: unknown) => (typeof v === 'string' ? names[v] ?? v : null);
+    return rows.map(r => ({
+      ...r,
+      reviewer_name: name(r.reviewed_by),
+      ...('explanation_author' in r ? { explanation_author_name: name(r.explanation_author) } : {}),
+      ...('author' in r ? { author_name: name(r.author) } : {}),
+      ...('user_email' in r ? { user_name: name(r.user_email) } : {}),
+    }));
   };
 
   app.get('/api/bookkeeping/access', guarded(async (_req, res, user) => {
@@ -89,6 +96,15 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   app.get('/api/bookkeeping/movements', guarded(async (req, res) => {
     const { filters, sort, page } = parseFilters(req.query as Record<string, unknown>);
     try {
+      if (req.query.group === 'entry' || req.query.group === 'registration') {
+        const [groups, totals] = await Promise.all([deps.store.groups(filters, sort, page), deps.store.totals(filters)]);
+        res.json({
+          success: true, grouped: true, page, pageSize: BK_PAGE_SIZE, sort,
+          total: totals.n, groupTotal: groups.total, totals: { debit: totals.debit, credit: totals.credit, net: totals.debit - totals.credit },
+          groups: groups.rows.map(g => ({ ...g, net: Number(g.debit ?? 0) - Number(g.credit ?? 0) })),
+        });
+        return;
+      }
       const [rows, totals] = await Promise.all([deps.store.list(filters, sort, page), deps.store.totals(filters)]);
       res.json({
         success: true, page, pageSize: BK_PAGE_SIZE, sort,
@@ -104,7 +120,11 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       const detail = await deps.store.movement(key);
       if (!detail.movement) { res.status(404).json({ success: false, message: 'Movement not found' }); return; }
       const [movement] = await withNames([detail.movement]);
-      res.json({ success: true, movement, lines: detail.lines, reviews: await withNames(detail.reviews) });
+      res.json({
+        success: true, movement, lines: detail.lines, reviews: await withNames(detail.reviews),
+        explanations: await withNames(detail.explanations), entry: await withNames(detail.entry),
+        aiFeedback: detail.aiFeedback ? (await withNames([detail.aiFeedback]))[0] : null,
+      });
     } catch (error) { fail(res, 'movement detail', error); }
   }));
 
@@ -124,6 +144,38 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       summaryCache.clear();
       res.json({ success: true, status: action, count: inserted });
     } catch (error) { fail(res, 'review insert', error); }
+  }));
+
+  app.post('/api/bookkeeping/explanations', guarded(async (req, res, user) => {
+    const body = req.body ?? {};
+    const key = typeof body.key === 'string' ? body.key.slice(0, 200) : '';
+    const explanation = typeof body.explanation === 'string' ? body.explanation.trim() : '';
+    const language = body.language === 'it' ? 'it' : 'en';
+    if (!key) { res.status(400).json({ success: false, message: 'Missing movement' }); return; }
+    if (!explanation) { res.status(400).json({ success: false, message: 'The explanation is empty' }); return; }
+    if (explanation.length > BK_EXPLANATION_MAX) { res.status(400).json({ success: false, message: `At most ${BK_EXPLANATION_MAX} characters` }); return; }
+    try {
+      // Author comes from the database user; author_kind is always 'person' for this route.
+      const inserted = await deps.store.insertExplanation(key, explanation, language, user.email);
+      if (!inserted) { res.status(404).json({ success: false, message: 'Movement not found' }); return; }
+      res.json({ success: true });
+    } catch (error) { fail(res, 'explanation insert', error); }
+  }));
+
+  app.post('/api/bookkeeping/ai-feedback', guarded(async (req, res, user) => {
+    const body = req.body ?? {};
+    const key = typeof body.key === 'string' ? body.key.slice(0, 200) : '';
+    const verdict = (AI_VERDICTS as readonly string[]).includes(body.verdict) ? body.verdict as AiVerdict : null;
+    const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
+    if (!key) { res.status(400).json({ success: false, message: 'Missing movement' }); return; }
+    if (!verdict) { res.status(400).json({ success: false, message: 'Unknown verdict' }); return; }
+    if (comment.length > BK_FEEDBACK_COMMENT_MAX) { res.status(400).json({ success: false, message: `At most ${BK_FEEDBACK_COMMENT_MAX} characters` }); return; }
+    try {
+      // The user is the database user; the verdict is a new append-only row.
+      const inserted = await deps.store.insertAiFeedback(key, verdict, comment, user.email);
+      if (!inserted) { res.status(404).json({ success: false, message: 'Movement not found' }); return; }
+      res.json({ success: true, verdict });
+    } catch (error) { fail(res, 'ai feedback insert', error); }
   }));
 
   app.get('/api/bookkeeping/export.csv', guarded(async (req, res) => {

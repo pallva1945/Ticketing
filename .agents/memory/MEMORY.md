@@ -23,3 +23,4 @@
 - [Merchandising customer identity](merchandising-customer-identity.md) — same email unifies different names; unidentified purchases must not become one named guest.
 - [Browser testing on Nix](browser-testing-nix.md) — downloaded Chromium may lack runtime libraries; use Replit’s supported browser without changing app authentication.
 - [Bookkeeping explicit-only access](bookkeeping-access.md) — never implied by admin/full; DB check per request; seeded once per user so revokes stick.
+- [Bookkeeping entries and AI opinion](bookkeeping-entries-and-ai.md) — group by entry (not reused registration no.); AI opinion, note and summary stay separate.

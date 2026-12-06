@@ -6,6 +6,22 @@ export const BK_DATASET = 'ticketing-migration.finance';
 export const BK_STATUS_VIEW = `\`${BK_DATASET}.bk_movements_status\``;
 export const BK_LINES_VIEW = `\`${BK_DATASET}.bk_movement_lines\``;
 export const BK_REVIEWS_TABLE = `\`${BK_DATASET}.bk_reviews\``;
+export const BK_EXPLANATIONS_TABLE = `\`${BK_DATASET}.bk_explanations\``;
+export const BK_AI_FEEDBACK_TABLE = `\`${BK_DATASET}.bk_ai_feedback\``;
+export const BK_AI_FEEDBACK_DDL = `CREATE TABLE IF NOT EXISTS ${BK_AI_FEEDBACK_TABLE} (
+  movement_key STRING NOT NULL, verdict STRING NOT NULL, comment STRING, user_email STRING NOT NULL, created_at TIMESTAMP NOT NULL)`;
+export const AI_VERDICTS = ['agree', 'disagree'] as const;
+export type AiVerdict = typeof AI_VERDICTS[number];
+export const BK_FEEDBACK_COMMENT_MAX = 1000;
+/**
+ * Status view plus the row's position inside its accountant entry (company +
+ * registration no. + entry date). Registration numbers are reused, so the entry
+ * key — not the registration number — defines "line X of Y".
+ */
+export const BK_SOURCE = `(SELECT s.*, IF(s.entry_group_key IS NULL, NULL,
+    ROW_NUMBER() OVER (PARTITION BY s.entry_group_key ORDER BY SAFE_CAST(s.journal_row_id AS INT64), s.movement_key)) AS line_in_entry
+  FROM ${BK_STATUS_VIEW} s)`;
+export const BK_EXPLANATION_MAX = 4000;
 export const BK_LOCATION = 'EU';
 export const BK_PAGE_SIZE = 50;
 export const BK_EXPORT_LIMIT = 5000;
@@ -32,6 +48,12 @@ export interface MovementFilters {
   account?: string;
   plSection?: string;
   side?: 'debit' | 'credit';
+  /** AI opinion: present, missing, or low confidence. */
+  aiOpinion?: 'has' | 'missing' | 'low';
+  /** Counterparty name contains (case/accent-insensitive). */
+  counterparty?: string;
+  /** Same accountant entry (entry_group_key). */
+  entryGroup?: string;
 }
 
 export const SORTS = {
@@ -47,9 +69,22 @@ export const LIST_COLUMNS = [
   'registration_no', 'account_code', 'account_name', 'subaccount_name', 'xero_account', 'xero_pl_section',
   'debit', 'credit', 'amount_booked', 'ledger_amount', 'in_ledger', 'n_lines', 'first_period', 'last_period',
   'report_lines', 'accrual_rules', 'business_units', 'flag', 'to_review', 'review_status', 'reviewed_by', 'reviewed_at',
+  'line_in_entry', 'rows_in_entry', 'entry_group_key', 'counterparty', 'subaccount_code', 'xero_code', 'explanation',
+  'explanation_author_kind', 'auto_explanation', 'ai_opinion', 'ai_confidence',
 ] as const;
 
-const SEARCH_FIELDS = ['description', 'document_ref', 'registration_no', 'account_code', 'account_name', 'subaccount_name', 'xero_account'];
+/** Every column of the status view a reader may see (treatment_hash stays server-side). */
+export const DETAIL_COLUMNS = [
+  ...LIST_COLUMNS, 'journal_row_id', 'entry_nature', 'entry_types', 'review_comment', 'accountant_section',
+  'journal_entry_type', 'xero_group', 'model_line', 'reclass_source', 'mapping_note', 'loaded_on', 'rule_sources',
+  'classifications', 'explanation_author', 'explanation_written_at', 'ai_basis', 'ai_author', 'ai_written_at',
+] as const;
+
+export const SEARCH_FIELDS = [
+  'description', 'document_ref', 'registration_no', 'account_code', 'account_name', 'subaccount_code', 'subaccount_name',
+  'xero_code', 'xero_account', 'xero_group', 'model_line', 'mapping_note', 'classifications', 'accrual_rules',
+  'report_lines', 'explanation', 'auto_explanation', 'ai_opinion', 'counterparty',
+];
 const MAX_TEXT = 200;
 const MAX_WORDS = 8;
 
@@ -97,6 +132,9 @@ export function parseFilters(query: Record<string, unknown>): { filters: Movemen
     account: text(query.account),
     plSection: text(query.plSection),
     side: oneOf(query.side, ['debit', 'credit'] as const),
+    aiOpinion: oneOf(query.aiOpinion, ['has', 'missing', 'low'] as const),
+    counterparty: text(query.counterparty),
+    entryGroup: text(query.entryGroup),
   };
   for (const key of Object.keys(filters) as (keyof MovementFilters)[]) if (filters[key] === undefined) delete filters[key];
   const sort = oneOf(query.sort, Object.keys(SORTS) as SortKey[]) ?? 'date_desc';
@@ -145,21 +183,119 @@ export function buildWhere(filters: MovementFilters): BuiltWhere {
   if (filters.plSection) { params.plSection = filters.plSection; clauses.push('m.xero_pl_section = @plSection'); }
   if (filters.side === 'debit') clauses.push('IFNULL(m.debit, 0) > 0');
   if (filters.side === 'credit') clauses.push('IFNULL(m.credit, 0) > 0');
+  if (filters.aiOpinion === 'has') clauses.push(`NULLIF(TRIM(m.ai_opinion), '') IS NOT NULL`);
+  if (filters.aiOpinion === 'missing') clauses.push(`NULLIF(TRIM(m.ai_opinion), '') IS NULL`);
+  if (filters.aiOpinion === 'low') clauses.push(`NULLIF(TRIM(m.ai_opinion), '') IS NOT NULL AND m.ai_confidence = 'low'`);
+  if (filters.counterparty) {
+    params.counterparty = foldText(filters.counterparty);
+    clauses.push(`STRPOS(${foldSql(`IFNULL(m.counterparty, '')`)}, @counterparty) > 0`);
+  }
+  if (filters.entryGroup) { params.entryGroup = filters.entryGroup; clauses.push('m.entry_group_key = @entryGroup'); }
   return { where: clauses.length ? `WHERE ${clauses.join('\n  AND ')}` : '', params };
 }
 
-export function buildListQuery(filters: MovementFilters, sort: SortKey, page: number, pageSize = BK_PAGE_SIZE) {
+export function buildListQuery(filters: MovementFilters, sort: SortKey, page: number, pageSize = BK_PAGE_SIZE, columns: readonly string[] = LIST_COLUMNS) {
   const { where, params } = buildWhere(filters);
   return {
-    query: `SELECT ${LIST_COLUMNS.map(c => `m.${c}`).join(', ')}\nFROM ${BK_STATUS_VIEW} m\n${where}\nORDER BY ${SORTS[sort]}\nLIMIT @limit OFFSET @offset`,
+    query: `SELECT ${columns.map(c => `m.${c}`).join(', ')}\nFROM ${BK_SOURCE} m\n${where}\nORDER BY ${SORTS[sort]}\nLIMIT @limit OFFSET @offset`,
     params: { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+  };
+}
+
+/** One group per accountant entry (entry_group_key); rows without one (ledger-only) stay on their own. */
+const GROUP_KEY = `IFNULL(m.entry_group_key, CONCAT('#', m.movement_key))`;
+const GROUP_SORTS: Record<SortKey, string> = {
+  date_desc: 'movement_date DESC NULLS LAST, group_key',
+  date_asc: 'movement_date ASC NULLS FIRST, group_key',
+  amount_desc: 'ABS(debit - credit) DESC, group_key',
+  amount_asc: 'ABS(debit - credit) ASC, group_key',
+};
+
+export function buildGroupQuery(filters: MovementFilters, sort: SortKey, page: number, pageSize = BK_PAGE_SIZE) {
+  const { where, params } = buildWhere(filters);
+  return {
+    query: `SELECT ${GROUP_KEY} AS group_key, ANY_VALUE(m.company) AS company, ANY_VALUE(m.registration_no) AS registration_no,
+  MAX(m.movement_date) AS movement_date, COUNT(*) AS n,
+  CAST(IFNULL(SUM(m.debit), 0) AS FLOAT64) AS debit, CAST(IFNULL(SUM(m.credit), 0) AS FLOAT64) AS credit,
+  MAX(m.rows_in_entry) AS rows_in_entry, ANY_VALUE(m.entry_group_key) AS entry_group_key,
+  ARRAY_AGG(m.counterparty IGNORE NULLS LIMIT 1)[SAFE_OFFSET(0)] AS counterparty,
+  ARRAY_AGG(m.description IGNORE NULLS ORDER BY ABS(IFNULL(m.debit, 0) - IFNULL(m.credit, 0)) DESC LIMIT 1)[SAFE_OFFSET(0)] AS description,
+  ARRAY_AGG(m.document_ref IGNORE NULLS LIMIT 1)[SAFE_OFFSET(0)] AS document_ref,
+  COUNTIF(m.review_status = 'reviewed') AS reviewed, COUNTIF(IFNULL(m.in_ledger, FALSE)) AS in_ledger
+FROM ${BK_SOURCE} m
+${where}
+GROUP BY group_key
+ORDER BY ${GROUP_SORTS[sort]}
+LIMIT @limit OFFSET @offset`,
+    params: { ...params, limit: pageSize, offset: (page - 1) * pageSize },
+  };
+}
+
+export function buildGroupCountQuery(filters: MovementFilters) {
+  const { where, params } = buildWhere(filters);
+  return { query: `SELECT COUNT(DISTINCT ${GROUP_KEY}) AS n FROM ${BK_SOURCE} m\n${where}`, params };
+}
+
+/** Rows of the same accountant entry as a movement (the full double entry). */
+export function buildSameEntryQuery(entryGroupKey: string, limit = 300) {
+  return {
+    query: `SELECT ${LIST_COLUMNS.map(c => `m.${c}`).join(', ')}
+FROM ${BK_SOURCE} m
+WHERE m.entry_group_key = @entryGroup
+ORDER BY m.line_in_entry NULLS LAST, m.movement_key
+LIMIT @limit`,
+    params: { entryGroup: entryGroupKey, limit },
+  };
+}
+
+export function buildDetailQuery(key: string) {
+  return { query: `SELECT ${DETAIL_COLUMNS.map(c => `m.${c}`).join(', ')} FROM ${BK_SOURCE} m WHERE m.movement_key = @key LIMIT 1`, params: { key } };
+}
+
+/** Append one Agree/Disagree verdict on the AI opinion. Only for movements that exist. */
+export function buildAiFeedbackInsert(key: string, verdict: AiVerdict, comment: string, userEmail: string) {
+  return {
+    query: `INSERT INTO ${BK_AI_FEEDBACK_TABLE} (movement_key, verdict, comment, user_email, created_at)
+SELECT m.movement_key, @verdict, NULLIF(@comment, ''), @userEmail, CURRENT_TIMESTAMP()
+FROM ${BK_STATUS_VIEW} m
+WHERE m.movement_key = @key
+LIMIT 1`,
+    params: { key, verdict, comment: comment.slice(0, BK_FEEDBACK_COMMENT_MAX), userEmail },
+  };
+}
+
+export function buildAiFeedbackLatestQuery(key: string) {
+  return {
+    query: `SELECT verdict, comment, user_email, created_at FROM ${BK_AI_FEEDBACK_TABLE}
+WHERE movement_key = @key ORDER BY created_at DESC LIMIT 1`,
+    params: { key },
+  };
+}
+
+/** Append a new explanation version. Never UPDATE/DELETE: the view picks the latest row. */
+export function buildExplanationInsert(key: string, explanation: string, language: 'en' | 'it', author: string) {
+  return {
+    query: `INSERT INTO ${BK_EXPLANATIONS_TABLE} (movement_key, explanation, language, author, author_kind, written_at)
+SELECT m.movement_key, @explanation, @language, @author, 'person', CURRENT_TIMESTAMP()
+FROM ${BK_STATUS_VIEW} m
+WHERE m.movement_key = @key
+LIMIT 1`,
+    params: { key, explanation: explanation.slice(0, BK_EXPLANATION_MAX), language, author },
+  };
+}
+
+export function buildExplanationHistoryQuery(key: string) {
+  return {
+    query: `SELECT explanation, language, author, author_kind, written_at FROM ${BK_EXPLANATIONS_TABLE}
+WHERE movement_key = @key AND author_kind = 'person' ORDER BY written_at DESC LIMIT 50`,
+    params: { key },
   };
 }
 
 export function buildTotalsQuery(filters: MovementFilters) {
   const { where, params } = buildWhere(filters);
   return {
-    query: `SELECT COUNT(*) AS n, CAST(IFNULL(SUM(m.debit), 0) AS FLOAT64) AS debit, CAST(IFNULL(SUM(m.credit), 0) AS FLOAT64) AS credit\nFROM ${BK_STATUS_VIEW} m\n${where}`,
+    query: `SELECT COUNT(*) AS n, CAST(IFNULL(SUM(m.debit), 0) AS FLOAT64) AS debit, CAST(IFNULL(SUM(m.credit), 0) AS FLOAT64) AS credit\nFROM ${BK_SOURCE} m\n${where}`,
     params,
   };
 }
@@ -183,14 +319,24 @@ export function buildReviewInsert(keys: string[], status: 'reviewed' | 'unreview
   };
 }
 
-const CSV_COLUMNS: [string, string][] = [
+export const CSV_COLUMNS: [string, string][] = [
   ['movement_date', 'Date'], ['booked_month', 'Booked month'], ['company', 'Company'], ['description', 'Description'],
-  ['document_ref', 'Document ref'], ['registration_no', 'Registration no'], ['account_code', 'Account code'],
-  ['account_name', 'Account'], ['subaccount_name', 'Subaccount'], ['xero_account', 'Xero account'],
-  ['xero_pl_section', 'P&L section'], ['debit', 'Debit'], ['credit', 'Credit'], ['amount_booked', 'Amount booked'],
-  ['in_ledger', 'In ledger'], ['report_lines', 'Report lines'], ['accrual_rules', 'Accrual rules'],
-  ['first_period', 'First period'], ['last_period', 'Last period'], ['n_lines', 'Lines'],
-  ['review_status', 'Review status'], ['reviewed_by', 'Reviewed by'], ['reviewed_at', 'Reviewed at'], ['movement_key', 'Movement key'],
+  ['document_ref', 'Document ref'], ['registration_no', 'Registration no'], ['entry_group_key', 'Entry'],
+  ['line_in_entry', 'Line in entry'], ['rows_in_entry', 'Rows in entry'], ['counterparty', 'Counterparty'], ['account_code', 'Account code'], ['account_name', 'Account'],
+  ['subaccount_code', 'Subaccount code'], ['subaccount_name', 'Subaccount'], ['accountant_section', 'Accountant section'],
+  ['journal_entry_type', 'Journal entry type'], ['entry_nature', 'Entry nature'], ['debit', 'Debit'], ['credit', 'Credit'],
+  ['amount_booked', 'Amount booked'], ['ledger_amount', 'Ledger amount'], ['flag', 'Flag'], ['to_review', 'To review'],
+  ['loaded_on', 'Loaded on'], ['xero_code', 'Xero code'], ['xero_account', 'Xero account'], ['xero_group', 'Xero group'],
+  ['xero_pl_section', 'P&L section'], ['model_line', 'Model line'], ['reclass_source', 'Reclass source'],
+  ['mapping_note', 'Mapping note'], ['in_ledger', 'In ledger'], ['n_lines', 'Ledger lines'], ['first_period', 'First period'],
+  ['last_period', 'Last period'], ['report_lines', 'Report lines'], ['business_units', 'Business units'],
+  ['accrual_rules', 'Accrual rules'], ['rule_sources', 'Rule sources'], ['classifications', 'Classifications'],
+  ['entry_types', 'Ledger entry types'], ['explanation', 'Explanation'], ['explanation_author', 'Explanation author'],
+  ['explanation_written_at', 'Explanation written at'], ['auto_explanation', 'Automatic summary'],
+  ['ai_opinion', 'AI opinion'], ['ai_confidence', 'AI confidence'], ['ai_basis', 'AI basis'], ['ai_author', 'AI author'],
+  ['ai_written_at', 'AI written at'],
+  ['review_status', 'Review status'], ['reviewed_by', 'Reviewed by'], ['reviewed_at', 'Reviewed at'],
+  ['review_comment', 'Review comment'], ['source', 'Source'], ['journal_row_id', 'Journal row'], ['movement_key', 'Movement key'],
 ];
 
 const csvCell = (value: unknown) => {

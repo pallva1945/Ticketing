@@ -1,5 +1,4 @@
 export type ReviewStatus = 'unreviewed' | 'reviewed' | 'changed_since_review';
-export type Tab = 'review' | 'search';
 
 export interface MovementRow {
   movement_key: string;
@@ -36,6 +35,57 @@ export interface MovementRow {
   entry_nature?: string | null;
   entry_types?: string | null;
   review_comment?: string | null;
+  line_in_entry?: number | null;
+  rows_in_entry?: number | null;
+  entry_group_key?: string | null;
+  counterparty?: string | null;
+  subaccount_code?: string | null;
+  xero_code?: string | null;
+  explanation?: string | null;
+  explanation_author_kind?: 'person' | 'assistant' | string | null;
+  auto_explanation?: string | null;
+  // Detail-only fields
+  accountant_section?: string | null;
+  journal_entry_type?: string | null;
+  xero_group?: string | null;
+  model_line?: string | null;
+  reclass_source?: string | null;
+  mapping_note?: string | null;
+  loaded_on?: string | null;
+  rule_sources?: string | null;
+  classifications?: string | null;
+  explanation_author?: string | null;
+  explanation_author_name?: string | null;
+  explanation_written_at?: string | null;
+  ai_opinion?: string | null;
+  ai_confidence?: string | null;
+  ai_basis?: string | null;
+  ai_author?: string | null;
+  ai_written_at?: string | null;
+}
+
+export interface ExplanationVersion {
+  explanation: string; language: string | null; author: string | null; author_name: string | null;
+  author_kind: string | null; written_at: string | null;
+}
+
+export interface MovementDetail {
+  movement: MovementRow; lines: TreatmentLine[]; reviews: ReviewEntry[];
+  explanations: ExplanationVersion[]; entry: MovementRow[]; aiFeedback: AiFeedback | null;
+}
+
+export type AiVerdict = 'agree' | 'disagree';
+export interface AiFeedback { verdict: AiVerdict; comment: string | null; user_email: string | null; user_name: string | null; created_at: string | null }
+
+/** One accountant entry (company + registration no. + entry date) in grouped search. */
+export interface EntryGroup {
+  group_key: string; entry_group_key: string | null; company: string | null; registration_no: string | null; movement_date: string | null;
+  n: number; debit: number; credit: number; net: number; rows_in_entry: number | null; counterparty: string | null;
+  description: string | null; document_ref: string | null; reviewed: number; in_ledger: number;
+}
+export interface GroupsResponse {
+  grouped: true; groups: EntryGroup[]; groupTotal: number; total: number; page: number; pageSize: number;
+  totals: { debit: number; credit: number; net: number };
 }
 
 export interface TreatmentLine {
@@ -47,6 +97,7 @@ export interface TreatmentLine {
 export interface ReviewEntry { status: string; reviewed_by: string | null; reviewer_name: string | null; reviewed_at: string | null; comment: string | null }
 
 export interface MovementsResponse {
+  grouped?: false;
   rows: MovementRow[]; total: number; page: number; pageSize: number;
   totals: { debit: number; credit: number; net: number };
 }
@@ -56,46 +107,10 @@ export interface SummaryResponse {
 }
 export interface Facets {
   companies: string[]; bookedMonths: string[]; plSections: string[]; reportLines: string[];
-  businessUnits: string[]; accrualRules: string[]; periods: string[];
+  businessUnits: string[]; accrualRules: string[]; periods: string[]; counterparties: string[];
 }
 
-/** Filter state; mirrored into the URL hash so a search can be bookmarked. */
-export interface FilterState {
-  q?: string; inLedger?: string; status?: string; bookedMonth?: string; period?: string; company?: string;
-  reportLine?: string; businessUnit?: string; accrualRule?: string; flagged?: string; amountMin?: string;
-  amountMax?: string; dateFrom?: string; dateTo?: string; account?: string; plSection?: string; side?: string;
-  sort?: string; page?: string;
-}
-export const FILTER_KEYS: (keyof FilterState)[] = [
-  'q', 'inLedger', 'status', 'bookedMonth', 'period', 'company', 'reportLine', 'businessUnit', 'accrualRule',
-  'flagged', 'amountMin', 'amountMax', 'dateFrom', 'dateTo', 'account', 'plSection', 'side', 'sort', 'page',
-];
-
-export function toQuery(filters: FilterState): string {
-  const params = new URLSearchParams();
-  for (const key of FILTER_KEYS) {
-    const value = filters[key];
-    if (value !== undefined && value !== '') params.set(key, value);
-  }
-  return params.toString();
-}
-
-export function readHashState(): { tab: Tab; filters: FilterState } {
-  const [, query = ''] = window.location.hash.replace(/^#/, '').split('?');
-  const params = new URLSearchParams(query);
-  const filters: FilterState = {};
-  for (const key of FILTER_KEYS) {
-    const value = params.get(key);
-    if (value) filters[key] = value;
-  }
-  return { tab: params.get('tab') === 'search' ? 'search' : 'review', filters };
-}
-
-export function writeHashState(tab: Tab, filters: FilterState) {
-  const query = toQuery(filters);
-  const hash = `#bookkeeping?tab=${tab}${query ? `&${query}` : ''}`;
-  if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-}
+export { FILTER_KEYS, toQuery, type FilterState, type Tab } from './hashState';
 
 export class BookkeepingError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -111,5 +126,17 @@ export async function bkFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export async function postReview(keys: string[], action: 'review' | 'unreview', comment = '') {
   return bkFetch<{ count: number; status: string }>('/reviews', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys, action, comment }),
+  });
+}
+
+export async function postAiFeedback(key: string, verdict: AiVerdict, comment: string) {
+  return bkFetch<{ success: true; verdict: AiVerdict }>('/ai-feedback', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, verdict, comment }),
+  });
+}
+
+export async function postExplanation(key: string, explanation: string, language: 'en' | 'it') {
+  return bkFetch<{ success: true }>('/explanations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, explanation, language }),
   });
 }
