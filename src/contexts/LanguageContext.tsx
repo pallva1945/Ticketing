@@ -3,6 +3,9 @@ import React, { createContext, useContext, useState } from 'react';
 type Language = 'en' | 'it';
 
 const translations: Record<string, Record<Language, string>> = {
+  'Arena': { en: 'Arena', it: 'Arena' },
+  'A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.': { en: 'A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.', it: "Una nuova gradinata in piedi da 800 posti in Curva Nord, che porta l'arena a 6.500." },
+  'Agreed — signature pending': { en: 'Agreed — signature pending', it: 'Concordato — firma in corso' },
   'Upcoming games / On sale': { en: 'Upcoming games / On sale', it: 'Prossime partite / In vendita' },
   'GameDay LBA': { en: 'GameDay LBA', it: 'GameDay LBA' },
   'GameDay BCL': { en: 'GameDay BCL', it: 'GameDay BCL' },

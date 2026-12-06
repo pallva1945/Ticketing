@@ -8,7 +8,6 @@ interface ProjectsHubProps {
   onBackToWelcome: () => void;
 }
 
-const ARENA_IMAGE = '/arena/renderings/museo_facade.png';
 const CAMPUS_HERO = '/campus/campus_hero.png';
 
 const RENDERINGS = Array.from({ length: 25 }, (_, i) => `/campus/renderings/render${i + 1}.jpg`);
@@ -191,52 +190,87 @@ const arenaText = (lang: string) => {
   const isEN = lang === 'en';
   return {
     nav: isEN
-      ? [['#arena-upgrades', 'Upgrades'], ['#arena-plans', 'Floor Plans'], ['#arena-financials', 'Financials'], ['#arena-milestones', 'Milestones'], ['#arena-renderings', 'Renderings']]
-      : [['#arena-upgrades', 'Interventi'], ['#arena-plans', 'Planimetrie'], ['#arena-financials', 'Finanziari'], ['#arena-milestones', 'Fasi'], ['#arena-renderings', 'Rendering']],
-    heroTitle: isEN ? 'Remodeling the Heart of Varese Basketball' : 'La Riqualificazione del Cuore del Basket Varesino',
+      ? [['#arena-concept', 'Concept'], ['#arena-capacity', 'Capacity'], ['#arena-budget', 'Budget'], ['#arena-milestones', 'Milestones'], ['#arena-plans', 'Floor Plans']]
+      : [['#arena-concept', 'Concept'], ['#arena-capacity', 'Capienza'], ['#arena-budget', 'Budget'], ['#arena-milestones', 'Fasi'], ['#arena-plans', 'Planimetrie']],
+    headerLabel: 'Itelyum Arena',
+    heroTitle: 'The Westminster Wall',
     heroDesc: isEN
-      ? 'A comprehensive renovation of the Enerxenia Arena to enhance fan experience, unlock 24/7 commercial potential, and bring the venue up to modern European standards.'
-      : "Una riqualificazione completa dell'Enerxenia Arena per migliorare l'esperienza dei tifosi, sbloccare il potenziale commerciale 24/7 e portare la struttura agli standard europei moderni.",
+      ? "A new 800-place standing terrace behind the basket in the Curva Nord of the Itelyum Arena: one continuous supporters' block, with passes sold at cost so more families can afford a matchday."
+      : "Una nuova gradinata in piedi da 800 posti dietro il canestro, nella Curva Nord dell'Itelyum Arena: un unico blocco di tifosi, con ingressi venduti a prezzo di costo perché più famiglie possano permettersi la partita.",
+    heroCTA: isEN ? 'View the Project' : 'Vedi il Progetto',
     kpis: isEN
       ? [
-          { label: 'New Seats', value: '+1,500', color: 'text-white' },
-          { label: 'Commercial Space', value: '1,030 m²', color: 'text-white' },
-          { label: 'New Revenue Streams', value: '24/7', color: 'text-blue-400' },
+          { label: 'Standing Places', value: '800', color: 'text-white' },
+          { label: 'Arena Capacity', value: '5,700 → 6,500', color: 'text-white' },
+          { label: 'Project Budget (excl. VAT)', value: '€872,075', color: 'text-blue-400' },
         ]
       : [
-          { label: 'Nuovi Posti', value: '+1.500', color: 'text-white' },
-          { label: 'Spazi Commerciali', value: '1.030 m²', color: 'text-white' },
-          { label: 'Nuovi Flussi di Ricavo', value: '24/7', color: 'text-blue-400' },
+          { label: 'Posti in Piedi', value: '800', color: 'text-white' },
+          { label: 'Capienza Arena', value: '5.700 → 6.500', color: 'text-white' },
+          { label: 'Budget di Progetto (IVA esclusa)', value: '€872.075', color: 'text-blue-400' },
         ],
-    upgradesTitle: isEN ? 'Key Upgrades' : 'Interventi Principali',
-    upgradesDesc: isEN
-      ? 'The renovation addresses every aspect of the arena — from hospitality and commercial spaces to acoustics, energy, and seating capacity.'
-      : "La ristrutturazione affronta ogni aspetto dell'arena — dall'ospitalità e spazi commerciali all'acustica, energia e capacità di posti.",
-    upgrades: isEN ? [
-      { icon: '🍽️', title: 'Premium Restaurant', detail: '400 m² · 24/7 Operation', desc: 'Full-service premium dining available year-round, not just on game days.' },
-      { icon: '🍸', title: 'Bar with Terrace', detail: '300 m² · 24/7 Operation', desc: 'A modern bar with outdoor terrace space for events and daily service.' },
-      { icon: '🏢', title: 'Office Space', detail: '330 m² · 24/7 Access', desc: 'Modern office facilities within the arena complex for club operations and tenants.' },
-      { icon: '🛍️', title: '6 New Selling Points', detail: 'Game Day Revenue', desc: 'Six additional retail and food concession points to boost in-arena spending.' },
-      { icon: '⭐', title: 'New VIP Area', detail: 'Game Day Premium', desc: 'Redesigned VIP hospitality zone with premium seating and exclusive services.' },
-      { icon: '🏛️', title: 'Museum & Presidential Section', detail: 'Exclusive Hospitality', desc: 'A dedicated hospitality area featuring the club museum and an exclusive presidential seating section for top-tier guests.' },
-      { icon: '💺', title: 'Seating Expansion', detail: '5,500 → 8,000 Target', desc: 'Current capacity of 5,500 with +500 seats achievable without structural changes. The +1,500 seat expansion brings the overall target to 8,000.' },
-      { icon: '🎵', title: 'Concert-Ready Acoustics', detail: 'Multi-Use Venue', desc: 'Professional acoustic treatment enabling concerts, shows, and live events.' },
-      { icon: '☀️', title: 'Solar Panels & Energy', detail: 'Sustainability', desc: 'Rooftop solar installation and energy optimization for reduced operating costs.' },
+    conceptTitle: isEN ? 'The Concept' : 'Il Concept',
+    concept: isEN ? [
+      { icon: '🧱', title: 'Standing Terrace', desc: "No seats and no assigned places: 800 supporters in one block behind the basket, modelled on the LA Clippers' Wall." },
+      { icon: '🎟️', title: 'Affordable Matchdays', desc: 'Wall passes are sold at cost, at roughly half the price of a standard ticket.' },
+      { icon: '⭐', title: 'Westminster Fan', desc: 'A loyalty programme that rewards attendance across the season, funded by the club.' },
+      { icon: '🍔', title: 'Entrance and Fan Zone', desc: 'A rebuilt entrance and approach, with a fan zone for food, drink and merchandise before tip-off.' },
     ] : [
-      { icon: '🍽️', title: 'Ristorante Premium', detail: '400 m² · Operativo 24/7', desc: 'Ristorazione premium disponibile tutto l\'anno, non solo nei giorni di gara.' },
-      { icon: '🍸', title: 'Bar con Terrazza', detail: '300 m² · Operativo 24/7', desc: 'Bar moderno con terrazza esterna per eventi e servizio giornaliero.' },
-      { icon: '🏢', title: 'Uffici', detail: '330 m² · Accesso 24/7', desc: 'Spazi ufficio moderni nel complesso dell\'arena per operazioni del club e locatari.' },
-      { icon: '🛍️', title: '6 Nuovi Punti Vendita', detail: 'Ricavi Game Day', desc: 'Sei punti vendita aggiuntivi per incrementare la spesa in arena.' },
-      { icon: '⭐', title: 'Nuova Area VIP', detail: 'Premium Game Day', desc: 'Zona ospitalità VIP ridisegnata con posti premium e servizi esclusivi.' },
-      { icon: '🏛️', title: 'Museo & Sezione Presidenziale', detail: 'Ospitalità Esclusiva', desc: 'Un\'area ospitalità dedicata con il museo del club e una sezione presidenziale esclusiva per ospiti di primo livello.' },
-      { icon: '💺', title: 'Ampliamento Sedute', detail: '5.500 → 8.000 Obiettivo', desc: 'Capacità attuale di 5.500 con +500 posti raggiungibili senza interventi strutturali. L\'espansione di +1.500 posti porta l\'obiettivo complessivo a 8.000.' },
-      { icon: '🎵', title: 'Acustica da Concerto', detail: 'Venue Multi-Uso', desc: 'Trattamento acustico professionale per concerti, spettacoli ed eventi dal vivo.' },
-      { icon: '☀️', title: 'Pannelli Solari & Energia', detail: 'Sostenibilità', desc: 'Installazione solare sul tetto e ottimizzazione energetica per ridurre i costi operativi.' },
+      { icon: '🧱', title: 'Gradinata in Piedi', desc: 'Niente seggiolini e nessun posto assegnato: 800 tifosi in un unico blocco dietro il canestro, sul modello del Wall dei LA Clippers.' },
+      { icon: '🎟️', title: 'Partite Accessibili', desc: 'Gli ingressi al Wall sono venduti a prezzo di costo, circa la metà di un biglietto normale.' },
+      { icon: '⭐', title: 'Westminster Fan', desc: 'Un programma fedeltà che premia la presenza durante la stagione, finanziato dal club.' },
+      { icon: '🍔', title: 'Ingresso e Fan Zone', desc: 'Ingresso e accessi rinnovati, con una fan zone per cibo, bevande e merchandising prima della palla a due.' },
     ],
+    capacityTitle: isEN ? 'Arena Capacity Growth' : 'Crescita della Capienza',
+    capacity: isEN ? [
+      { value: '4,700', label: 'At takeover' },
+      { value: '5,100', label: 'First expansion' },
+      { value: '5,700', label: 'Today' },
+      { value: '6,500', label: 'With the Wall', target: true },
+    ] : [
+      { value: '4.700', label: "All'inizio della gestione" },
+      { value: '5.100', label: 'Primo ampliamento' },
+      { value: '5.700', label: 'Oggi' },
+      { value: '6.500', label: 'Con il Wall', target: true },
+    ],
+    budgetTitle: isEN ? 'Construction Budget' : 'Budget dei Lavori',
+    budgetDesc: isEN
+      ? 'Preliminary estimate of 28 November 2026, based on the 2021 final design for the Curva Nord (Lot B) updated to 2027 prices. The official estimate follows the signing of the agreement.'
+      : 'Stima preliminare del 28 novembre 2026, basata sul progetto definitivo 2021 della Curva Nord (Lotto B) aggiornato ai prezzi 2027. La stima ufficiale seguirà la firma dell\'accordo.',
+    budgetHeaders: isEN ? ['Item', 'Amount (€, excl. VAT)'] : ['Voce', 'Importo (€, IVA esclusa)'],
+    budget: isEN ? [
+      { label: 'Interior works (2027 prices, without seats)', amount: '454,161' },
+      { label: 'Exterior works', amount: '124,211' },
+      { label: 'Electrical and mechanical systems', amount: '53,190' },
+      { label: 'Crush barriers', amount: '74,000' },
+      { label: 'Total works', amount: '705,562', bold: true },
+      { label: 'Health and safety (3%)', amount: '21,167' },
+      { label: 'Contingency (10%)', amount: '72,673' },
+      { label: 'Design, site supervision and testing (10%)', amount: '72,673' },
+      { label: 'Total excluding VAT', amount: '872,075', bold: true, highlight: true },
+      { label: 'VAT at 10%', amount: '87,208' },
+      { label: 'Total including VAT', amount: '959,283', bold: true },
+    ] : [
+      { label: 'Opere interne (prezzi 2027, senza seggiolini)', amount: '454.161' },
+      { label: 'Opere esterne', amount: '124.211' },
+      { label: 'Impianti elettrici e meccanici', amount: '53.190' },
+      { label: 'Barriere frangifolla', amount: '74.000' },
+      { label: 'Totale lavori', amount: '705.562', bold: true },
+      { label: 'Oneri di sicurezza (3%)', amount: '21.167' },
+      { label: 'Imprevisti (10%)', amount: '72.673' },
+      { label: 'Progettazione, direzione lavori e collaudi (10%)', amount: '72.673' },
+      { label: 'Totale IVA esclusa', amount: '872.075', bold: true, highlight: true },
+      { label: 'IVA al 10%', amount: '87.208' },
+      { label: 'Totale IVA inclusa', amount: '959.283', bold: true },
+    ],
+    fundingTitle: isEN ? 'Funding' : 'Finanziamento',
+    fundingDesc: isEN
+      ? 'The project is funded by sponsors, with the remainder contributed by the club.'
+      : 'Il progetto è finanziato dagli sponsor, con la parte restante a carico del club.',
     plansTitle: isEN ? 'Architectural Plans' : 'Planimetrie Architettoniche',
     plansDesc: isEN
-      ? 'Detailed floor plans from the definitive architectural project by Studio Brusa Pasquè. Click to download the full PDF.'
-      : 'Planimetrie dettagliate dal progetto architettonico definitivo dello Studio Brusa Pasquè. Clicca per scaricare il PDF completo.',
+      ? 'Drawings from the 2021 final design by Studio Brusa Pasquè. The 2021 design has seating; the standing layout of the Wall will be developed in the detailed design.'
+      : 'Tavole del progetto definitivo 2021 dello Studio Brusa Pasquè. Il progetto 2021 prevede sedute; la configurazione in piedi del Wall sarà sviluppata nel progetto esecutivo.',
     plans: isEN ? [
       { title: 'Ground Floor (+0.85)', desc: 'Main entry level, concessions, team facilities, emergency generator.', file: '/arena/floorplans/piano_0_85.pdf' },
       { title: 'First Floor (+3.80)', desc: 'Skyboxes 5–7, Gold tribunes, camera positions, VIP corridors.', file: '/arena/floorplans/piano_3_80.pdf' },
@@ -256,129 +290,25 @@ const arenaText = (lang: string) => {
     ],
     milestonesTitle: isEN ? 'Project Milestones' : 'Fasi del Progetto',
     milestonesDesc: isEN
-      ? 'A phased approach to renovation ensuring minimal disruption to ongoing operations.'
-      : 'Un approccio graduale alla ristrutturazione per garantire minime interruzioni alle operazioni in corso.',
+      ? 'From the 2021 design to the opening of the terrace.'
+      : "Dal progetto del 2021 all'apertura della gradinata.",
     milestones: isEN ? [
-      { label: 'Concept & Vision', done: true },
-      { label: 'Definitive Architectural Project', done: true },
-      { label: 'Stakeholder Alignment', done: true },
-      { label: 'Permits & Approvals', done: true },
-      { label: 'Phase 1 — Funding', done: true },
-      { label: 'Phase 1 — Renovation', done: true },
-      { label: 'Phase 2 — Funding', done: false, current: true },
-      { label: 'Phase 2 — Renovation', done: false },
-      { label: 'Completion & Inauguration', done: false },
+      { label: 'Phase 1 — Arena Renovation', done: true },
+      { label: 'Curva Nord Final Design, 2021', done: true },
+      { label: 'Updated Cost Estimate, Nov 2026', done: true },
+      { label: 'Agreement with Westminster — agreed, signature pending', done: false, current: true },
+      { label: 'Official Estimate & Detailed Design', done: false },
+      { label: 'Construction, 2027', done: false },
+      { label: 'Opening of the Wall', done: false },
     ] : [
-      { label: 'Concept & Visione', done: true },
-      { label: 'Progetto Architettonico Definitivo', done: true },
-      { label: 'Allineamento Stakeholder', done: true },
-      { label: 'Permessi & Approvazioni', done: true },
-      { label: 'Fase 1 — Finanziamento', done: true },
-      { label: 'Fase 1 — Ristrutturazione', done: true },
-      { label: 'Fase 2 — Finanziamento', done: false, current: true },
-      { label: 'Fase 2 — Ristrutturazione', done: false },
-      { label: 'Completamento & Inaugurazione', done: false },
+      { label: 'Fase 1 — Ristrutturazione Arena', done: true },
+      { label: 'Progetto Definitivo Curva Nord, 2021', done: true },
+      { label: 'Stima Aggiornata dei Costi, nov 2026', done: true },
+      { label: 'Accordo con Westminster — concordato, firma in corso', done: false, current: true },
+      { label: 'Stima Ufficiale e Progetto Esecutivo', done: false },
+      { label: 'Lavori, 2027', done: false },
+      { label: 'Apertura del Wall', done: false },
     ],
-    financialsTitle: isEN ? 'Financial Overview' : 'Panoramica Finanziaria',
-    financialsDesc: isEN
-      ? 'Investment structure and projected revenue uplift across three scenarios.'
-      : 'Struttura dell\'investimento e proiezioni di aumento dei ricavi in tre scenari.',
-    investmentLabel: isEN ? 'Total Investment' : 'Investimento Totale',
-    publicFundingLabel: isEN ? 'Public Funding (Sought)' : 'Finanziamento Pubblico (Richiesto)',
-    confidenceLabel: isEN ? 'Confidence' : 'Fiducia',
-    confidenceValue: isEN ? 'High' : 'Alta',
-    netInvestmentLabel: isEN ? 'Net Private Investment' : 'Investimento Privato Netto',
-    revenueTableTitle: isEN ? 'Projected Annual Revenue Uplift' : 'Proiezioni Aumento Ricavi Annuali',
-    scenarioLabels: isEN ? ['Conservative', 'Realistic', 'Aggressive'] : ['Conservativo', 'Realistico', 'Aggressivo'],
-    revenueSourceLabel: isEN ? 'Revenue Source' : 'Fonte di Ricavo',
-    revenueRows: isEN ? [
-      { source: 'Energy Efficiency', values: ['70.000', '150.000', '200.000'],
-        desc: 'Solar panels, heat pumps, and batteries based on current arena consumption.',
-        assumptions: ['Current energy production value.', 'Energy production + heating conversion from gas to electric.', 'Energy production + heating conversion + energy sales to Regional Energy Community (CER).'] },
-      { source: 'Bar', values: ['15.000', '20.000', '24.000'],
-        desc: 'New bar (~70 m²) in the external piazza with outdoor terrace (~80 m²).',
-        assumptions: ['Below market rate (€8.3/m²).', 'Market rate (€11/m²).', 'Above market rate (€13.3/m²).'] },
-      { source: 'Restaurant', values: ['72.000', '84.000', '108.000'],
-        desc: 'Completion of restaurant space (~380 m²), currently shell-state after Phase 1.',
-        assumptions: ['Below market rate (€15.8/m²).', 'Market rate (€18.4/m²).', 'Above market rate (€23.7/m²).'] },
-      { source: 'Offices', values: ['30.000', '36.000', '48.000'],
-        desc: 'Completion of office space (~300 m²), currently shell-state. Primary goal: relocate PV offices, reducing utility costs and potentially subletting additional space.',
-        assumptions: ['Below market rate (€8.3/m²).', 'Market rate (€10/m²).', 'Above market rate (€13.3/m²).'] },
-      { source: 'Ticket Sales — New Section', values: ['60.000', '81.000', '96.000'],
-        desc: 'Expansion of "Curva Nord" with 500 additional seats. Project developed, awaiting CONI approval. Scenarios based on occupancy rate (€10/ticket, below average). Playoff/European games not included.',
-        assumptions: ['60% capacity (300 seats × 15 games × €10).', '80% capacity (400 seats × 15 games × €10).', '95% capacity (475 seats × 15 games × €10).'] },
-      { source: 'Ticket Sales — Extra Seats', values: ['18.000', '25.000', '28.500'],
-        desc: '200 extra seats across away section, courtside, and unused areas. Scenarios based on occupancy (€10/ticket). Playoff/European games not included.',
-        assumptions: ['60% capacity (120 seats × 15 games × €10).', '80% capacity (160 seats × 15 games × €10).', '95% capacity (190 seats × 15 games × €10).'] },
-      { source: 'Hospitality Remodeling', values: ['0', '15.000', '25.000'],
-        desc: 'Relocating PV offices frees ~100 m² for a new or expanded VIP area, enabling more hospitality passes at higher prices and potential area sponsorship.',
-        assumptions: ['Break-even.', '€15,000 from additional hospitality sales.', '€25,000 from hospitality sales + area sponsorship.'] },
-      { source: 'Facility Operations Upgrade', values: ['50.000', '75.000', '100.000'],
-        desc: 'Acoustic roof upgrade, sound system, and raised videoboard make the venue attractive for diverse events (tennis, volleyball, concerts, festivals).',
-        assumptions: ['10 extra events × €5,000 net each.', '15 extra events × €5,000 net each.', '20 extra events × €5,000 net each.'] },
-      { source: 'Selling Points', values: ['5.000', '20.000', '40.000'] },
-    ] : [
-      { source: 'Efficienza Energetica', values: ['70.000', '150.000', '200.000'],
-        desc: 'Pannelli solari, pompe di calore e batterie basati sul consumo attuale dell\'arena.',
-        assumptions: ['Valore attuale della produzione di energia.', 'Produzione di energia + conversione riscaldamento da gas a elettricità.', 'Produzione di energia + conversione riscaldamento + vendita energia alla Comunità Energetica Regionale (CER).'] },
-      { source: 'Bar', values: ['15.000', '20.000', '24.000'],
-        desc: 'Nuovo bar (~70 m²) nel piazzale esterno con terrazza all\'aperto (~80 m²).',
-        assumptions: ['Sotto prezzo di mercato (€8,3/m²).', 'Prezzo di mercato (€11/m²).', 'Sopra prezzo di mercato (€13,3/m²).'] },
-      { source: 'Ristorante', values: ['72.000', '84.000', '108.000'],
-        desc: 'Completamento spazio ristorante (~380 m²), attualmente "al grezzo" dopo la Fase 1.',
-        assumptions: ['Sotto prezzo di mercato (€15,8/m²).', 'Prezzo di mercato (€18,4/m²).', 'Sopra prezzo di mercato (€23,7/m²).'] },
-      { source: 'Uffici', values: ['30.000', '36.000', '48.000'],
-        desc: 'Completamento spazio ufficio (~300 m²), attualmente "al grezzo". Obiettivo primario: trasferire uffici PV, riducendo costi utenze e potenzialmente subaffittando.',
-        assumptions: ['Sotto prezzo di mercato (€8,3/m²).', 'Prezzo di mercato (€10/m²).', 'Sopra prezzo di mercato (€13,3/m²).'] },
-      { source: 'Vendite Biglietti — Nuova Sezione', values: ['60.000', '81.000', '96.000'],
-        desc: 'Espansione "Curva Nord" con 500 posti aggiuntivi. Progetto sviluppato, in attesa approvazione CONI. Scenari basati su tasso di occupazione (€10/biglietto). Play-off/europee escluse.',
-        assumptions: ['60% capacità (300 posti × 15 partite × €10).', '80% capacità (400 posti × 15 partite × €10).', '95% capacità (475 posti × 15 partite × €10).'] },
-      { source: 'Vendite Biglietti — Posti Extra', values: ['18.000', '25.000', '28.500'],
-        desc: '200 posti extra tra sezione ospiti, bordo campo e aree inutilizzate. Scenari basati su occupazione (€10/biglietto). Play-off/europee escluse.',
-        assumptions: ['60% capacità (120 posti × 15 partite × €10).', '80% capacità (160 posti × 15 partite × €10).', '95% capacità (190 posti × 15 partite × €10).'] },
-      { source: 'Rimodellamento Hospitality', values: ['0', '15.000', '25.000'],
-        desc: 'Lo spostamento degli uffici PV libera ~100 m² per una nuova area VIP o espansione di quella attuale, con più pass hospitality a prezzi più alti e potenziale sponsor d\'area.',
-        assumptions: ['Pareggio.', '€15.000 da vendite hospitality aggiuntive.', '€25.000 da vendite hospitality + sponsor d\'area.'] },
-      { source: 'Aggiornamento Operazioni Struttura', values: ['50.000', '75.000', '100.000'],
-        desc: 'Aggiornamento acustico del tetto, impianto audio e innalzamento videoboard rendono la struttura attraente per diversi eventi (tennis, pallavolo, concerti, festival).',
-        assumptions: ['10 eventi extra × €5.000 netti ciascuno.', '15 eventi extra × €5.000 netti ciascuno.', '20 eventi extra × €5.000 netti ciascuno.'] },
-      { source: 'Selling Points', values: ['5.000', '20.000', '40.000'] },
-    ],
-    revenueTotals: ['320.000', '536.000', '708.500'],
-    rendersTitle: isEN ? 'Renderings' : 'Rendering',
-    rendersDesc: isEN
-      ? 'A preview of the renovated Enerxenia Arena — more renderings will be added as the design evolves.'
-      : "Un'anteprima dell'Enerxenia Arena ristrutturata — altri rendering verranno aggiunti man mano che il progetto evolve.",
-    renders: isEN ? [
-      { src: '/arena/renderings/museo_facade.png', caption: 'Basket Museo — Museum Facade' },
-      { src: '/arena/renderings/tribuna_ovest.png', caption: 'Tribuna Ovest — Store & Bar Entrance' },
-      { src: '/arena/renderings/bar.png', caption: 'Premium Bar — 24/7 Operation' },
-      { src: '/arena/renderings/terrace.png', caption: 'Outdoor Terrace — Lounge & Events' },
-      { src: '/arena/renderings/store_exterior.png', caption: 'Official Store — Street View' },
-      { src: '/arena/renderings/seating.jpg', caption: 'New VIP Seating — Red & Black' },
-      { src: '/arena/renderings/vip_lounge_1.png', caption: 'VIP Lounge — Premium Hospitality' },
-      { src: '/arena/renderings/vip_lounge_2.png', caption: 'VIP Lounge — Catering Area' },
-      { src: '/arena/renderings/vip_entrance.png', caption: 'VIP Lounge — Reception Entrance' },
-      { src: '/arena/renderings/piazza_overview.jpg', caption: 'Arena Piazza — Bar, Store & Fan Area' },
-      { src: '/arena/renderings/parking_fanzone.png', caption: 'Parking & Fan Zone — Multi-Level Facility' },
-      { src: '/arena/renderings/tourism_bar.png', caption: 'PV Tourism Center & Bar — Street View' },
-      { src: '/arena/renderings/arena_aerial.png', caption: 'Arena Aerial — Full Exterior View' },
-    ] : [
-      { src: '/arena/renderings/museo_facade.png', caption: 'Basket Museo — Facciata Museo' },
-      { src: '/arena/renderings/tribuna_ovest.png', caption: 'Tribuna Ovest — Ingresso Store & Bar' },
-      { src: '/arena/renderings/bar.png', caption: 'Bar Premium — Operativo 24/7' },
-      { src: '/arena/renderings/terrace.png', caption: 'Terrazza Esterna — Lounge & Eventi' },
-      { src: '/arena/renderings/store_exterior.png', caption: 'Official Store — Vista Esterna' },
-      { src: '/arena/renderings/seating.jpg', caption: 'Nuove Sedute VIP — Rosso & Nero' },
-      { src: '/arena/renderings/vip_lounge_1.png', caption: 'VIP Lounge — Ospitalità Premium' },
-      { src: '/arena/renderings/vip_lounge_2.png', caption: 'VIP Lounge — Area Catering' },
-      { src: '/arena/renderings/vip_entrance.png', caption: 'VIP Lounge — Ingresso Reception' },
-      { src: '/arena/renderings/piazza_overview.jpg', caption: 'Piazza Arena — Bar, Store & Area Fan' },
-      { src: '/arena/renderings/parking_fanzone.png', caption: 'Parcheggio & Fan Zone — Struttura Multi-Livello' },
-      { src: '/arena/renderings/tourism_bar.png', caption: 'Centro Turismo PV & Bar — Vista Strada' },
-      { src: '/arena/renderings/arena_aerial.png', caption: 'Arena Aerea — Vista Esterna Completa' },
-    ],
-    videoId: 'bNir570yS0U',
     contactTitle: isEN ? 'Contact' : 'Contatti',
     contactDesc: isEN
       ? 'For inquiries about the arena renovation project, please reach out to us.'
@@ -398,8 +328,6 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { language, t } = useLanguage();
   const tx = arenaText(language);
   const [visibleSections, setVisibleSections] = useState<Set<string>>(new Set());
-  const [arenaRenderIdx, setArenaRenderIdx] = useState(0);
-  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -438,7 +366,7 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               {t('Projects')}
             </button>
             <Building2 size={24} className="text-blue-600" />
-            <span className="text-lg font-bold text-gray-800">Enerxenia Arena</span>
+            <span className="text-lg font-bold text-gray-800">{tx.headerLabel}</span>
           </div>
           <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-gray-600">
             {tx.nav.map(([href, label]) => (
@@ -456,7 +384,7 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           <div className="max-w-7xl mx-auto px-6 py-20 md:py-28 text-center">
             <h1 className="text-3xl md:text-5xl lg:text-6xl font-black tracking-tight leading-tight mb-4">{tx.heroTitle}</h1>
             <p className="text-base md:text-lg text-blue-200/80 max-w-3xl mx-auto mb-8">{tx.heroDesc}</p>
-            <a href="#arena-upgrades" onClick={(e) => scrollToSection(e, '#arena-upgrades')} className="inline-block bg-blue-600 text-white font-bold px-8 py-3.5 rounded-md hover:bg-blue-700 transition-all text-base shadow-lg">{language === 'en' ? 'View Upgrades' : 'Vedi Interventi'}</a>
+            <a href="#arena-concept" onClick={(e) => scrollToSection(e, '#arena-concept')} className="inline-block bg-blue-600 text-white font-bold px-8 py-3.5 rounded-md hover:bg-blue-700 transition-all text-base shadow-lg">{tx.heroCTA}</a>
           </div>
           <div className="max-w-5xl mx-auto px-6 pb-20 md:pb-28">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -470,21 +398,109 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </section>
 
-        <section id="arena-upgrades" className="py-20 md:py-28 bg-white">
+        <section id="arena-concept" className="py-20 md:py-28 bg-white">
           <div className="max-w-7xl mx-auto px-6">
             <div className="text-center max-w-3xl mx-auto mb-14">
-              <h2 id="upg-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('upg-title')}`}>{tx.upgradesTitle}</h2>
-              <p id="upg-desc" className={`text-base text-gray-600 ${fadeClass('upg-desc')}`}>{tx.upgradesDesc}</p>
+              <h2 id="concept-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('concept-title')}`}>{tx.conceptTitle}</h2>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {tx.upgrades.map((u, i) => (
-                <div key={i} id={`upg-${i}`} className={`bg-white border border-gray-200 p-5 rounded-lg hover:-translate-y-1 hover:shadow-xl hover:border-blue-500 transition-all duration-300 ${fadeClass(`upg-${i}`)}`}>
+              {tx.concept.map((u, i) => (
+                <div key={i} id={`concept-${i}`} className={`bg-white border border-gray-200 p-5 rounded-lg hover:-translate-y-1 hover:shadow-xl hover:border-blue-500 transition-all duration-300 ${fadeClass(`concept-${i}`)}`}>
                   <div className="text-3xl mb-3">{u.icon}</div>
-                  <h3 className="text-sm font-bold text-gray-900 mb-1">{u.title}</h3>
-                  <p className="text-xs font-semibold text-blue-600 mb-2">{u.detail}</p>
+                  <h3 className="text-sm font-bold text-gray-900 mb-2">{u.title}</h3>
                   <p className="text-xs text-gray-500 leading-relaxed">{u.desc}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="arena-capacity" className="py-20 md:py-28 bg-gray-50">
+          <div className="max-w-7xl mx-auto px-6">
+            <div className="text-center max-w-3xl mx-auto mb-14">
+              <h2 id="cap-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('cap-title')}`}>{tx.capacityTitle}</h2>
+            </div>
+            <div id="cap-steps" className={`max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-5 ${fadeClass('cap-steps')}`}>
+              {tx.capacity.map((c, i) => (
+                <div key={i} className={`rounded-lg p-6 text-center hover:-translate-y-1 hover:shadow-xl transition-all duration-300 ${c.target ? 'bg-blue-950 text-white' : 'bg-white border border-gray-200'}`}>
+                  <p className={`text-3xl font-black ${c.target ? 'text-white' : 'text-gray-900'}`}>{c.value}</p>
+                  <p className={`text-xs font-bold uppercase tracking-wider mt-2 ${c.target ? 'text-blue-300' : 'text-gray-400'}`}>{c.label}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="arena-budget" className="py-20 md:py-28 bg-white">
+          <div className="max-w-7xl mx-auto px-6">
+            <div className="text-center max-w-3xl mx-auto mb-14">
+              <h2 id="fin-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('fin-title')}`}>{tx.budgetTitle}</h2>
+              <p id="fin-desc" className={`text-base text-gray-600 ${fadeClass('fin-desc')}`}>{tx.budgetDesc}</p>
+            </div>
+
+            <div id="fin-table" className={`max-w-3xl mx-auto ${fadeClass('fin-table')}`}>
+              <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                <div className="bg-blue-950 px-6 py-4">
+                  <h3 className="text-sm font-bold text-white">{tx.budgetTitle}</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-gray-50 border-b border-gray-200">
+                        <th className="text-left px-5 py-3 font-bold text-gray-600 text-xs uppercase tracking-wider">{tx.budgetHeaders[0]}</th>
+                        <th className="text-right px-5 py-3 font-bold text-gray-600 text-xs uppercase tracking-wider">{tx.budgetHeaders[1]}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tx.budget.map((r: any, i: number) => (
+                        <tr key={i} className={r.highlight ? 'bg-blue-950 text-white' : r.bold ? 'bg-gray-50 border-b border-gray-200' : 'border-b border-gray-100'}>
+                          <td className={`px-5 py-3 ${r.bold ? 'font-bold' : 'font-medium'} ${r.highlight ? 'text-white' : 'text-gray-800'}`}>{r.label}</td>
+                          <td className={`text-right px-5 py-3 font-mono ${r.bold ? 'font-bold' : ''} ${r.highlight ? 'text-white' : 'text-gray-700'}`}>{r.amount}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="fin-funding" className={`mt-6 bg-white border border-gray-200 rounded-lg p-6 ${fadeClass('fin-funding')}`}>
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">{tx.fundingTitle}</p>
+                <p className="text-sm text-gray-700">{tx.fundingDesc}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="arena-milestones" className="py-20 md:py-28 bg-white">
+          <div className="max-w-7xl mx-auto px-6">
+            <div className="text-center max-w-3xl mx-auto mb-14">
+              <h2 id="mile-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('mile-title')}`}>{tx.milestonesTitle}</h2>
+              <p id="mile-desc" className={`text-base text-gray-600 ${fadeClass('mile-desc')}`}>{tx.milestonesDesc}</p>
+            </div>
+
+            <div id="mile-card" className={`max-w-2xl mx-auto bg-white border border-gray-200 rounded-xl p-8 shadow-sm ${fadeClass('mile-card')}`}>
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-sm font-bold text-gray-900">{tx.milestonesTitle}</h3>
+                <span className="text-xs font-bold text-blue-600">{progress}% {language === 'en' ? 'complete' : 'completato'}</span>
+              </div>
+              <div className="h-2 rounded-full bg-gray-100 mb-8">
+                <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-1000" style={{ width: `${progress}%` }} />
+              </div>
+              <div className="space-y-4">
+                {tx.milestones.map((m: any, i: number) => (
+                  <div key={i} className="flex items-center gap-4">
+                    {m.done ? (
+                      <CheckCircle2 size={20} className="text-blue-500 flex-shrink-0" />
+                    ) : m.current ? (
+                      <AlertCircle size={20} className="text-amber-500 flex-shrink-0" />
+                    ) : (
+                      <Circle size={20} className="text-gray-300 flex-shrink-0" />
+                    )}
+                    <span className={`text-sm font-medium ${m.done ? 'text-gray-900' : m.current ? 'text-gray-700' : 'text-gray-400'}`}>{m.label}</span>
+                    {m.current && <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full ml-auto">{language === 'en' ? 'Current' : 'Attuale'}</span>}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -546,195 +562,7 @@ const ArenaDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </section>
 
-        <section id="arena-milestones" className="py-20 md:py-28 bg-white">
-          <div className="max-w-7xl mx-auto px-6">
-            <div className="text-center max-w-3xl mx-auto mb-14">
-              <h2 id="mile-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('mile-title')}`}>{tx.milestonesTitle}</h2>
-              <p id="mile-desc" className={`text-base text-gray-600 ${fadeClass('mile-desc')}`}>{tx.milestonesDesc}</p>
-            </div>
-
-            <div id="mile-card" className={`max-w-2xl mx-auto bg-white border border-gray-200 rounded-xl p-8 shadow-sm ${fadeClass('mile-card')}`}>
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-sm font-bold text-gray-900">{tx.milestonesTitle}</h3>
-                <span className="text-xs font-bold text-blue-600">{progress}% {language === 'en' ? 'complete' : 'completato'}</span>
-              </div>
-              <div className="h-2 rounded-full bg-gray-100 mb-8">
-                <div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-1000" style={{ width: `${progress}%` }} />
-              </div>
-              <div className="space-y-4">
-                {tx.milestones.map((m: any, i: number) => (
-                  <div key={i} className="flex items-center gap-4">
-                    {m.done ? (
-                      <CheckCircle2 size={20} className="text-blue-500 flex-shrink-0" />
-                    ) : m.current ? (
-                      <AlertCircle size={20} className="text-amber-500 flex-shrink-0" />
-                    ) : (
-                      <Circle size={20} className="text-gray-300 flex-shrink-0" />
-                    )}
-                    <span className={`text-sm font-medium ${m.done ? 'text-gray-900' : m.current ? 'text-gray-700' : 'text-gray-400'}`}>{m.label}</span>
-                    {m.current && <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full ml-auto">{language === 'en' ? 'Current' : 'Attuale'}</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="arena-financials" className="py-20 md:py-28 bg-gray-50">
-          <div className="max-w-7xl mx-auto px-6">
-            <div className="text-center max-w-3xl mx-auto mb-14">
-              <h2 id="fin-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('fin-title')}`}>{tx.financialsTitle}</h2>
-              <p id="fin-desc" className={`text-base text-gray-600 ${fadeClass('fin-desc')}`}>{tx.financialsDesc}</p>
-            </div>
-
-            <div id="fin-invest" className={`max-w-3xl mx-auto mb-12 ${fadeClass('fin-invest')}`}>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                <div className="bg-white border border-gray-200 rounded-lg p-6 text-center hover:-translate-y-1 hover:shadow-xl transition-all duration-300">
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">{tx.investmentLabel}</p>
-                  <p className="text-3xl font-black text-gray-900">€4M</p>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-6 text-center hover:-translate-y-1 hover:shadow-xl transition-all duration-300">
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">{tx.publicFundingLabel}</p>
-                  <p className="text-3xl font-black text-blue-600">€2M</p>
-                  <p className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full inline-block mt-2">{tx.confidenceLabel}: {tx.confidenceValue}</p>
-                </div>
-                <div className="bg-white border border-gray-200 rounded-lg p-6 text-center hover:-translate-y-1 hover:shadow-xl transition-all duration-300">
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">{tx.netInvestmentLabel}</p>
-                  <p className="text-3xl font-black text-gray-900">€2M</p>
-                </div>
-              </div>
-            </div>
-
-            <div id="fin-table" className={`max-w-4xl mx-auto ${fadeClass('fin-table')}`}>
-              <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-                <div className="bg-blue-950 px-6 py-4">
-                  <h3 className="text-sm font-bold text-white">{tx.revenueTableTitle}</h3>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-gray-50 border-b border-gray-200">
-                        <th className="text-left px-5 py-3 font-bold text-gray-600 text-xs uppercase tracking-wider">{tx.revenueSourceLabel}</th>
-                        {tx.scenarioLabels.map((s: string, i: number) => (
-                          <th key={i} className="text-right px-5 py-3 font-bold text-xs uppercase tracking-wider" style={{ color: i === 0 ? '#6b7280' : i === 1 ? '#2563eb' : '#059669' }}>{s} (€)</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tx.revenueRows.map((row: any, i: number) => {
-                        const hasDetail = row.desc || row.assumptions;
-                        const isOpen = expandedRows.has(i);
-                        return (
-                          <React.Fragment key={i}>
-                            <tr
-                              className={`border-b border-gray-100 ${i % 2 === 0 ? '' : 'bg-gray-50/50'} ${hasDetail ? 'cursor-pointer hover:bg-blue-50/40' : ''} transition-colors`}
-                              onClick={() => { if (!hasDetail) return; setExpandedRows(prev => { const n = new Set(prev); if (n.has(i)) n.delete(i); else n.add(i); return n; }); }}
-                            >
-                              <td className="px-5 py-3 font-medium text-gray-800">
-                                <span className="flex items-center gap-2">
-                                  {hasDetail && <ChevronRight size={14} className={`text-gray-400 transition-transform duration-200 flex-shrink-0 ${isOpen ? 'rotate-90' : ''}`} />}
-                                  {row.source}
-                                </span>
-                              </td>
-                              {row.values.map((v: string, j: number) => (
-                                <td key={j} className="text-right px-5 py-3 font-mono text-gray-700">{v}</td>
-                              ))}
-                            </tr>
-                            {isOpen && hasDetail && (
-                              <tr className="bg-blue-50/30">
-                                <td colSpan={4} className="px-5 py-4">
-                                  {row.desc && <p className="text-xs text-gray-600 mb-3 leading-relaxed">{row.desc}</p>}
-                                  {row.assumptions && (
-                                    <div className="grid grid-cols-3 gap-3">
-                                      {row.assumptions.map((a: string, j: number) => (
-                                        <div key={j} className="bg-white rounded-md px-3 py-2 border border-gray-200">
-                                          <p className="text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: j === 0 ? '#6b7280' : j === 1 ? '#2563eb' : '#059669' }}>{tx.scenarioLabels[j]}</p>
-                                          <p className="text-xs text-gray-700">{a}</p>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-blue-950">
-                        <td className="px-5 py-3.5 font-bold text-white text-sm">TOTALE</td>
-                        {tx.revenueTotals.map((t: string, i: number) => (
-                          <td key={i} className="text-right px-5 py-3.5 font-bold font-mono text-white text-sm">{t}</td>
-                        ))}
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="arena-renderings" className="py-20 md:py-28 bg-white">
-          <div className="max-w-7xl mx-auto px-6">
-            <div className="text-center max-w-3xl mx-auto mb-14">
-              <h2 id="rend-title" className={`text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 ${fadeClass('rend-title')}`}>{tx.rendersTitle}</h2>
-              <p id="rend-desc" className={`text-base text-gray-600 ${fadeClass('rend-desc')}`}>{tx.rendersDesc}</p>
-            </div>
-
-            <div id="rend-video" className={`max-w-5xl mx-auto mb-16 ${fadeClass('rend-video')}`}>
-              <div className="relative rounded-xl overflow-hidden bg-black shadow-2xl" style={{ aspectRatio: '16/9' }}>
-                <iframe
-                  src={`https://www.youtube.com/embed/${tx.videoId}?modestbranding=1&controls=1&rel=0&loop=0&playlist=${tx.videoId}&autoplay=1&mute=1&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&cc_load_policy=0&playsinline=1&enablejsapi=1`}
-                  onLoad={(e) => { const f = e.target as HTMLIFrameElement; setTimeout(() => { f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [1.5] }), '*'); }, 1000); }}
-                  className="absolute inset-0 w-full h-full"
-                  allow="autoplay; encrypted-media"
-                  style={{ border: 'none' }}
-                />
-              </div>
-            </div>
-
-            <div id="rend-carousel" className={`max-w-4xl mx-auto ${fadeClass('rend-carousel')}`}>
-              <div className="relative rounded-xl overflow-hidden bg-gray-900 shadow-2xl">
-                <img
-                  src={tx.renders[arenaRenderIdx].src}
-                  alt={tx.renders[arenaRenderIdx].caption}
-                  className="w-full h-[300px] sm:h-[420px] md:h-[500px] object-cover transition-opacity duration-500"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-                <div className="absolute bottom-0 left-0 right-0 p-6">
-                  <p className="text-white font-semibold text-sm md:text-base">{tx.renders[arenaRenderIdx].caption}</p>
-                  <p className="text-white/50 text-xs mt-1">{arenaRenderIdx + 1} / {tx.renders.length}</p>
-                </div>
-                <button
-                  onClick={() => setArenaRenderIdx(i => (i - 1 + tx.renders.length) % tx.renders.length)}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white rounded-full p-2 transition-colors backdrop-blur-sm z-10"
-                >
-                  <ChevronLeft size={22} />
-                </button>
-                <button
-                  onClick={() => setArenaRenderIdx(i => (i + 1) % tx.renders.length)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/40 hover:bg-black/60 text-white rounded-full p-2 transition-colors backdrop-blur-sm z-10"
-                >
-                  <ChevronRight size={22} />
-                </button>
-              </div>
-              <div className="flex gap-2 mt-4 justify-center flex-wrap">
-                {tx.renders.map((r: any, i: number) => (
-                  <button
-                    key={i}
-                    onClick={() => setArenaRenderIdx(i)}
-                    className={`rounded-lg overflow-hidden border-2 transition-all duration-200 ${i === arenaRenderIdx ? 'border-blue-500 shadow-lg scale-105' : 'border-transparent opacity-60 hover:opacity-100'}`}
-                  >
-                    <img src={r.src} alt={r.caption} className="w-16 h-11 sm:w-20 sm:h-14 object-cover" loading="lazy" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
+        {/* TODO: add Westminster Wall renderings in /public/arena/wall/ when provided */}
       </main>
 
       <footer className="bg-gray-900 text-white">
@@ -1080,14 +908,14 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({ onBackToWelcome }) => 
     },
     {
       id: 'arena',
-      title: t('Arena Remodelation'),
-      subtitle: 'Palazzetto dello Sport',
-      description: t('Comprehensive renovation of the arena to enhance the fan experience, modernize facilities, and increase revenue potential.'),
-      image: ARENA_IMAGE,
+      title: t('Arena'),
+      subtitle: 'The Westminster Wall',
+      description: t('A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.'),
+      image: null as string | null,
       icon: Building2,
       color: 'blue',
       gradient: 'from-blue-600 to-indigo-600',
-      status: t('Concept Phase'),
+      status: t('Agreed — signature pending'),
       statusColor: 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400',
     },
   ];
@@ -1131,7 +959,11 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({ onBackToWelcome }) => 
                 }`}
               >
                 <div className="relative h-40 overflow-hidden">
-                  <img src={project.image} alt={project.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                  {project.image ? (
+                    <img src={project.image} alt={project.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-blue-950 to-indigo-900" />
+                  )}
                   <div className={`absolute inset-0 bg-gradient-to-t ${project.color === 'emerald' ? 'from-emerald-950/80' : 'from-blue-950/80'} via-transparent to-transparent`} />
                   <div className="absolute bottom-3 left-4">
                     <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold ${project.statusColor}`}>{project.status}</span>
