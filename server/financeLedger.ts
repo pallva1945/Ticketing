@@ -1,4 +1,5 @@
 import type { FinanceSiteLine } from '../src/services/bigQueryService';
+import type { VerticalRevenueData } from '../src/utils/financeLedgerClient';
 
 export const FINANCE_SOURCE_MESSAGE = 'This data now comes from the finance ledger in BigQuery';
 export const FINANCE_MODULE_TABS: Record<string, string> = {
@@ -14,6 +15,27 @@ const COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#10b981', '#14b8a6'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const money = (value: number) => value.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cents = (value: number) => Math.round(value * 100);
+
+/** P&L-only revenue: sum published line/month amounts, keeping cent precision and credits. */
+export function buildVerticalRevenueData(rows: readonly FinanceSiteLine[]): VerticalRevenueData {
+  const sections: Record<string, keyof VerticalRevenueData> = {
+    GameDay: 'gameday', Sponsorship: 'sponsorship', Merchandising: 'merchandising', EBP: 'ebp',
+  };
+  const totals: VerticalRevenueData = { gameday: 0, sponsorship: 0, merchandising: 0, ebp: 0 };
+  let found = false;
+  for (const row of rows) {
+    if (row.site_tab !== 'vertical_rev') continue;
+    const key = Object.hasOwn(sections, row.site_section) ? sections[row.site_section] : undefined;
+    if (!key || !Number.isFinite(row.amount)) throw new Error('Invalid vertical revenue section or amount in finance ledger.');
+    totals[key] += cents(row.amount);
+    found = true;
+  }
+  if (!found) throw new Error('No vertical revenue data is published in the finance ledger.');
+  return {
+    gameday: totals.gameday / 100, sponsorship: totals.sponsorship / 100,
+    merchandising: totals.merchandising / 100, ebp: totals.ebp / 100,
+  };
+}
 
 /** July-first dense calendar through the last published period, with no invented future months. */
 export function financePeriods(rows: readonly FinanceSiteLine[]): string[] {

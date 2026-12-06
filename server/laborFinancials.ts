@@ -3,6 +3,29 @@ import type { LaborDepartment, LaborSeasonData } from '../src/utils/costFinancia
 const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 const blank = (value: unknown) => value === undefined || value === null || String(value).trim() === '';
 
+/** Run before PV allocation/caching: no identifiable one-person department may leave the server. */
+function protectDepartments(groups: LaborDepartment[]): LaborDepartment[] {
+  const retained = groups.filter(group => group.headcount >= 2 && normalize(group.department) !== 'other');
+  const small = groups.filter(group => group.headcount < 2 || normalize(group.department) === 'other');
+  if (!small.length) return retained;
+  const other: LaborDepartment = { department: 'Other', headcount: 0, netSalary: 0, taxes: 0, relatedCost: 0, total: 0 };
+  const add = (target: LaborDepartment, source: LaborDepartment) => {
+    target.headcount += source.headcount;
+    target.netSalary += source.netSalary;
+    target.taxes += source.taxes;
+    target.relatedCost += source.relatedCost;
+    target.total += source.total;
+  };
+  for (const group of small) add(other, group);
+  if (other.headcount >= 2) retained.push(other);
+  else {
+    if (!retained.length) throw new Error('Not enough Labor headcount to return privacy-safe aggregates.');
+    const smallest = retained.reduce((best, group) => group.headcount < best.headcount ? group : best);
+    add(smallest, other);
+  }
+  return retained;
+}
+
 /** Error messages never contain a cell value, person identifier or row payload. */
 function amount(value: unknown, optional = false): number {
   if (blank(value)) {
@@ -64,7 +87,7 @@ export function aggregateLaborRows(rows: unknown[][]): LaborSeasonData {
   if (Math.abs(sourceTotal - allCost) > 0.02) throw new Error('Labor department totals do not reconcile with the sheet total.');
   const pvShare = pvCost / allCost;
   const totals = { headcount: 0, netSalary: 0, taxes: 0, relatedCost: 0, total: pvCost };
-  const departments = [...groups.values()].map(group => {
+  const departments = protectDepartments([...groups.values()]).map(group => {
     const result = {
       department: group.department, headcount: group.headcount, netSalary: group.netSalary * pvShare,
       taxes: group.taxes * pvShare, relatedCost: group.relatedCost * pvShare, total: group.total * pvShare,

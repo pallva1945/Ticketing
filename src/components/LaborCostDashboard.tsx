@@ -3,8 +3,9 @@ import { HardHat, Euro, Users, TrendingUp } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { LaborFinancials } from '../utils/costFinancials';
+import { formatEuro } from '../utils/currency';
 
-const currency = (value: number) => `€${value.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
+const currency = (value: number) => formatEuro(value);
 const COLORS = ['#ef4444', '#f97316', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#e11d48', '#06b6d4', '#64748b'];
 
 /** The prop contains department aggregates only; no person-level data is requested by this component. */
@@ -49,7 +50,7 @@ export const LaborCostDashboard: React.FC<{ financials: LaborFinancials }> = ({ 
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={sorted} layout="vertical" margin={{ left: 10, right: 20 }}>
               <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-              <XAxis type="number" tickFormatter={value => `${Math.round(value / 1000)}k`} />
+              <XAxis type="number" tickFormatter={currency} />
               <YAxis type="category" dataKey="department" width={90} tick={{ fontSize: 11 }} />
               <Tooltip formatter={(value: number) => currency(value)} />
               <Bar dataKey="total" name={t('Total')} radius={[0, 4, 4, 0]}>

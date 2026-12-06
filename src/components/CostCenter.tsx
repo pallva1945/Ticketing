@@ -14,6 +14,7 @@ import { LaborCostDashboard } from './LaborCostDashboard';
 import { SGACombinedDashboard } from './SGACombinedDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
 import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
+import { formatEuro } from '../utils/currency';
 import { costCenterTotals, costLineSubtitle, GENERAL_ADMIN_GROUPS, type BopsFinancials, type LaborFinancials } from '../utils/costFinancials';
 
 const SHEET_CONTROLS_ENABLED = false; // These costs now come exclusively from the finance ledger.
@@ -29,7 +30,7 @@ export type CostData = Record<string, CostLine[]>;
 
 type CostModule = 'overview' | 'gameday' | 'sponsorship' | 'bops' | 'venue_ops' | 'merchandising' | 'ebp' | 'varese_basketball' | 'sga_labor' | 'sga_other' | 'vb_sga';
 
-const formatCurrency = (val: number) => `€${val.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
+const formatCurrency = (value: number) => formatEuro(value);
 
 interface CostCenterProps {
   onBackToLanding: () => void;
@@ -633,7 +634,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                         <BarChart data={barData}>
                           <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#374151' : '#e5e7eb'} />
                           <XAxis dataKey="month" tick={{ fontSize: 10, fill: isDark ? '#9ca3af' : '#6b7280' }} />
-                          <YAxis tick={{ fontSize: 10, fill: isDark ? '#9ca3af' : '#6b7280' }} tickFormatter={(v: number) => `€${(v/1000).toFixed(0)}k`} />
+                          <YAxis width={95} tick={{ fontSize: 10, fill: isDark ? '#9ca3af' : '#6b7280' }} tickFormatter={formatCurrency} />
                           <Tooltip formatter={(v: number) => formatCurrency(v)} />
                           {vbPnl.cosSections.map(sec => (
                             <Bar key={sec.key} dataKey={sec.label} stackId="cos" fill={VB_COS_COLORS[sec.key] || '#6b7280'} radius={sec.key === vbPnl.cosSections[vbPnl.cosSections.length - 1].key ? [3,3,0,0] : [0,0,0,0]} />

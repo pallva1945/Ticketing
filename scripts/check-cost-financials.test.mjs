@@ -6,7 +6,8 @@ import { accrual, scaleBopsSeason, scaleLabor, costCenterTotals, costLineSubtitl
 import { aggregateLaborRows } from '../server/laborFinancials.ts';
 import { createCostFinancialReaders, financialCache } from '../server/costFinancialSheets.ts';
 import { registerBopsCostRoutes } from '../server/bopsCostRoutes.ts';
-import { renderCostOverview, renderCostDetails } from './cost-center-render-harness.mjs';
+import { renderCostOverview, renderCostDetails, renderCostVerticals } from './cost-center-render-harness.mjs';
+import { formatEuro } from '../src/utils/currency.ts';
 import { parseBopsCostSheet } from '../src/utils/bopsCostSheet.ts';
 
 // Synthetic fixture only: no real employee information is stored in this test.
@@ -50,8 +51,8 @@ test('BOps accrues only September–June; Labor July–June; both clamp at the s
 
 test('Labor aggregates by dynamic Department, computes taxes and PV share, and never exports people or roles', () => {
   const annual = aggregateLaborRows(laborRows());
-  assert.equal(annual.departments.length, 2);
-  assert.deepEqual(annual.departments[0], { department: 'Department Alpha', headcount: 2, netSalary: 400, taxes: 200, relatedCost: 120, total: 720 });
+  assert.equal(annual.departments.length, 1);
+  assert.deepEqual(annual.departments[0], { department: 'Department Alpha', headcount: 3, netSalary: 440, taxes: 232, relatedCost: 128, total: 800 });
   assert.deepEqual(annual.totals, { headcount: 3, netSalary: 440, taxes: 232, relatedCost: 128, total: 800 });
   assert.equal(annual.pvShare, 0.8);
   const ytd = scaleLabor(annual, 4 / 12);
@@ -159,7 +160,7 @@ test('Labor API exposes only authorized department aggregates, never private cel
   const app = express();
   registerBopsCostRoutes(app, {
     ...permissions, getUserPermissions: async () => pages,
-    loadLabor: async () => { reads++; if (fail) throw new Error('SYNTHETIC_PERSON_PRIVATE_PROVIDER_ERROR'); return { success: true, data: scaleLabor(aggregateLaborRows(laborRows()), 4 / 12) }; },
+    loadLabor: async () => { reads++; if (fail) throw new Error('SYNTHETIC_PERSON_PRIVATE_PROVIDER_ERROR'); const annual = aggregateLaborRows(laborRows()); return { success: true, annual, data: scaleLabor(annual, 4 / 12) }; },
     loadBops: async () => ({ success: true, data: [{ season: '26/27', totalBops: 120 }], cutoff: '2026-10-01' }),
   });
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -174,6 +175,8 @@ test('Labor API exposes only authorized department aggregates, never private cel
     const text = await response.text();
     assert.doesNotMatch(text, /SYNTHETIC|Person|Role|833476/);
     assert.equal(JSON.parse(text).data.totals.headcount, 3);
+    assert.ok(JSON.parse(text).data.departments.every(row => row.headcount >= 2));
+    assert.ok(JSON.parse(text).annual.departments.every(row => row.headcount >= 2));
     pages = ['pnl'];
     assert.equal((await request('/labor/data')).status, 403);
     assert.equal((await request('/bops/data')).status, 403);
@@ -229,11 +232,13 @@ test('BOps and Labor details render full-season values while overview/API YTD va
   const bops = { annualData, data: annualData.map(row => scaleBopsSeason(row, 0.2)), months: 2 };
   const annual = aggregateLaborRows(laborRows());
   const labor = { annual, data: scaleLabor(annual, 4 / 12), months: 4 };
-  const markup = renderCostDetails({ bops, labor });
+  const markup = renderCostDetails({ bops, labor, isAdmin: true });
   const bopsText = markup.bops.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   const laborText = markup.labor.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
   assert.match(bopsText, /€7[.,]937[.,]785/);
   assert.doesNotMatch(bopsText, /€1[.,]587[.,]557|YTD/);
+  assert.ok(bopsText.includes('€4.000'));
+  assert.doesNotMatch(bopsText, /Configure|Sync|Save source/);
   for (const season of annualData.map(row => row.season)) assert.ok(bopsText.includes(`${season} · Full season`));
   assert.match(laborText, /€800/);
   assert.match(laborText, /Total Labor Cost €800/);
@@ -246,4 +251,69 @@ test('BOps and Labor details render full-season values while overview/API YTD va
   const source = fs.readFileSync(new URL('../src/components/BOpsCostDashboard.tsx', import.meta.url), 'utf8');
   assert.match(source, /setServerSeasons\(result\.annualData\)/);
   assert.doesNotMatch(source, /accruedMonths|priorYtd|setServerSeasons\(.*result\.data/);
+  assert.doesNotMatch(source, /sheet-config|sync-sheet|Configure|saveConfig/);
+});
+
+const privacyRows = spec => {
+  let sequence = 0;
+  const people = spec.flatMap(([department, count]) => Array.from({ length: count }, () =>
+    [`SYNTHETIC_PERSON_${sequence++}`, department, 'SYNTHETIC_ROLE', 1000, 20, 30, 50, 1500]));
+  const total = sequence * 1500;
+  return [header, ...people, [], ['', '', '', '', '', '', '', total], ['PV Amount', '', '', '', '', '', '', total * 0.8]];
+};
+
+test('Labor suppresses singleton department identities before caching or returning annual/YTD aggregates', () => {
+  const annual = aggregateLaborRows(privacyRows([
+    ['Executive', 2], ['Sales', 3], ['Finance', 4], ['Admin', 2], ['Media', 2], ['Marketing', 4],
+    ['Business Dev', 1], ['Legal', 1], ['Tech', 1],
+  ]));
+  assert.equal(annual.departments.length, 7);
+  assert.deepEqual(annual.departments.find(row => row.department === 'Other'),
+    { department: 'Other', headcount: 3, netSalary: 2400, taxes: 960, relatedCost: 240, total: 3600 });
+  const ytd = scaleLabor(annual, 4 / 12);
+  for (const data of [annual, ytd]) {
+    assert.equal(data.totals.headcount, 20);
+    assert.ok(data.departments.every(row => row.headcount >= 2));
+    for (const key of ['headcount', 'netSalary', 'taxes', 'relatedCost', 'total']) {
+      assert.ok(Math.abs(data.departments.reduce((sum, row) => sum + row[key], 0) - data.totals[key]) < 0.02);
+    }
+  }
+  assert.equal(annual.totals.total, 24000); assert.equal(ytd.totals.total, 8000);
+  assert.doesNotMatch(JSON.stringify({ annual, ytd }), /Business Dev|Legal|Tech|SYNTHETIC/);
+  const rendered = renderCostDetails({ bops: { annualData: parseBopsCostSheet(bopsRows()) }, labor: { annual, data: ytd } });
+  const text = rendered.labor.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(text, /Departments 7 /);
+  assert.match(text, /Other 3 /);
+  assert.doesNotMatch(text, /Business Dev|Legal|Tech|SYNTHETIC/);
+});
+
+test('one-person Other is absorbed by the smallest safe department; existing Other merges and unsafe sources fail closed', () => {
+  const one = aggregateLaborRows(privacyRows([['Large', 4], ['Smallest', 2], ['Private', 1]]));
+  assert.equal(one.departments.find(row => row.department === 'Smallest').headcount, 3);
+  assert.equal(one.departments.find(row => row.department === 'Smallest').total, 3600);
+  assert.doesNotMatch(JSON.stringify(one), /Other|Private/);
+  const combined = aggregateLaborRows(privacyRows([['Other', 2], ['Private', 1]]));
+  assert.deepEqual(combined.departments.map(row => [row.department, row.headcount]), [['Other', 3]]);
+  const onlySmall = aggregateLaborRows(privacyRows([['Secret A', 1], ['Secret B', 1]]));
+  assert.deepEqual(onlySmall.departments.map(row => [row.department, row.headcount]), [['Other', 2]]);
+  assert.throws(() => aggregateLaborRows(privacyRows([['Private', 1]])), /privacy-safe/);
+});
+
+test('one euro formatter groups four-digit amounts, preserves rounding, credit signs and accounting notation on all four pages', () => {
+  for (const [value, expected] of [[0,'€0'],[999,'€999'],[1000,'€1.000'],[4000,'€4.000'],[3413,'€3.413'],
+    [8504,'€8.504'],[4924,'€4.924'],[3300,'€3.300'],[14400,'€14.400'],[1499.6,'€1.500'],
+    [7937784.83,'€7.937.785'],[-4000,'€-4.000']]) assert.equal(formatEuro(value), expected);
+  assert.equal(formatEuro(-4000,{accounting:true}),'(€4.000)');
+  assert.equal(formatEuro(-4000,{absolute:true}),'€4.000');
+  for (const file of ['CostCenter','BOpsCostDashboard','LaborCostDashboard','VerticalsPnL']) {
+    const source=fs.readFileSync(new URL(`../src/components/${file}.tsx`,import.meta.url),'utf8');
+    assert.match(source,/import \{ formatEuro \} from '..\/utils\/currency'/);
+    assert.doesNotMatch(source,/toLocaleString\('it-IT'|`€\$\{/);
+  }
+  const costs={team_ops:[{name:'Example',values:[4000],total:4000}],venue_ops:[{name:'Venue',values:[8504],total:8504}],gameday:[],merchandising:[],sponsorship:[]};
+  const bops={annualData:[],data:[{season:'26/27',totalBops:3300}]};
+  const labor={data:{totals:{total:4924}}};
+  const pnl=renderCostVerticals({costs,bops,labor,periods:['2026-07-01']});
+  assert.match(pnl,/€8\.924/);
+  assert.doesNotMatch(pnl,/€\d{4}(?!\d)/);
 });

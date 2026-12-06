@@ -42,7 +42,7 @@ export async function fetchFinanceSiteLines(): Promise<FinanceSiteLine[]> {
   const [rows] = await getBigQueryClient().query({
     query: `SELECT site_tab, site_section, site_line, period, amount
       FROM \`ticketing-migration.finance.site_lines_monthly\`
-      WHERE site_tab IN ('sga', 'vb', 'venue_rev', 'bops_rev')
+      WHERE site_tab IN ('sga', 'vb', 'venue_rev', 'bops_rev', 'vertical_rev')
       ORDER BY period, site_tab, site_section, site_line`,
     location: 'EU',
   });

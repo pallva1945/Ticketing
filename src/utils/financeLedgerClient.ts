@@ -1,4 +1,6 @@
-/** Only the four migrated finance feeds use this loader; no local or Sheet fallback. */
+export type VerticalRevenueData = Record<'gameday' | 'sponsorship' | 'merchandising' | 'ebp', number>;
+
+/** Ledger-backed financial reads never use a local or Sheet fallback. */
 export async function readFinanceLedger(path: string) {
   const response = await fetch(path);
   const result = await response.json();

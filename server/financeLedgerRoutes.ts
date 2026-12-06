@@ -2,7 +2,7 @@ import type express from 'express';
 import { fetchFinanceSiteLines } from '../src/services/bigQueryService';
 import { loadFinanceLedger } from './financeLedgerStore';
 import {
-  buildFinanceCostData, buildFinanceRevenueRows, createFinanceLedgerCache,
+  buildFinanceCostData, buildFinanceRevenueRows, buildVerticalRevenueData, createFinanceLedgerCache,
   FINANCE_MODULE_TABS, FINANCE_SOURCE_MESSAGE, financePeriods,
 } from './financeLedger';
 
@@ -25,6 +25,17 @@ export function registerFinanceLedgerRoutes(app: express.Application, fetchRows 
       res.json({
         success: true, source: 'bigquery-finance', periods: financePeriods(rows),
         data: buildFinanceCostData(rows), uploadedAt: new Date(fetchedAt).toISOString(),
+      });
+    } catch (error: any) {
+      res.status(503).json({ success: false, message: error.message, source: 'bigquery-finance' });
+    }
+  });
+  app.get('/api/finance/vertical-revenue', async (_req, res) => {
+    try {
+      const { rows, fetchedAt } = await load();
+      res.json({
+        success: true, source: 'bigquery-finance', periods: financePeriods(rows),
+        data: buildVerticalRevenueData(rows), updatedAt: new Date(fetchedAt).toISOString(),
       });
     } catch (error: any) {
       res.status(503).json({ success: false, message: error.message, source: 'bigquery-finance' });

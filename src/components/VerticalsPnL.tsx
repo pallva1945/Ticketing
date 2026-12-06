@@ -8,13 +8,12 @@ import type { CostData } from './CostCenter';
 import { parseBopsSheetData } from './BOpsDashboard';
 import { parseVenueOpsSheetData } from './VenueOpsDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
-import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
+import { readFinanceLedger, financePeriodLabel, type VerticalRevenueData } from '../utils/financeLedgerClient';
 import { costCenterTotals } from '../utils/costFinancials';
+import { formatEuro } from '../utils/currency';
 
-const formatCurrency = (val: number) => `€${Math.abs(val).toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
-const formatCurrencySign = (val: number) => val < 0 ? `(${formatCurrency(val)})` : formatCurrency(val);
-
-const VB_SGA_DEFAULT = 148459;
+const formatCurrency = (val: number) => formatEuro(val, { absolute: true });
+const formatCurrencySign = (val: number) => formatEuro(val, { accounting: true });
 
 interface Vertical {
   id: string;
@@ -31,14 +30,6 @@ function sectionTotal(lines?: { total: number }[]): number {
   return lines.reduce((s, l) => s + l.total, 0);
 }
 
-const MONTH_SHORT: Record<number, string> = { 0: 'Jul', 1: 'Aug', 2: 'Sep', 3: 'Oct', 4: 'Nov', 5: 'Dec', 6: 'Jan', 7: 'Feb', 8: 'Mar', 9: 'Apr', 10: 'May', 11: 'Jun' };
-
-function periodLabel(monthCount: number): string {
-  if (monthCount <= 6) return 'Jul–Dec 2025';
-  const endMonth = MONTH_SHORT[monthCount - 1] || 'Jun';
-  return `Jul 2025–${endMonth} 2026`;
-}
-
 interface VerticalsPnLProps {
   onBackToLanding: () => void;
   onHome?: () => void;
@@ -51,7 +42,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const [costData, setCostData] = useState<CostData | null>(null);
   const [bopsYTD, setBopsYTD] = useState(0);
   const [venueOpsYTD, setVenueOpsYTD] = useState(0);
-  const [merchSales, setMerchSales] = useState(91742);
+  const [verticalRevenue, setVerticalRevenue] = useState<VerticalRevenueData | null>(null);
   const [vbPnl, setVbPnl] = useState<VbPnlData | null>(null);
   const [financeError, setFinanceError] = useState('');
   const [financeLoading, setFinanceLoading] = useState(true);
@@ -60,92 +51,55 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
   const [laborCostYTD, setLaborCostYTD] = useState(0);
 
   useEffect(() => {
-    let remaining = 5;
-    const finish = () => { if (--remaining === 0) setFinanceLoading(false); };
-    readFinanceLedger('/api/costs/financial-summary').then(res => {
-      setBopsCostYTD(res.bops);
-      setLaborCostYTD(res.labor);
-    }).catch(error => setFinanceError(error.message)).finally(finish);
-    readFinanceLedger('/api/costs/data')
-      .then(res => {
-        if (res.success && res.data) {
-          setCostData(res.data);
-          setFinanceMonths(res.periods || []);
-        }
-      })
-      .catch(error => setFinanceError(error.message)).finally(finish);
-    readFinanceLedger('/api/revenue/sheet-data/bops')
-      .then(res => {
-        if (res.success && res.data) {
-          const parsed = parseBopsSheetData(res.data);
-          if (parsed) {
-            const ytd = parsed.monthlyRevenue.reduce((s, item) => s + item.values.reduce((a, b) => a + b, 0), 0);
-            setBopsYTD(ytd);
-          }
-        }
-      })
-      .catch(error => setFinanceError(error.message)).finally(finish);
-    readFinanceLedger('/api/revenue/sheet-data/venue_ops')
-      .then(res => {
-        if (res.success && res.data) {
-          const parsed = parseVenueOpsSheetData(res.data);
-          if (parsed) {
-            const ytd = parsed.monthlyRevenue.reduce((s, item) => s + item.values.reduce((a, b) => a + b, 0), 0);
-            setVenueOpsYTD(ytd);
-          }
-        }
-      })
-      .catch(error => setFinanceError(error.message)).finally(finish);
-    readFinanceLedger('/api/revenue/sheet-data/vb_pnl')
-      .then(res => {
-        if (res.success && res.data) {
-          const parsed = parseVbPnlSheetData(res.data);
-          if (parsed) setVbPnl(parsed);
-        }
-      })
-      .catch(error => setFinanceError(error.message)).finally(finish);
     Promise.all([
-      fetch('/api/merch/season-revenue').then(r => r.json()).catch(() => ({ success: false })),
-      fetch('/api/gameday/merch-revenue').then(r => r.json()).catch(() => ({ success: false })),
-    ]).then(([merchRes, gdMerchRes]) => {
-      const totalMerch = merchRes.success && merchRes.revenue > 0 ? merchRes.revenue : 0;
-      const gdMerch = gdMerchRes.success ? gdMerchRes.revenue : 0;
-      if (totalMerch > 0) {
-        setMerchSales(Math.round(Math.max(0, totalMerch - gdMerch)));
+      readFinanceLedger('/api/costs/financial-summary'),
+      readFinanceLedger('/api/costs/data'),
+      readFinanceLedger('/api/revenue/sheet-data/bops'),
+      readFinanceLedger('/api/revenue/sheet-data/venue_ops'),
+      readFinanceLedger('/api/revenue/sheet-data/vb_pnl'),
+      readFinanceLedger('/api/finance/vertical-revenue'),
+    ]).then(([summary, costs, bops, venue, vb, revenue]) => {
+      const parsedBops = parseBopsSheetData(bops.data);
+      const parsedVenue = parseVenueOpsSheetData(venue.data);
+      const parsedVb = parseVbPnlSheetData(vb.data);
+      if (!costs.data || !parsedBops || !parsedVenue || !parsedVb ||
+          !revenue.data || !['gameday', 'sponsorship', 'merchandising', 'ebp'].every(key => Number.isFinite(revenue.data[key])) ||
+          !Number.isFinite(summary.bops) || !Number.isFinite(summary.labor)) {
+        throw new Error('Incomplete finance ledger data for Verticals P&L.');
       }
-    });
+      setBopsCostYTD(summary.bops);
+      setLaborCostYTD(summary.labor);
+      setCostData(costs.data);
+      setFinanceMonths(revenue.periods || []);
+      setBopsYTD(parsedBops.monthlyRevenue.reduce((sum, item) => sum + item.values.reduce((a, b) => a + b, 0), 0));
+      setVenueOpsYTD(parsedVenue.monthlyRevenue.reduce((sum, item) => sum + item.values.reduce((a, b) => a + b, 0), 0));
+      setVbPnl(parsedVb);
+      setVerticalRevenue(revenue.data);
+    }).catch(error => setFinanceError(error.message)).finally(() => setFinanceLoading(false));
   }, []);
 
   if (financeLoading) return <div className="p-8 text-gray-500">Loading finance ledger…</div>;
-  if (financeError) return <div role="alert" className="p-8 text-red-600">Cost financials unavailable: {financeError}</div>;
-  const hasCsv = !!costData;
-  const dataMonthCount = hasCsv ? (Object.values(costData).find(v => v?.[0]))?.[0]?.values.length || 6 : 6;
+  if (financeError || !costData || !verticalRevenue || !vbPnl) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError || 'Incomplete finance data.'}</div>;
   const period = financePeriodLabel(financeMonths);
 
-  const dynGamedayCos = hasCsv && costData.gameday ? Math.round(sectionTotal(costData.gameday)) : 206015;
-  const dynSponsorshipCos = hasCsv && costData.sponsorship ? Math.round(sectionTotal(costData.sponsorship)) : 30854;
-  const dynMerchCos = hasCsv && costData.merchandising ? Math.round(sectionTotal(costData.merchandising)) : 81849;
-  const dynVenueOpsCos = hasCsv && costData.venue_ops ? Math.round(sectionTotal(costData.venue_ops)) : 49877;
+  const dynGamedayCos = Math.round(sectionTotal(costData.gameday));
+  const dynSponsorshipCos = Math.round(sectionTotal(costData.sponsorship));
+  const dynMerchCos = Math.round(sectionTotal(costData.merchandising));
+  const dynVenueOpsCos = Math.round(sectionTotal(costData.venue_ops));
 
-  const dynTeamOps = hasCsv && costData.team_ops ? Math.round(sectionTotal(costData.team_ops)) : 189691;
-  const dynMarketing = hasCsv && costData.marketing ? Math.round(sectionTotal(costData.marketing)) : 40726;
-  const dynOffice = hasCsv && costData.office ? Math.round(sectionTotal(costData.office)) : 36646;
-  const dynUtilities = hasCsv && costData.utilities ? Math.round(sectionTotal(costData.utilities)) : 89117;
-  const dynFinancial = hasCsv && costData.financial ? Math.round(sectionTotal(costData.financial)) : 8375;
-  const dynContingencies = hasCsv && costData.contingencies ? Math.round(sectionTotal(costData.contingencies)) : 6410;
+  const sharedSga = costCenterTotals(costData, bopsCostYTD, laborCostYTD).sga;
 
-  const sharedSga = costCenterTotals(costData || {}, bopsCostYTD, laborCostYTD).sga;
-
-  const vbSales = vbPnl ? Math.round(vbPnl.revenueSections.reduce((s, sec) => s + sec.total, 0)) : 0;
-  const vbCos = vbPnl ? Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0)) : 0;
-  const vbSga = vbPnl ? Math.round(vbPnl.sga.reduce((s, l) => s + l.total, 0)) : 0;
-  const TOTAL_SGA = sharedSga + vbSga;
+  const vbSales = Math.round(vbPnl.revenueSections.reduce((s, sec) => s + sec.total, 0));
+  const vbCos = Math.round(vbPnl.cosSections.reduce((s, sec) => s + sec.total, 0));
+  const vbSga = Math.round(vbPnl.sga.reduce((s, l) => s + l.total, 0));
 
   const VERTICALS: Vertical[] = [
-    { id: 'gameday_bops', labelKey: 'GameDay & BOps', color: '#ef4444', sales: 1177289 + bopsYTD, cos: dynGamedayCos + bopsCostYTD, sgaPct: 0.60, sgaFixed: null },
-    { id: 'sponsorship', labelKey: 'Sponsorship', color: '#f97316', sales: 1097254, cos: dynSponsorshipCos, sgaPct: 0.30, sgaFixed: null },
-    { id: 'merchandising', labelKey: 'Merchandising', color: '#3b82f6', sales: merchSales, cos: dynMerchCos, sgaPct: 0.05, sgaFixed: null },
+    { id: 'gameday_bops', labelKey: 'GameDay & BOps', color: '#ef4444', sales: verticalRevenue.gameday + bopsYTD, cos: dynGamedayCos + bopsCostYTD, sgaPct: 0.60, sgaFixed: null },
+    { id: 'sponsorship', labelKey: 'Sponsorship', color: '#f97316', sales: verticalRevenue.sponsorship, cos: dynSponsorshipCos, sgaPct: 0.30, sgaFixed: null },
+    { id: 'merchandising', labelKey: 'Merchandising', color: '#3b82f6', sales: verticalRevenue.merchandising, cos: dynMerchCos, sgaPct: 0.05, sgaFixed: null },
     { id: 'venue_ops', labelKey: 'Venue Ops', color: '#8b5cf6', sales: venueOpsYTD, cos: dynVenueOpsCos, sgaPct: 0.05, sgaFixed: null },
+    // Same zero-activity PV EBP CoS as Cost Center; it does not participate in the 60/30/5/5 allocation.
+    { id: 'ebp', labelKey: 'EBP', color: '#eab308', sales: verticalRevenue.ebp, cos: 0, sgaPct: null, sgaFixed: 0 },
     { id: 'varese_basketball', labelKey: 'Varese Basketball', color: '#14b8a6', sales: vbSales, cos: vbCos, sgaPct: null, sgaFixed: vbSga },
   ];
 
@@ -239,29 +193,29 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
             <BarChart3 size={28} className="text-blue-600" />
             {t('Verticals P&Ls')}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">2026/27 · {period}{hasCsv ? ' · Google Sheet' : ''}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">2026/27 · {period} · Ledger</p>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-4">
             <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{t('Total Sales')}</div>
-            <div className="text-xl font-bold text-gray-900 dark:text-white">{formatCurrency(totalSales)}</div>
-            <div className="text-[10px] text-gray-400 mt-1">6 {t('verticals')}</div>
+            <div className="text-xl font-bold text-gray-900 dark:text-white">{formatCurrencySign(totalSales)}</div>
+            <div className="text-[10px] text-gray-400 mt-1">{computed.length} {t('verticals')}</div>
           </div>
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-4">
             <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{t('Gross Profit')}</div>
-            <div className="text-xl font-bold text-gray-900 dark:text-white">{formatCurrency(totalGrossProfit)}</div>
-            <div className="text-[10px] text-gray-400 mt-1">{(totalGrossProfit / totalSales * 100).toFixed(1)}% {t('margin')}</div>
+            <div className={`text-xl font-bold ${totalGrossProfit >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{formatCurrencySign(totalGrossProfit)}</div>
+            <div className="text-[10px] text-gray-400 mt-1">{(totalSales ? totalGrossProfit / totalSales * 100 : 0).toFixed(1)}% {t('margin')}</div>
           </div>
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-4">
             <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">{t('Total SG&A')}</div>
             <div className="text-xl font-bold text-orange-600">{formatCurrency(totalSGA)}</div>
-            <div className="text-[10px] text-gray-400 mt-1">{(totalSGA / totalSales * 100).toFixed(1)}% {t('of sales')}</div>
+            <div className="text-[10px] text-gray-400 mt-1">{(totalSales ? totalSGA / totalSales * 100 : 0).toFixed(1)}% {t('of sales')}</div>
           </div>
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm p-4">
             <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">EBITDA</div>
             <div className={`text-xl font-bold ${totalEbitda >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{formatCurrencySign(totalEbitda)}</div>
-            <div className="text-[10px] text-gray-400 mt-1">{(totalEbitda / totalSales * 100).toFixed(1)}% {t('margin')}</div>
+            <div className="text-[10px] text-gray-400 mt-1">{(totalSales ? totalEbitda / totalSales * 100 : 0).toFixed(1)}% {t('margin')}</div>
           </div>
         </div>
 
@@ -272,7 +226,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
               <BarChart data={chartData} barSize={56}>
                 <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#374151' : '#f3f4f6'} vertical={false} />
                 <XAxis dataKey="name" tick={{ fontSize: 12, fill: isDark ? '#9ca3af' : '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `€${(v / 1000).toFixed(0)}K`} width={60} />
+                <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} tickFormatter={formatCurrencySign} width={95} />
                 <Tooltip
                   cursor={{ fill: 'rgba(0,0,0,0.04)' }}
                   content={({ active, payload }) => {
@@ -314,7 +268,7 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
                   <div className="space-y-2">
                     <div className="flex justify-between items-baseline">
                       <span className="text-[11px] text-gray-500 dark:text-gray-400">{t('Sales')}</span>
-                      <span className="text-sm font-semibold text-gray-900 dark:text-white">{formatCurrency(v.sales)}</span>
+                      <span className="text-sm font-semibold text-gray-900 dark:text-white">{formatCurrencySign(v.sales)}</span>
                     </div>
                     <div className="flex justify-between items-baseline">
                       <span className="text-[11px] text-gray-500 dark:text-gray-400">{t('Cost of Sales')}</span>
@@ -366,9 +320,9 @@ export const VerticalsPnL: React.FC<VerticalsPnLProps> = ({ onBackToLanding, onH
                 <tr className="border-b border-gray-100 dark:border-gray-800">
                   <td className="py-2.5 pr-4 font-semibold text-gray-800 dark:text-white">{t('Sales')}</td>
                   {computed.map(v => (
-                    <td key={v.id} className="text-right py-2.5 px-3 text-gray-700 dark:text-gray-300 tabular-nums">{formatCurrency(v.sales)}</td>
+                    <td key={v.id} className="text-right py-2.5 px-3 text-gray-700 dark:text-gray-300 tabular-nums">{formatCurrencySign(v.sales)}</td>
                   ))}
-                  <td className="text-right py-2.5 pl-4 font-bold text-gray-900 dark:text-white tabular-nums border-l-2 border-gray-200 dark:border-gray-700">{formatCurrency(totalSales)}</td>
+                  <td className="text-right py-2.5 pl-4 font-bold text-gray-900 dark:text-white tabular-nums border-l-2 border-gray-200 dark:border-gray-700">{formatCurrencySign(totalSales)}</td>
                 </tr>
                 <tr className="border-b border-gray-100 dark:border-gray-800">
                   <td className="py-2.5 pr-4 text-gray-600 dark:text-gray-400">{t('Cost of Sales')}</td>

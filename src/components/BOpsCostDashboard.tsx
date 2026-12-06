@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Euro, TrendingUp, TrendingDown, Users, Briefcase, UserCog, UsersRound, Wrench, Scale, FileSpreadsheet, Settings, RefreshCw, Check, X, AlertCircle } from 'lucide-react';
+import { Activity, Euro, TrendingUp, TrendingDown, Users, Briefcase, UserCog, UsersRound, Wrench, Scale, FileSpreadsheet, AlertCircle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend, Area, AreaChart } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useAuth } from '../contexts/AuthContext';
+import { formatEuro } from '../utils/currency';
 import type { BopsCostSeasonData as SeasonData, BopsCostCategory as CategoryLine } from '../utils/bopsCostSheet';
 
-const formatCurrency = (val: number) => `€${val.toLocaleString('it-IT', { maximumFractionDigits: 0 })}`;
+const formatCurrency = (value: number) => formatEuro(value);
 const formatPct = (val: number) => `${val.toFixed(1)}%`;
 const share = (value: number, total: number) => total ? value / total * 100 : 0;
 
@@ -29,21 +29,11 @@ const SUB_COLORS = {
 
 export const BOpsCostDashboard: React.FC = () => {
   const { t } = useLanguage();
-  const { isAdmin } = useAuth();
   const [selectedSeason, setSelectedSeason] = useState<Season>('26/27');
   const [serverSeasons, setServerSeasons] = useState<SeasonData[] | null>(null);
   const [dataLoading, setDataLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
-  const [sheetId, setSheetId] = useState('');
-  const [sheetName, setSheetName] = useState('');
-  const [configured, setConfigured] = useState(false);
-  const [showConfig, setShowConfig] = useState(false);
-  const [formSheetId, setFormSheetId] = useState('');
-  const [formSheetName, setFormSheetName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
   const loadSeasons = async () => {
     setDataLoading(true);
@@ -66,56 +56,6 @@ export const BOpsCostDashboard: React.FC = () => {
   useEffect(() => {
     void loadSeasons();
   }, []);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    fetch('/api/costs/bops/sheet-config', { credentials: 'include' })
-      .then(async response => {
-        const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.message || 'Could not load sheet configuration.');
-        setSheetId(result.sheetId || '');
-        setSheetName(result.sheetName || '');
-        setConfigured(Boolean(result.sheetId));
-      })
-      .catch(error => setFeedback({ kind: 'error', text: error instanceof Error ? error.message : 'Could not load sheet configuration.' }));
-  }, [isAdmin]);
-
-  const openConfig = () => {
-    setFormSheetId(sheetId || '1uS7wP2wT6_GAJ2DqrzELjM2VzAWvFpbtPTdyLor65WI');
-    setFormSheetName(sheetName || 'Financial Format');
-    setFeedback(null);
-    setShowConfig(true);
-  };
-
-  const saveConfig = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!formSheetId.trim() || !formSheetName.trim()) {
-      setFeedback({ kind: 'error', text: 'Enter a Google Sheet URL or ID and tab name.' });
-      return;
-    }
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const response = await fetch('/api/costs/bops/sheet-config', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sheetId: formSheetId.trim(), sheetName: formSheetName.trim() }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || 'Could not save sheet configuration.');
-      setSheetId(result.sheetId || formSheetId.trim());
-      setSheetName(result.sheetName || formSheetName.trim());
-      setConfigured(Boolean(result.sheetId || formSheetId.trim()));
-      setShowConfig(false);
-      setFeedback({ kind: 'success', text: 'Google Sheet source saved.' });
-      await loadSeasons();
-    } catch (error) {
-      setFeedback({ kind: 'error', text: error instanceof Error ? error.message : 'Could not save sheet configuration.' });
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const seasons = serverSeasons ?? [];
   const seasonOptions = Array.from(new Set([...seasons.map(s => s.season), '26/27']))
@@ -205,11 +145,6 @@ export const BOpsCostDashboard: React.FC = () => {
         </div>
         <div className="flex flex-col sm:items-end gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && <>
-              <button type="button" onClick={openConfig} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
-                <Settings size={14} /> Configure Sheet
-              </button>
-            </>}
             {seasonSelector}
           </div>
           {updatedAt && <span className="text-[10px] text-gray-400">Updated {new Date(updatedAt).toLocaleString()}</span>}
@@ -217,27 +152,6 @@ export const BOpsCostDashboard: React.FC = () => {
       </div>
 
       {dataError && <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"><AlertCircle size={14} />{dataError}<button onClick={() => void loadSeasons()} className="ml-auto font-semibold underline">Retry</button></div>}
-      {feedback && <div role={feedback.kind === 'error' ? 'alert' : 'status'} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${feedback.kind === 'error' ? 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300' : 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'}`}>{feedback.kind === 'success' ? <Check size={14} /> : <AlertCircle size={14} />}{feedback.text}<button aria-label="Dismiss message" onClick={() => setFeedback(null)} className="ml-auto"><X size={14} /></button></div>}
-
-      {showConfig && isAdmin && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !saving) setShowConfig(false); }}>
-        <form onSubmit={saveConfig} className="w-full max-w-lg rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 shadow-xl">
-          <div className="mb-4 flex items-start justify-between">
-            <div><h3 className="text-base font-semibold text-gray-900 dark:text-white">Configure BOPs Sheet</h3><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">This source is separate from Revenue BOPs and overview SG&A.</p></div>
-            <button type="button" aria-label="Close configuration" disabled={saving} onClick={() => setShowConfig(false)} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"><X size={17} /></button>
-          </div>
-          <label className="mb-3 block text-xs font-medium text-gray-700 dark:text-gray-300">Google Sheet URL or ID
-            <input autoFocus value={formSheetId} onChange={event => setFormSheetId(event.target.value)} placeholder="Paste a Google Sheets URL or ID" className="mt-1.5 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-red-500" />
-          </label>
-          <label className="mb-5 block text-xs font-medium text-gray-700 dark:text-gray-300">Tab name
-            <input value={formSheetName} onChange={event => setFormSheetName(event.target.value)} placeholder="Financial Format" className="mt-1.5 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:border-red-500" />
-          </label>
-          <div className="flex justify-end gap-2">
-            <button type="button" disabled={saving} onClick={() => setShowConfig(false)} className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 text-xs font-medium text-gray-600 dark:text-gray-300 disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"><FileSpreadsheet size={14} />{saving ? 'Saving…' : 'Save source'}</button>
-          </div>
-        </form>
-      </div>}
-
       {dataLoading ? <div className="space-y-4" aria-label="Loading BOPs data">
         <div className="h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2"><div className="h-64 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" /><div className="h-64 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" /></div>
@@ -314,7 +228,7 @@ export const BOpsCostDashboard: React.FC = () => {
               <AreaChart data={trendData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                 <XAxis dataKey="season" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} tickFormatter={(v: number) => `€${(v / 1000000).toFixed(1)}M`} />
+                <YAxis width={95} tick={{ fontSize: 11 }} tickFormatter={formatCurrency} />
                 <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: '8px', fontSize: '12px', border: '1px solid #e5e7eb' }} />
                 <Area type="monotone" dataKey="total" stroke="#ef4444" fill="#ef444420" strokeWidth={2} name={t('Total BOps')} />
               </AreaChart>
@@ -330,7 +244,7 @@ export const BOpsCostDashboard: React.FC = () => {
             <BarChart data={stackedBarData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
               <XAxis dataKey="season" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} tickFormatter={(v: number) => `€${(v / 1000000).toFixed(1)}M`} />
+              <YAxis width={95} tick={{ fontSize: 11 }} tickFormatter={formatCurrency} />
               <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: '8px', fontSize: '12px', border: '1px solid #e5e7eb' }} />
               <Legend wrapperStyle={{ fontSize: '11px' }} />
               <Bar dataKey={t('Salaries')} stackId="a" fill="#ef4444" />
