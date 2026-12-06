@@ -25,8 +25,8 @@ const campusText = (lang: string) => {
       : 'Proposta di investimento per la trasformazione del Varese Campus: un progetto garantito, con domanda di mercato confermata e una solidità finanziaria eccezionale.',
     heroCTA: isEN ? 'Financial Analysis' : 'Analisi Finanziaria',
     kpis: isEN
-      ? [{ label: 'Financing Requested', value: '€2,500,000', color: 'text-white' }, { label: 'NOI (Year 1)', value: '€233,720', color: 'text-white' }, { label: 'DSCR', value: '1.60x', color: 'text-green-400' }]
-      : [{ label: 'Finanziamento Richiesto', value: '€2.500.000', color: 'text-white' }, { label: 'NOI (Anno 1)', value: '€233.720', color: 'text-white' }, { label: 'DSCR', value: '1.60x', color: 'text-green-400' }],
+      ? [{ label: 'Financing Requested', value: '€4,000,000', color: 'text-white' }, { label: 'Cash Flow Available for Debt Service', value: '€656,700', color: 'text-white' }, { label: 'DSCR', value: '2.07x', color: 'text-green-400' }]
+      : [{ label: 'Finanziamento Richiesto', value: '€4.000.000', color: 'text-white' }, { label: 'Flussi Disponibili per il Servizio del Debito', value: '€656.700', color: 'text-white' }, { label: 'DSCR', value: '2,07x', color: 'text-green-400' }],
     visionTitle: isEN ? 'The Vision: A New Hub for Varese' : 'La Visione: Un Nuovo Polo per Varese',
     visionDesc: isEN
       ? 'The "Varese Campus" project was born to create an integrated ecosystem that combines high-level sports, wellness, and commercial activities.'
@@ -34,122 +34,130 @@ const campusText = (lang: string) => {
     carouselTitle: isEN ? 'Project Renderings' : 'Rendering del progetto',
     projectTitle: isEN ? 'The Project in Detail' : 'Il Progetto in Dettaglio',
     projectDesc: isEN
-      ? 'The €3,000,000 investment will be allocated to a complete redevelopment of the facility, as detailed in the official project floor plans.'
-      : "L'investimento di €3.000.000 sarà destinato a una riqualificazione completa della struttura, come dettagliato nelle planimetrie ufficiali del progetto.",
+      ? "The €5,213,924 project (excl. VAT) covers the full refurbishment of the Campus's 3,088 sqm, with design and works supervision by Studio Redaelli. Completion is planned by September 2027. €4,000,000 is covered by the requested loan and the rest by equity."
+      : 'Il progetto da €5.213.924 (IVA esclusa) riguarda la rifunzionalizzazione dei 3.088 mq del Campus, con progettazione e direzione lavori affidate allo Studio Redaelli. Il completamento è previsto entro settembre 2027. €4.000.000 sono coperti dal finanziamento richiesto e la parte restante con mezzi propri.',
     floorplans: isEN
       ? [{ title: 'Ground Floor', desc: 'Management areas, offices and common spaces.' }, { title: 'Basement (Gym)', desc: 'Areas dedicated to gym, pilates and changing rooms.' }, { title: 'Basement (Retail)', desc: 'Commercial spaces and dining area.' }]
       : [{ title: 'Piano Rialzato', desc: 'Aree direzionali, uffici e spazi comuni.' }, { title: 'Piano Seminterrato (Palestre)', desc: 'Aree dedicate a palestra, pilates e spogliatoi.' }, { title: 'Piano Seminterrato (Negozi)', desc: 'Spazi commerciali e area ristorazione.' }],
     finTitle: isEN ? 'Proven Financial Soundness' : 'Solidità Finanziaria Comprovata',
     finDesc: isEN
-      ? 'A detailed analysis based on real data from letters of intent and official reports.'
-      : "Un'analisi dettagliata basata su dati reali provenienti da lettere d'intenti e report ufficiali.",
-    revTitle: isEN ? 'Revenue and Savings Detail (Year 1)' : 'Dettaglio Ricavi e Risparmi (Anno 1)',
-    revHeaders: isEN ? ['Source', 'Annual Amount (€)', 'Basis'] : ['Fonte', 'Importo Annuale (€)', 'Base di Calcolo'],
+      ? 'Annual figures for the first full year of operation, based on contracts in force, letters of intent and supplier quotes.'
+      : "Importi annui del primo anno di piena operatività, basati su contratti in essere, lettere d'intenti e preventivi.",
+    revTitle: isEN ? 'Cash Flows Servicing the Debt (Year 1)' : 'Flussi di Cassa a Servizio del Debito (Anno 1)',
+    revHeaders: isEN ? ['Source', 'Annual Amount (€)', 'Status'] : ['Fonte', 'Importo Annuale (€)', 'Stato'],
     revTable: isEN ? [
-      { category: true, label: 'Direct Operational Savings' },
-      { label: 'Office/Field Rental Savings', amount: '€75,000', basis: 'PV Savings Report' },
-      { label: 'Energy Cost Savings', amount: '€40,000', basis: 'PV Savings Report' },
-      { category: true, label: 'Lease Revenue (Confirmed by LOI)' },
-      { label: 'Gym Rent', amount: '€67,000', basis: 'Gym LOI' },
-      { label: 'Ivolution LAB Rent', amount: '€55,000', basis: 'Ivolution LOI' },
-      { label: 'LSG Office Rent', amount: '€24,000', basis: 'LSG LOI' },
-      { label: 'Restaurant Rent', amount: '€24,000', basis: 'Restaurant LOI' },
-      { label: 'Pilates Studio Rent', amount: '€17,000', basis: 'Pilates LOI' },
-      { total: true, label: 'Total Revenue and Savings', amount: '€302,000' },
+      { category: true, label: 'Lease Revenue' },
+      { label: 'CDI – existing lease', amount: '€155,000', basis: 'Contract' },
+      { label: 'Dental practice – existing lease', amount: '€72,000', basis: 'Contract' },
+      { label: 'Court sub-rental', amount: '€37,500', basis: 'Contract' },
+      { label: 'Restaurant', amount: '€7,200', basis: 'Contract' },
+      { label: 'CDI – additional space', amount: '€25,000', basis: 'Letter of intent' },
+      { label: 'Yoga studio', amount: '€12,000', basis: 'Letter of intent' },
+      { label: 'Pilates box', amount: '€9,000', basis: 'Letter of intent' },
+      { label: 'Physio box', amount: '€6,000', basis: 'Being finalised' },
+      { label: 'Commercial space 250 sqm (€132/sqm)', amount: '€33,000', basis: 'Market estimate' },
+      { category: true, label: 'Sponsorship and Gameday' },
+      { label: 'Sports Science Lab sponsorship', amount: '€100,000', basis: 'Being finalised' },
+      { label: 'VIP hospitality (former arena offices)', amount: '€20,000', basis: 'Estimate' },
+      { category: true, label: 'Costs No Longer Paid' },
+      { label: 'Current office rent, 500 sqm', amount: '€66,000', basis: 'Cost ended' },
+      { label: 'Rent of two practice courts', amount: '€120,000', basis: 'Cost ended' },
+      { label: 'Office energy saving', amount: '€58,000', basis: 'Prudent estimate' },
+      { total: true, label: 'Gross Cash Flows', amount: '€720,700' },
     ] : [
-      { category: true, label: 'Risparmi Operativi Diretti' },
-      { label: 'Risparmio Affitto Uffici/Campi', amount: '€75.000', basis: 'Report PV Savings' },
-      { label: 'Risparmio Costi Energetici', amount: '€40.000', basis: 'Report PV Savings' },
-      { category: true, label: 'Ricavi da Locazione (Confermati da LOI)' },
-      { label: 'Affitto Palestra', amount: '€67.000', basis: 'LOI Palestra' },
-      { label: 'Affitto Ivolution LAB', amount: '€55.000', basis: 'LOI Ivolution' },
-      { label: 'Affitto Uffici LSG', amount: '€24.000', basis: 'LOI LSG' },
-      { label: 'Affitto Ristorante', amount: '€24.000', basis: 'LOI Ristorante' },
-      { label: 'Affitto Studio Pilates', amount: '€17.000', basis: 'LOI Pilates' },
-      { total: true, label: 'Totale Ricavi e Risparmi', amount: '€302.000' },
+      { category: true, label: 'Canoni di Locazione' },
+      { label: 'CDI – locazione in essere', amount: '€155.000', basis: 'Contratto' },
+      { label: 'Studio dentistico – locazione in essere', amount: '€72.000', basis: 'Contratto' },
+      { label: 'Sublocazione campi', amount: '€37.500', basis: 'Contratto' },
+      { label: 'Ristorante', amount: '€7.200', basis: 'Contratto' },
+      { label: 'CDI – spazi aggiuntivi', amount: '€25.000', basis: "Lettera d'intenti" },
+      { label: 'Studio yoga', amount: '€12.000', basis: "Lettera d'intenti" },
+      { label: 'Box Pilates', amount: '€9.000', basis: "Lettera d'intenti" },
+      { label: 'Box fisioterapia', amount: '€6.000', basis: 'In definizione' },
+      { label: 'Spazio commerciale 250 mq (€132/mq)', amount: '€33.000', basis: 'Stima di mercato' },
+      { category: true, label: 'Sponsorizzazione e Gameday' },
+      { label: 'Sponsorizzazione Sports Science Lab', amount: '€100.000', basis: 'In definizione' },
+      { label: 'Hospitality VIP (ex uffici al palazzetto)', amount: '€20.000', basis: 'Stima' },
+      { category: true, label: 'Costi Cessati' },
+      { label: 'Affitto uffici attuali, 500 mq', amount: '€66.000', basis: 'Costo cessato' },
+      { label: 'Affitto due campi da allenamento', amount: '€120.000', basis: 'Costo cessato' },
+      { label: 'Risparmio energetico uffici', amount: '€58.000', basis: 'Stima prudenziale' },
+      { total: true, label: 'Flussi Lordi', amount: '€720.700' },
     ],
-    expTitle: isEN ? 'Operating Expenses Detail (Year 1)' : 'Dettaglio Spese Operative (Anno 1)',
+    expTitle: isEN ? 'Property Costs (Year 1)' : "Costi dell'Immobile (Anno 1)",
     expHeaders: isEN ? ['Expense Item', 'Annual Cost (€)', 'Basis'] : ['Voce di Spesa', 'Costo Annuale (€)', 'Base di Calcolo'],
     expTable: isEN ? [
-      { label: 'Insurance (Property & Liability)', amount: '€15,000', basis: 'Quote based on asset value' },
-      { label: 'Property Management Fees', amount: '€7,480', basis: '4% of Lease Revenue (€187k)' },
-      { label: 'Repairs and Maintenance', amount: '€15,000', basis: 'Standard industry estimate' },
-      { label: 'Common Area Utilities', amount: '€12,000', basis: 'Estimate for shared spaces' },
-      { label: 'Marketing and Administrative Expenses', amount: '€5,000', basis: 'Fund for leasing activities' },
-      { label: 'Sinking Fund (CAPEX Reserve)', amount: '€15,000', basis: '0.5% of project value/year' },
-      { total: true, label: 'Total Annual Operating Expenses', amount: '€69,480' },
+      { label: 'Property costs (IMU, insurance, maintenance, management)', amount: '€64,000', basis: 'Estimate' },
+      { total: true, label: 'Total Property Costs', amount: '€64,000' },
     ] : [
-      { label: 'Assicurazione (Proprietà e RC)', amount: '€15.000', basis: "Preventivo basato sul valore dell'asset" },
-      { label: 'Commissioni di Gestione Immobiliare', amount: '€7.480', basis: '4% dei Ricavi da Locazione (€187k)' },
-      { label: 'Riparazioni e Manutenzione', amount: '€15.000', basis: 'Stima standard di settore' },
-      { label: 'Utenze Aree Comuni', amount: '€12.000', basis: 'Stima per spazi condivisi' },
-      { label: 'Marketing e Spese Amministrative', amount: '€5.000', basis: 'Fondo per attività di leasing' },
-      { label: 'Fondo Ammortamento (CAPEX Reserve)', amount: '€15.000', basis: '0.5% del valore del progetto/anno' },
-      { total: true, label: 'Totale Spese Operative Annuali', amount: '€69.480' },
+      { label: 'Costi immobile (IMU, assicurazione, manutenzione, gestione)', amount: '€64.000', basis: 'Stima' },
+      { total: true, label: 'Totale Costi Immobile', amount: '€64.000' },
     ],
-    proformaTitle: isEN ? 'Financial Pro-Forma (Recommended Scenario)' : 'Pro-Forma Finanziario (Scenario Raccomandato)',
-    proformaHeaders: isEN ? ['Metric', 'Year 1', 'Year 2', 'Year 3'] : ['Metrica', 'Anno 1', 'Anno 2', 'Anno 3'],
+    proformaTitle: isEN ? 'Debt Service Coverage' : 'Copertura del Servizio del Debito',
+    proformaHeaders: isEN ? ['Metric', 'Year 1'] : ['Metrica', 'Anno 1'],
     proforma: isEN ? [
-      { label: 'Total Revenue and Savings', y1: '€302,000', y2: '€306,725', y3: '€311,566', bold: true },
-      { label: 'Operating Expenses', y1: '-€69,480', y2: '-€71,217', y3: '-€72,997', bold: true },
-      { label: 'Net Operating Income (NOI)', y1: '€232,520', y2: '€235,508', y3: '€238,569', bold: true, highlight: 'gray' as const },
-      { label: 'Loan Payment', y1: '-€146,165', y2: '-€146,165', y3: '-€146,165', bold: true },
-      { label: 'Net Cash Flow', y1: '€86,355', y2: '€89,343', y3: '€92,404', bold: true, highlight: 'green' as const },
-      { label: 'DSCR', y1: '1.59x', y2: '1.61x', y3: '1.63x', bold: true, highlight: 'dark' as const },
+      { label: 'Gross Cash Flows', y1: '€720,700', bold: true },
+      { label: 'Property Costs', y1: '-€64,000', bold: true },
+      { label: 'Cash Flow Available for Debt Service', y1: '€656,700', bold: true, highlight: 'gray' as const },
+      { label: 'Annual Loan Payment', y1: '-€316,779', bold: true },
+      { label: 'Net Cash Flow', y1: '€339,921', bold: true, highlight: 'green' as const },
+      { label: 'DSCR', y1: '2.07x', bold: true, highlight: 'dark' as const },
     ] : [
-      { label: 'Totale Ricavi e Risparmi', y1: '€302.000', y2: '€306.725', y3: '€311.566', bold: true },
-      { label: 'Spese Operative', y1: '-€69.480', y2: '-€71.217', y3: '-€72.997', bold: true },
-      { label: 'Utile Operativo Netto (NOI)', y1: '€232.520', y2: '€235.508', y3: '€238.569', bold: true, highlight: 'gray' as const },
-      { label: 'Rata del Finanziamento', y1: '-€146.165', y2: '-€146.165', y3: '-€146.165', bold: true },
-      { label: 'Flusso di Cassa Netto', y1: '€86.355', y2: '€89.343', y3: '€92.404', bold: true, highlight: 'green' as const },
-      { label: 'DSCR', y1: '1.59x', y2: '1.61x', y3: '1.63x', bold: true, highlight: 'dark' as const },
+      { label: 'Flussi Lordi', y1: '€720.700', bold: true },
+      { label: 'Costi Immobile', y1: '-€64.000', bold: true },
+      { label: 'Flussi Disponibili per il Servizio del Debito', y1: '€656.700', bold: true, highlight: 'gray' as const },
+      { label: 'Rata Annua del Finanziamento', y1: '-€316.779', bold: true },
+      { label: 'Flusso di Cassa Netto', y1: '€339.921', bold: true, highlight: 'green' as const },
+      { label: 'DSCR', y1: '2,07x', bold: true, highlight: 'dark' as const },
     ],
     proformaNote: isEN
-      ? '*Based on €2.5M loan at 5% over 25 years and €500k equity contribution. 2.5% annual growth.'
-      : '*Basato su un finanziamento di €2.5M al 5% su 25 anni e un apporto di capitale di €500k. Crescita annua del 2.5%.',
-    stressTitle: isEN ? 'Severe Financial Stress Test' : 'Stress Test Finanziario Severo',
+      ? '*Based on a €4,000,000 loan at a fixed 5.00% over 20 years (240 constant monthly instalments of €26,398). The rate is a working assumption, to be agreed with the bank. No indexation of rents or costs.'
+      : "*Basato su un finanziamento di €4.000.000 al tasso fisso del 5,00% su 20 anni (240 rate mensili costanti da €26.398). Il tasso è un'ipotesi di lavoro, da definire con l'Istituto. Nessuna indicizzazione di canoni o costi.",
+    stressTitle: isEN ? 'Sensitivity Analysis' : 'Analisi di Sensitività',
     stressDesc: isEN
-      ? 'The model withstands an adverse scenario that simultaneously includes a 20% vacancy loss on lease revenue and a 10% increase in operating expenses.'
-      : 'Il modello resiste a uno scenario avverso che prevede simultaneamente uno sfitto del 20% dei ricavi da locazione e un aumento del 10% delle spese operative.',
-    stressHeaders: isEN ? ['Metric (Stress Test)', 'Amount (€)'] : ['Metrica (Stress Test)', 'Importo (€)'],
+      ? 'How coverage changes if individual cash flows do not materialise.'
+      : 'Come cambia la copertura se singoli flussi non si realizzano.',
+    stressHeaders: isEN ? ['Scenario', 'Cash Flow Available', 'DSCR'] : ['Scenario', 'Flussi Disponibili', 'DSCR'],
     stressTable: isEN ? [
-      { label: 'Total Stressed Revenue', value: '€264,600' },
-      { label: 'Stressed Operating Expenses (+10%)', value: '-€76,428' },
-      { label: 'Stressed NOI', value: '€188,172', bold: true, highlight: true },
-      { label: 'Loan Payment', value: '-€146,165' },
-      { label: 'DSCR (Stress Test)', value: '1.29x', bold: true, pass: true },
+      { label: 'Base case', value: '€656,700', dscr: '2.07x', bold: true },
+      { label: '250 sqm commercial space not let', value: '€623,700', dscr: '1.97x' },
+      { label: 'Lease revenue 20% lower', value: '€585,360', dscr: '1.85x' },
+      { label: 'No sponsorship', value: '€556,700', dscr: '1.76x' },
+      { label: 'Signed contracts and documented savings only', value: '€451,700', dscr: '1.43x' },
+      { label: 'Transitional period, before purchase of the Medical Spaces', value: '€429,700', dscr: '1.36x' },
     ] : [
-      { label: 'Ricavi Totali in Stress', value: '€264.600' },
-      { label: 'Spese Operative in Stress (+10%)', value: '-€76.428' },
-      { label: 'NOI in Stress', value: '€188.172', bold: true, highlight: true },
-      { label: 'Rata del Finanziamento', value: '-€146.165' },
-      { label: 'DSCR (Stress Test)', value: '1.29x', bold: true, pass: true },
+      { label: 'Scenario base', value: '€656.700', dscr: '2,07x', bold: true },
+      { label: 'Spazio commerciale di 250 mq non locato', value: '€623.700', dscr: '1,97x' },
+      { label: 'Canoni di locazione inferiori del 20%', value: '€585.360', dscr: '1,85x' },
+      { label: 'Assenza della sponsorizzazione', value: '€556.700', dscr: '1,76x' },
+      { label: 'Solo contratti firmati e risparmi documentati', value: '€451.700', dscr: '1,43x' },
+      { label: "Periodo transitorio, prima dell'acquisto degli Spazi Medici", value: '€429.700', dscr: '1,36x' },
     ],
     stressNote: isEN
-      ? '*A DSCR above 1.25x even in the stress scenario places the project in an exceptionally low-risk category.'
-      : '*Un DSCR superiore a 1.25x anche nello scenario di stress posiziona il progetto in una categoria di rischio eccezionalmente bassa.',
+      ? '*In every scenario the DSCR stays above the 1.20x and 1.30x thresholds.'
+      : '*In tutti gli scenari il DSCR resta superiore alle soglie di 1,20x e 1,30x.',
     leadTitle: isEN ? 'Leadership and Management' : 'Leadership e Management',
     leadDesc: isEN
       ? 'The project is led by an international-caliber team with proven experience in the sports, financial, and industrial sectors.'
       : 'Il progetto è guidato da un team di caratura internazionale con comprovata esperienza nei settori sportivo, finanziario e industriale.',
     leadership: isEN ? [
-      { name: 'Luis Scola', role: 'CEO & Owner', desc: 'A world basketball legend, he guides the strategic vision and operational management of the club.', img: '/campus/scola.png' },
-      { name: 'Antonio Bulgheroni', role: 'Board of Directors', desc: 'A historic figure in Varese, former player and successful industrialist.', img: '/campus/bulgheroni.jpg' },
+      { name: 'Luis Scola', role: 'CEO', desc: 'A world basketball legend, he guides the strategic vision and operational management of the club.', img: '/campus/scola.png' },
+      { name: 'Antonio Bulgheroni', role: 'President', desc: 'A historic figure in Varese, former player and successful industrialist.', img: '/campus/bulgheroni.jpg' },
       { name: 'Paolo Perego', role: 'Vice President', desc: 'Provides key strategic oversight to the club.', img: '/campus/perego.jpeg' },
-      { name: 'Stefano Bonfiglio', role: 'Partner, Sterling Square', desc: 'Co-founder of the private equity fund Stirling Square, he brings elite experience in global finance.', img: '/campus/bonfiglio.png' },
+      { name: 'Stefano Bonfiglio', role: 'Co-founder & Managing Partner, Stirling Square Capital Partners', desc: 'Co-founder of the private equity fund Stirling Square, he brings elite experience in global finance.', img: '/campus/bonfiglio.png' },
       { name: 'Zach Sogolow', role: 'GM, Basketball Operations', desc: 'Directs the technical strategy and sports operations of the club.', img: '/campus/sogolow.jpeg' },
-      { name: 'Maksim Horowitz', role: 'GM, Business & Strategy', desc: 'Leads business development and long-term growth initiatives.', img: '/campus/horowitz.jpeg' },
-      { name: 'Marco Zamberletti', role: 'Sponsorship & Partnership', desc: 'Manages commercial relationships and key sponsorships.', img: '/campus/zamberletti.jpg' },
-      { name: 'Federico Bellotto', role: 'CEO, Varese Basket', desc: 'Organizes and manages all projects related to Varese Basket.', img: '/campus/bellotto.jpeg' },
+      { name: 'Maksim Horowitz', role: 'GM, Basketball Operations', desc: 'Leads basketball strategy and analytics for the club.', img: '/campus/horowitz.jpeg' },
+      { name: 'Marco Zamberletti', role: 'Chief Sales Officer', desc: 'Manages commercial relationships and key sponsorships.', img: '/campus/zamberletti.jpg' },
+      { name: 'Federico Bellotto', role: 'Chief Operating Officer', desc: 'Oversees corporate strategy, partnerships and daily operations.', img: '/campus/bellotto.jpeg' },
     ] : [
-      { name: 'Luis Scola', role: 'CEO & Proprietario', desc: 'Leggenda del basket mondiale, guida la visione strategica e la gestione operativa del club.', img: '/campus/scola.png' },
-      { name: 'Antonio Bulgheroni', role: 'Consiglio di Amministrazione', desc: 'Figura storica di Varese, ex giocatore e industriale di successo.', img: '/campus/bulgheroni.jpg' },
+      { name: 'Luis Scola', role: 'CEO', desc: 'Leggenda del basket mondiale, guida la visione strategica e la gestione operativa del club.', img: '/campus/scola.png' },
+      { name: 'Antonio Bulgheroni', role: 'Presidente', desc: 'Figura storica di Varese, ex giocatore e industriale di successo.', img: '/campus/bulgheroni.jpg' },
       { name: 'Paolo Perego', role: 'Vice Presidente', desc: 'Fornisce una supervisione strategica chiave al club.', img: '/campus/perego.jpeg' },
-      { name: 'Stefano Bonfiglio', role: 'Partner, Sterling Square', desc: "Co-fondatore del fondo di private equity Stirling Square, porta un'esperienza elitaria nella finanza globale.", img: '/campus/bonfiglio.png' },
+      { name: 'Stefano Bonfiglio', role: 'Co-founder & Managing Partner, Stirling Square Capital Partners', desc: "Co-fondatore del fondo di private equity Stirling Square, porta un'esperienza elitaria nella finanza globale.", img: '/campus/bonfiglio.png' },
       { name: 'Zach Sogolow', role: 'GM, Basketball Operations', desc: 'Dirige la strategia tecnica e le operazioni sportive del club.', img: '/campus/sogolow.jpeg' },
-      { name: 'Maksim Horowitz', role: 'GM, Business & Strategy', desc: 'Guida lo sviluppo del business e le iniziative di crescita a lungo termine.', img: '/campus/horowitz.jpeg' },
-      { name: 'Marco Zamberletti', role: 'Sponsorship & Partnership', desc: 'Gestisce le relazioni commerciali e le sponsorizzazioni chiave.', img: '/campus/zamberletti.jpg' },
-      { name: 'Federico Bellotto', role: 'CEO, Varese Basket', desc: 'Organizza e gestisce tutti i progetti collegati a Varese Basket.', img: '/campus/bellotto.jpeg' },
+      { name: 'Maksim Horowitz', role: 'GM, Basketball Operations', desc: "Guida la strategia e l'analisi dati dell'area sportiva del club.", img: '/campus/horowitz.jpeg' },
+      { name: 'Marco Zamberletti', role: 'Chief Sales Officer', desc: 'Gestisce le relazioni commerciali e le sponsorizzazioni chiave.', img: '/campus/zamberletti.jpg' },
+      { name: 'Federico Bellotto', role: 'Chief Operating Officer', desc: 'Supervisiona strategia aziendale, partnership e operazioni quotidiane.', img: '/campus/bellotto.jpeg' },
     ],
     docTitle: isEN ? 'Complete Documentation' : 'Documentazione Completa',
     docDesc: isEN
@@ -940,8 +948,6 @@ const CampusDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                       <tr key={i} className={`${r.highlight === 'gray' ? 'bg-gray-100 border-b-2 border-gray-300' : r.highlight === 'green' ? 'bg-green-50 border-b-2 border-gray-300' : r.highlight === 'dark' ? 'bg-gray-800 text-white' : 'border-b border-gray-200'}`}>
                         <td className={`py-2.5 pr-2 ${r.bold ? 'font-bold' : ''} ${r.highlight === 'green' ? 'text-green-800' : ''}`}>{r.label}</td>
                         <td className={`py-2.5 px-2 text-right ${r.bold ? 'font-bold' : ''} ${r.highlight === 'green' ? 'text-green-800' : ''}`}>{r.y1}</td>
-                        <td className={`py-2.5 px-2 text-right ${r.bold ? 'font-bold' : ''} ${r.highlight === 'green' ? 'text-green-800' : ''}`}>{r.y2}</td>
-                        <td className={`py-2.5 px-2 text-right ${r.bold ? 'font-bold' : ''} ${r.highlight === 'green' ? 'text-green-800' : ''}`}>{r.y3}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -957,13 +963,15 @@ const CampusDetailPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     <tr className="border-b-2 border-gray-300">
                       <th className="py-2.5 pr-2 font-semibold">{tx.stressHeaders[0]}</th>
                       <th className="py-2.5 px-2 font-semibold text-right">{tx.stressHeaders[1]}</th>
+                      <th className="py-2.5 px-2 font-semibold text-right">{tx.stressHeaders[2]}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {tx.stressTable.map((r: any, i: number) => (
-                      <tr key={i} className={`${r.highlight ? 'bg-gray-100 border-b-2 border-gray-300' : r.pass ? 'bg-yellow-50' : 'border-b border-gray-200'}`}>
+                      <tr key={i} className={`${r.bold ? 'bg-gray-100 border-b-2 border-gray-300' : 'border-b border-gray-200'}`}>
                         <td className={`py-2.5 pr-2 ${r.bold ? 'font-bold' : ''}`}>{r.label}</td>
-                        <td className={`py-2.5 px-2 text-right ${r.bold ? 'font-bold' : ''} ${r.pass ? 'text-green-600 font-bold' : ''}`}>{r.value}</td>
+                        <td className={`py-2.5 px-2 text-right ${r.bold ? 'font-bold' : ''}`}>{r.value}</td>
+                        <td className="py-2.5 px-2 text-right font-bold text-green-600">{r.dscr}</td>
                       </tr>
                     ))}
                   </tbody>
