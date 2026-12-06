@@ -4,6 +4,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
+import { prefetchBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
 import { PV_LOGO_URL } from '../constants';
 
 const TEAM_SLIDES = 8;
@@ -101,9 +102,12 @@ interface InternalHubProps {
 export const InternalHub: React.FC<InternalHubProps> = ({ onNavigate, onBackToWelcome }) => {
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage, t } = useLanguage();
-  const { isAdmin } = useAuth();
+  const { isAdmin, userEmail } = useAuth();
   const isDark = theme === 'dark';
   const [phase, setPhase] = useState(0);
+
+  // Warm the Bookkeeping access answer so Corp opens with its final set of cards.
+  useEffect(() => { prefetchBookkeepingAccess(userEmail); }, [userEmail]);
 
   useEffect(() => {
     const t1 = setTimeout(() => setPhase(1), 150);

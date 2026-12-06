@@ -127,7 +127,8 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
           </p>
         </div>
 
-        <div className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6`}>
+        {/* Wait for the access answer so the grid appears once, already with its final number of cards. */}
+        <div aria-busy={bookkeeping === 'loading'} className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6 transition-opacity duration-300 ${bookkeeping === 'loading' ? 'invisible opacity-0' : 'opacity-100'}`}>
           {sections.map((section) => {
             const Icon = section.icon;
             return (
