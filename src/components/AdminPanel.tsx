@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, Users, Mail, UserPlus, X, Check, Ban, RefreshCw, Copy, Trash2, Eye, EyeOff, ChevronDown, Clock, Globe, Building, Zap } from 'lucide-react';
+import { Shield, Users, Mail, UserPlus, X, Check, Ban, RefreshCw, Copy, Trash2, Eye, EyeOff, ChevronDown, Clock, Globe, Building, Zap, Lock } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -16,7 +16,18 @@ const ALL_PAGES = [
   { id: 'venue_ops', label: 'Venue Ops', group: 'modules' },
   { id: 'bops', label: 'BOps', group: 'modules' },
   { id: 'sg', label: 'Varese Basketball', group: 'modules' },
+  { id: 'bookkeeping', label: 'Bookkeeping', group: 'restricted' },
 ];
+
+// Bookkeeping is never implied by "Full Access" or any preset; it is granted only
+// through its own explicit toggle, and never to external users.
+const BOOKKEEPING = 'bookkeeping';
+const STANDARD_PAGE_IDS = ALL_PAGES.filter(p => p.group !== 'restricted').map(p => p.id);
+const withoutBookkeeping = (pages: string[]) => pages.filter(p => p !== BOOKKEEPING);
+const pagesPayload = (accessLevel: 'full' | 'partial', pages: string[], allowBookkeeping = true) => {
+  const base = accessLevel === 'full' ? STANDARD_PAGE_IDS : withoutBookkeeping(pages);
+  return allowBookkeeping && pages.includes(BOOKKEEPING) ? [...base, BOOKKEEPING] : base;
+};
 
 const ACCESS_PRESETS = [
   {
@@ -24,7 +35,7 @@ const ACCESS_PRESETS = [
     label: 'Full Access',
     description: 'Access to everything',
     accessLevel: 'full' as const,
-    pages: ALL_PAGES.map(p => p.id),
+    pages: STANDARD_PAGE_IDS,
   },
   {
     id: 'coaches',
@@ -85,7 +96,7 @@ interface Invitation {
 
 function getPresetForUser(user: User): string {
   if (user.access_level === 'full') return 'full';
-  const pages = user.allowed_pages || [];
+  const pages = withoutBookkeeping(user.allowed_pages || []);
   for (const preset of ACCESS_PRESETS) {
     if (preset.id === 'full' || preset.id === 'custom') continue;
     if (pages.length === preset.pages.length && preset.pages.every(p => pages.includes(p))) {
@@ -110,7 +121,7 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const [newInternalEmail, setNewInternalEmail] = useState('');
   const [newInternalPreset, setNewInternalPreset] = useState('full');
-  const [newInternalPages, setNewInternalPages] = useState<string[]>(ALL_PAGES.map(p => p.id));
+  const [newInternalPages, setNewInternalPages] = useState<string[]>(STANDARD_PAGE_IDS);
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [invitePreset, setInvitePreset] = useState('corp_readonly');
@@ -124,10 +135,11 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [editPages, setEditPages] = useState<string[]>([]);
   const [editExpiry, setEditExpiry] = useState('');
 
-  const applyPreset = (presetId: string, setPages: (p: string[]) => void, currentPages?: string[]) => {
+  const applyPreset = (presetId: string, setPages: React.Dispatch<React.SetStateAction<string[]>>, currentPages?: string[]) => {
     const preset = ACCESS_PRESETS.find(p => p.id === presetId);
     if (preset && preset.id !== 'custom') {
-      setPages([...preset.pages]);
+      // Switching preset never changes the explicit Bookkeeping grant.
+      setPages(current => [...preset.pages, ...(current.includes(BOOKKEEPING) ? [BOOKKEEPING] : [])]);
     } else if (preset?.id === 'custom') {
       setPages(currentPages || []);
     }
@@ -177,13 +189,13 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ email, accessLevel, pages: accessLevel === 'full' ? ALL_PAGES.map(p => p.id) : newInternalPages })
+        body: JSON.stringify({ email, accessLevel, pages: pagesPayload(accessLevel, newInternalPages) })
       });
       const data = await res.json();
       if (data.success) {
         showMessage(`Access granted to ${email}`);
         setNewInternalEmail('');
-        setNewInternalPages(ALL_PAGES.map(p => p.id));
+        setNewInternalPages(STANDARD_PAGE_IDS);
         setNewInternalPreset('full');
         fetchData();
       } else {
@@ -206,7 +218,7 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         body: JSON.stringify({
           email: inviteEmail,
           accessLevel,
-          pages: accessLevel === 'full' ? ALL_PAGES.map(p => p.id) : invitePages,
+          pages: pagesPayload(accessLevel, invitePages, false),
           isTemporary: inviteTemporary,
           expiresAt: inviteExpiry || null
         })
@@ -232,7 +244,7 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ accessLevel, pages: accessLevel === 'full' ? ALL_PAGES.map(p => p.id) : editPages, expiresAt: editExpiry || null })
+        body: JSON.stringify({ accessLevel, pages: pagesPayload(accessLevel, editPages, !users.find(u => u.id === userId)?.is_external), expiresAt: editExpiry || null })
       });
       const data = await res.json();
       if (data.success) {
@@ -309,8 +321,9 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     value: string;
     onChange: (presetId: string) => void;
     pages: string[];
-    onPagesChange: (pages: string[]) => void;
-  }> = ({ value, onChange, pages, onPagesChange }) => (
+    onPagesChange: React.Dispatch<React.SetStateAction<string[]>>;
+    allowRestricted?: boolean;
+  }> = ({ value, onChange, pages, onPagesChange, allowRestricted = true }) => (
     <div className="space-y-3">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         {ACCESS_PRESETS.map(preset => (
@@ -378,6 +391,23 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {allowRestricted && (
+        <label className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${isDark ? 'border-gray-700 bg-gray-800/30' : 'border-gray-200 bg-gray-50'}`}>
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={pages.includes(BOOKKEEPING)}
+            onChange={() => togglePage(BOOKKEEPING, pages, onPagesChange)}
+          />
+          <span className="text-xs">
+            <span className={`font-semibold flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-gray-900'}`}>
+              <Lock size={12} /> Bookkeeping <span className={`text-[10px] uppercase tracking-wider ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>Restricted</span>
+            </span>
+            <span className={`block mt-0.5 ${isDark ? 'text-gray-500' : 'text-gray-500'}`}>Never included in Full Access. Grant only to people who review the books.</span>
+          </span>
+        </label>
       )}
     </div>
   );
@@ -527,6 +557,9 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                           {user.is_external && (
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-blue-900/30 text-blue-400' : 'bg-blue-50 text-blue-600'}`}>EXTERNAL</span>
                           )}
+                          {(user.allowed_pages || []).includes(BOOKKEEPING) && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-amber-900/30 text-amber-400' : 'bg-amber-50 text-amber-700'}`}><Lock size={10} />BOOKKEEPING</span>
+                          )}
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             user.status === 'active'
                               ? isDark ? 'bg-green-900/30 text-green-400' : 'bg-green-50 text-green-600'
@@ -608,6 +641,7 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                           onChange={setEditPreset}
                           pages={editPages}
                           onPagesChange={setEditPages}
+                          allowRestricted={!user.is_external}
                         />
                       </div>
                     )}
@@ -644,6 +678,7 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     onChange={setInvitePreset}
                     pages={invitePages}
                     onPagesChange={setInvitePages}
+                    allowRestricted={false}
                   />
                 </div>
 

@@ -8,16 +8,21 @@ import {
   createInvitation, getAllInvitations, revokeInvitation,
   getInvitationByToken, acceptInvitation, getUserPermissions,
   getUserByEmailWithPassword,
-  getAccessRequestByToken, getAllAccessRequests, updateAccessRequestStatus
+  getAccessRequestByToken, getAllAccessRequests, updateAccessRequestStatus,
+  isExternalUser
 } from './db.js';
+import { BOOKKEEPING_PAGE, resolveGrantedPages } from './bookkeepingAccess.js';
 
 const ADMIN_EMAIL = 'luisscola@pallacanestrovarese.it';
 
 const ALL_PAGES = [
   'hub', 'revenue', 'cost', 'pnl',
   'home', 'ticketing', 'gameday', 'sponsorship',
-  'merchandising', 'venue_ops', 'bops', 'sg'
+  'merchandising', 'venue_ops', 'bops', 'sg', BOOKKEEPING_PAGE
 ];
+// "full" access implies every page except Bookkeeping, which must be granted explicitly.
+const grant = (accessLevel: string, pages: unknown, external: boolean) =>
+  resolveGrantedPages(ALL_PAGES, accessLevel, pages, { external });
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -78,10 +83,8 @@ export function registerAdminRoutes(app: express.Application) {
       }
       const user = await upsertUser(email.toLowerCase(), '', '', 'google');
       await updateUserAccess(user.id, accessLevel || 'full', null);
-      if (accessLevel === 'partial' && pages?.length) {
-        await setUserPermissions(user.id, pages);
-      } else if (accessLevel === 'full') {
-        await setUserPermissions(user.id, ALL_PAGES);
+      if ((accessLevel === 'partial' && pages?.length) || accessLevel === 'full' || !accessLevel) {
+        await setUserPermissions(user.id, grant(accessLevel || 'full', pages, await isExternalUser(user.id)));
       }
       res.json({ success: true, user });
     } catch (error: any) {
@@ -95,10 +98,8 @@ export function registerAdminRoutes(app: express.Application) {
       const userId = parseInt(req.params.id);
       const { accessLevel, pages, expiresAt } = req.body;
       await updateUserAccess(userId, accessLevel, expiresAt || null);
-      if (accessLevel === 'partial' && pages?.length) {
-        await setUserPermissions(userId, pages);
-      } else if (accessLevel === 'full') {
-        await setUserPermissions(userId, ALL_PAGES);
+      if ((accessLevel === 'partial' && pages?.length) || accessLevel === 'full') {
+        await setUserPermissions(userId, grant(accessLevel, pages, await isExternalUser(userId)));
       }
       res.json({ success: true });
     } catch (error: any) {
@@ -150,7 +151,8 @@ export function registerAdminRoutes(app: express.Application) {
       const token = crypto.randomBytes(32).toString('hex');
       const admin = await getUserByEmail(ADMIN_EMAIL);
 
-      const selectedPages = accessLevel === 'full' ? ALL_PAGES : (pages || []);
+      // Invitations create external users, who can never hold Bookkeeping.
+      const selectedPages = grant(accessLevel === 'full' ? 'full' : 'partial', pages, true);
 
       const invitation = await createInvitation(
         email.toLowerCase(),
@@ -241,7 +243,7 @@ export function registerAdminRoutes(app: express.Application) {
         [passwordHash, invitation.access_level, invitation.is_temporary ? invitation.expires_at : null, user.id]
       );
 
-      const pages = invitation.pages || [];
+      const pages = (invitation.pages || []).filter((page: string) => page !== BOOKKEEPING_PAGE);
       if (pages.length > 0) {
         await setUserPermissions(user.id, pages);
       }
@@ -375,7 +377,7 @@ export function registerAdminRoutes(app: express.Application) {
       }
 
       const { accessLevel, pages } = req.body;
-      const selectedPages = accessLevel === 'full' ? ALL_PAGES : (pages || ['hub']);
+      const selectedPages = grant(accessLevel === 'partial' ? 'partial' : 'full', pages || ['hub'], false);
 
       const user = await upsertUser(request.email, request.name || request.email, request.picture || '', 'google');
       await updateUserAccess(user.id, accessLevel || 'full', null);

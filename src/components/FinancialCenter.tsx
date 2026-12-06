@@ -1,5 +1,6 @@
 import React from 'react';
-import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target } from 'lucide-react';
+import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck } from 'lucide-react';
+import { useBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { PV_LOGO_URL } from '../constants';
@@ -13,8 +14,9 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage, t } = useLanguage();
   const isDark = theme === 'dark';
+  const bookkeeping = useBookkeepingAccess();
 
-  const sections = [
+  const sections: { id: string; title: string; description: string; icon: any; color: string; iconBg: string; iconColor: string; available: boolean; restricted?: boolean }[] = [
     {
       id: 'revenue',
       title: t('Revenue Center'),
@@ -65,6 +67,17 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
       iconColor: 'text-amber-600',
       available: true,
     },
+    ...(bookkeeping === 'allowed' ? [{
+      id: 'bookkeeping',
+      title: t('Bookkeeping'),
+      description: t('Review every journal movement and search purchases, expenses and invoices.'),
+      icon: BookOpenCheck,
+      color: 'from-slate-500 to-slate-700',
+      iconBg: 'bg-slate-100 dark:bg-slate-800/60',
+      iconColor: 'text-slate-600 dark:text-slate-300',
+      available: true,
+      restricted: true,
+    }] : []),
   ];
 
   return (
@@ -112,7 +125,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
           </p>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
+        <div className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6`}>
           {sections.map((section) => {
             const Icon = section.icon;
             return (
@@ -131,7 +144,12 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
                     <div className={`w-14 h-14 rounded-xl ${section.iconBg} flex items-center justify-center`}>
                       <Icon size={28} className={section.iconColor} />
                     </div>
-                    {section.available ? (
+                    {section.restricted ? (
+                      <div className="flex items-center gap-1.5 rounded-full border border-gray-200 dark:border-gray-700 px-2 py-0.5 text-gray-500 dark:text-gray-400">
+                        <Lock size={12} />
+                        <span className="text-[11px] font-medium">{t('Restricted')}</span>
+                      </div>
+                    ) : section.available ? (
                       <ArrowRight size={20} className="text-gray-300 dark:text-gray-600 group-hover:text-gray-500 dark:group-hover:text-gray-400 group-hover:translate-x-1 transition-all" />
                     ) : (
                       <div className="flex items-center gap-1.5 text-gray-400 dark:text-gray-600">

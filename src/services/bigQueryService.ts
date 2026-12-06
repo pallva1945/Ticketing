@@ -7,7 +7,7 @@ const TABLE_ID = process.env.BIGQUERY_TABLE_ID || 'extended_db_final';
 
 let bigquery: BigQuery | null = null;
 
-function getBigQueryClient(): BigQuery {
+export function getBigQueryClient(): BigQuery {
   if (!bigquery) {
     const credentials = process.env.GOOGLE_CLOUD_CREDENTIALS;
     if (!credentials) {

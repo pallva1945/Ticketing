@@ -13,6 +13,7 @@ import { initDatabase, upsertUser, getUserByEmail, getUserPermissions, createAcc
 import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
+import { registerBookkeepingRoutes } from "./bookkeepingRoutes.js";
 import { registerFinanceLedgerRoutes } from "./financeLedgerRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
@@ -66,6 +67,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 registerObjectStorageRoutes(app);
 registerAdminRoutes(app);
 registerBopsCostRoutes(app);
+registerBookkeepingRoutes(app);
 registerXeroRoutes(app);
 app.use('/api/ai', aiRoutes);
 

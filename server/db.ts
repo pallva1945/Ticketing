@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { BOOKKEEPING_PAGE, BOOKKEEPING_SEED_EMAILS } from './bookkeepingAccess.js';
 const { Pool } = pg;
 
 const pool = new Pool({
@@ -88,6 +89,22 @@ export async function initDatabase() {
       await client.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', adminEmail]);
     }
 
+    // Bookkeeping is explicit-only. Seed it once per named internal user (only if the
+    // user exists); the marker stops a later revoke in the admin panel from being undone.
+    for (const email of BOOKKEEPING_SEED_EMAILS) {
+      const target = await client.query('SELECT id FROM users WHERE email = $1 AND is_external = false', [email]);
+      if (!target.rows.length) continue;
+      const marker = await client.query(
+        `INSERT INTO portal_settings (key, value) VALUES ($1, 'granted') ON CONFLICT (key) DO NOTHING RETURNING key`,
+        [`bookkeeping_seed:${email}`]
+      );
+      if (!marker.rows.length) continue;
+      await client.query(
+        `INSERT INTO user_permissions (user_id, page_id) VALUES ($1, $2) ON CONFLICT (user_id, page_id) DO NOTHING`,
+        [target.rows[0].id, BOOKKEEPING_PAGE]
+      );
+    }
+
     console.log('Database initialized successfully');
   } finally {
     client.release();
@@ -111,6 +128,16 @@ export async function upsertUser(email: string, name: string, picture: string, a
 export async function getUserByEmail(email: string) {
   const result = await pool.query('SELECT * FROM users WHERE email = $1', [email]);
   return result.rows[0] || null;
+}
+
+export async function getUserNamesByEmails(emails: string[]): Promise<Record<string, string>> {
+  const result = await pool.query('SELECT email, name FROM users WHERE email = ANY($1::text[])', [emails]);
+  return Object.fromEntries(result.rows.map(r => [r.email, r.name || r.email]));
+}
+
+export async function isExternalUser(userId: number): Promise<boolean> {
+  const result = await pool.query('SELECT is_external FROM users WHERE id = $1', [userId]);
+  return result.rows[0]?.is_external === true;
 }
 
 export async function getUserPermissions(userId: number): Promise<string[]> {

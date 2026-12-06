@@ -18,6 +18,8 @@ import { ApprovalPage } from './components/ApprovalPage';
 import { AccessPendingPage } from './components/AccessPendingPage';
 import { VBDashboard } from './components/VBDashboard';
 import { VBManualPage } from './components/VBManualPage';
+import { BookkeepingPage } from './components/bookkeeping/BookkeepingPage';
+import { useBookkeepingAccess } from './components/bookkeeping/useBookkeepingAccess';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -133,9 +135,20 @@ const Root: React.FC = () => {
     return <FiveYearPlan onBackToLanding={handleBackToFinancial} onHome={handleBackToWelcome} />;
   }
 
+  if (currentView === 'bookkeeping' || currentView.startsWith('bookkeeping?')) {
+    return (
+      <BookkeepingRoute
+        onBack={handleBackToFinancial}
+        onHome={handleBackToWelcome}
+        fallback={<WelcomePage onEnterPV={() => handleNavigate('hub')} onEnterVB={() => handleNavigate('vb-hub')} onEnterProjects={() => handleNavigate('projects')} />}
+      />
+    );
+  }
+
   if (currentView === 'landing') {
     return <FinancialCenter onNavigate={(section) => {
-      if (canAccessPage(section)) handleNavigate(section);
+      // Bookkeeping is never implied by role/access level; its page checks the server itself.
+      if (section === 'bookkeeping' || canAccessPage(section)) handleNavigate(section);
     }} onHome={handleBackToWelcome} />;
   }
 
@@ -168,6 +181,20 @@ const Root: React.FC = () => {
   }
 
   return <WelcomePage onEnterPV={() => handleNavigate('hub')} onEnterVB={() => handleNavigate('vb-hub')} onEnterProjects={() => handleNavigate('projects')} />;
+};
+
+/** Explicit-permission gate: users without it get the normal fallback, as for any other unavailable page. */
+const BookkeepingRoute: React.FC<{ onBack: () => void; onHome: () => void; fallback: React.ReactNode }> = ({ onBack, onHome, fallback }) => {
+  const access = useBookkeepingAccess();
+  if (access === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a]">
+        <div className="w-8 h-8 border-2 border-red-800 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+  if (access !== 'allowed') return <>{fallback}</>;
+  return <BookkeepingPage onBack={onBack} onHome={onHome} />;
 };
 
 const rootElement = document.getElementById('root');
