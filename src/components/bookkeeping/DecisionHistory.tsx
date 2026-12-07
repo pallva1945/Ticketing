@@ -109,7 +109,7 @@ function eventLine(bk: Bk, r: DecisionHistoryRow, first: boolean): string {
   if (r.status === 'applied') return bk.t('Applied · {when}', { when: formatDateTime(r.applied_at ?? r.decided_at) });
   if (r.status === 'needs_info') return bk.t('The bookkeeping asked for more information · {when}', { when });
   if (r.status === 'withdrawn') return bk.t('Withdrawn by {name} · {when}', { name: who, when });
-  return `${bk.t('Waiting for the assistant')} · ${when}`;
+  return `${bk.t('Waiting to be applied by Claude')} · ${when}`;
 }
 
 /** Full history, newest first: case card, movement drawer and Decisions view. */

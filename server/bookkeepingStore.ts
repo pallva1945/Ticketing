@@ -8,13 +8,13 @@ import {
 import {
   buildCasesQuery, buildCaseQuery, buildCaseMonthsQuery, buildCaseMovementsQuery, buildCaseMemberKeysQuery, buildSimilarCasesQuery,
   buildDecisionInsert, buildDecisionsLogQuery, buildWithdrawInsert, buildMovementCaseQuery, buildMovementDecisionsQuery, buildCaseReviewInsert, type DecisionRow,
-  buildDecisionByIdQuery, buildRevertInsert, buildDecisionHistoryQuery, buildCaseReopenInsert, buildReopenTaggedInsert, buildTaggedKeysQuery, buildBatchesQuery,
+  buildCaseOpenMembersQuery, buildDecisionByIdQuery, buildRevertInsert, buildDecisionHistoryQuery, buildCaseReopenInsert, buildReopenTaggedInsert, buildTaggedKeysQuery, buildBatchesQuery,
 } from './bookkeepingCases';
 import { buildMovementMonthsQuery } from './bookkeepingQuery';
 import { buildDecisionStatusInsert } from './bookkeepingCases';
 import {
   buildTreatmentInsert, buildTreatmentWithdrawInsert, buildDecisionReviewInsert, buildLedgerLinesQuery, buildBaseLinesQuery,
-  buildActiveTreatmentsQuery, buildReportLinesQuery, buildTreatmentExistsQuery,
+  buildActiveTreatmentsQuery, buildReportLinesQuery, buildTreatmentExistsQuery, buildClassificationQuery,
 } from './bookkeepingTreatments';
 import type { TreatmentPart } from '../src/components/bookkeeping/decisionRules';
 import { loadFinanceLedger } from './financeLedgerStore';
@@ -93,6 +93,8 @@ export interface BookkeepingStore {
   caseMovements(caseKey: string): Promise<Record<string, unknown>[]>;
   /** case_key → member movement keys, for the given cases only. */
   caseMemberKeys(caseKeys: string[]): Promise<Map<string, string[]>>;
+  /** case_key → movements still to decide (unreviewed/changed) with amounts. */
+  caseOpenMembers(caseKeys: string[]): Promise<Map<string, { movement_key: string; amount: number }[]>>;
   similarCases(caseKey: string): Promise<Record<string, unknown>[]>;
   insertDecisions(rows: DecisionRow[]): Promise<number>;
   decisions(status?: string): Promise<Record<string, unknown>[]>;
@@ -121,6 +123,8 @@ export interface BookkeepingStore {
   ledgerLines(keys: string[]): Promise<Record<string, unknown>[]>;
   baseLines(keys: string[]): Promise<Record<string, unknown>[]>;
   activeTreatments(keys: string[]): Promise<Record<string, unknown>[]>;
+  /** Category / subcategory / detail used on a report line, most used first. */
+  classification(reportLine: string): Promise<{ category: string | null; subcategory: string | null; detail: string | null; n: number }[]>;
 }
 
 export const bigQueryBookkeepingStore: BookkeepingStore = {
@@ -236,6 +240,17 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     }
     return out;
   },
+  async caseOpenMembers(caseKeys) {
+    const out = new Map<string, { movement_key: string; amount: number }[]>();
+    if (!caseKeys.length) return out;
+    const { query, params } = buildCaseOpenMembersQuery(caseKeys);
+    for (const r of await run(query, params)) {
+      const list = out.get(String(r.case_key)) ?? [];
+      list.push({ movement_key: String(r.movement_key), amount: Number(r.amount ?? 0) });
+      out.set(String(r.case_key), list);
+    }
+    return out;
+  },
   async similarCases(caseKey) {
     const { query, params } = buildSimilarCasesQuery(caseKey);
     return run(query, params);
@@ -328,6 +343,13 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     if (!keys.length) return [];
     const { query, params } = buildActiveTreatmentsQuery(keys);
     return run(query, params);
+  },
+  async classification(reportLine) {
+    const { query, params } = buildClassificationQuery(reportLine);
+    return (await run(query, params)).map(r => ({
+      category: r.category == null ? null : String(r.category), subcategory: r.subcategory == null ? null : String(r.subcategory),
+      detail: r.detail == null ? null : String(r.detail), n: Number(r.n ?? 0),
+    }));
   },
   async approveCases(caseKeys, reviewer, comment) {
     const { query, params } = buildCaseReviewInsert(caseKeys, reviewer, comment);

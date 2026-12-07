@@ -418,6 +418,17 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
                     {' · '}{detail.changed.decidedByName || detail.changed.decidedBy} · {formatDateTime(detail.changed.decidedAt)}
                   </p>
                   <div className="mt-1"><LedgerChangeSummary bk={bk} change={{ before: { lines: detail.changed.before, months: [] }, after: { lines: detail.changed.after, months: [] } }} /></div>
+                  {detail.changed.parts?.some(p => p.category || p.subcategory || p.detail) && (
+                    <ul className="mt-1.5 space-y-0.5 text-xs text-gray-700 dark:text-gray-300">
+                      {detail.changed.parts.map((p, i) => (
+                        <li key={i}>
+                          {detail.changed!.parts!.length > 1 && <span className="tabular-nums text-gray-500">{Math.round(p.share * 1000) / 10}% · </span>}
+                          <span className="text-gray-500">{p.report_line === 'EXCLUDED' ? t('Not in the P&L') : p.report_line}</span>
+                          {' › '}{[p.category, p.subcategory, p.detail].filter(Boolean).join(' › ') || '—'}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
               {lines.length === 0 ? (

@@ -158,6 +158,10 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       decisionId: String(t[0].decision_id), decidedBy: by, decidedByName: by ? names[by] ?? by : null,
       decidedAt: at && typeof at === 'object' && 'value' in at ? at.value : at ?? null,
       before: sum(detail.baseLines ?? [], 'amount'), after: sum(detail.lines ?? [], 'amount'),
+      parts: t.map(r => ({
+        share: Number(r.share ?? 0), report_line: r.report_line == null ? null : String(r.report_line),
+        category: r.category == null ? null : String(r.category), subcategory: r.subcategory == null ? null : String(r.subcategory), detail: r.detail == null ? null : String(r.detail),
+      })),
     };
   };
 

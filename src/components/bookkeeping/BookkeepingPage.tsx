@@ -365,7 +365,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
                 <p className="text-sm tabular-nums text-gray-600 dark:text-gray-400">
                   <span className="font-medium text-gray-900 dark:text-white">{bk.month(casesMonth, true)}</span>
                   {' · '}{t('{a} of {b} cases left', { a: casesInfo.open, b: casesInfo.cases })}
-                  {casesInfo.pending > 0 && <> · {t('{n} waiting for the assistant', { n: casesInfo.pending })}</>}
+                  {casesInfo.pending > 0 && <> · {t('{n} waiting to be applied by Claude', { n: casesInfo.pending })}</>}
                 </p>
               )}
             </div>

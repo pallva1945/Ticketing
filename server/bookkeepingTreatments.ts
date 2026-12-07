@@ -25,6 +25,7 @@ const LATEST_T = `(SELECT movement_key, ARRAY_AGG(STRUCT(decision_id, status, de
 /** Parts as stored: part numbers from 1, notes dropped (they live on the decision). */
 export const partsJson = (parts: TreatmentPart[]) => JSON.stringify(parts.map((p, i) => ({
   part_no: i + 1, share: p.share, report_line: p.report_line, pv_share: p.pv_share, start_period: p.start_period, n_months: p.n_months,
+  category: p.category ?? null, subcategory: p.subcategory ?? null, detail: p.detail ?? null,
 })));
 
 /**
@@ -35,12 +36,13 @@ export const partsJson = (parts: TreatmentPart[]) => JSON.stringify(parts.map((p
 export function buildTreatmentInsert(decisionId: string, keys: string[], parts: TreatmentPart[], by: string, ruleLabel: string | null) {
   return {
     query: `INSERT INTO ${BK_TREATMENTS_TABLE} (decision_id, movement_key, part_no, share, report_line, pv_share, start_period, n_months, category, subcategory, detail, rule_label, status, decided_by, decided_at)
-SELECT @decisionId, k, p.part_no, p.share, p.report_line, p.pv_share, p.start_period, p.n_months, NULL, NULL, NULL, NULLIF(@ruleLabel, ''), 'active', @by, CURRENT_TIMESTAMP()
+SELECT @decisionId, k, p.part_no, p.share, p.report_line, p.pv_share, p.start_period, p.n_months, p.category, p.subcategory, p.detail, NULLIF(@ruleLabel, ''), 'active', @by, CURRENT_TIMESTAMP()
 FROM UNNEST(@keys) k
 CROSS JOIN (
   SELECT CAST(JSON_VALUE(j, '$.part_no') AS INT64) AS part_no, CAST(JSON_VALUE(j, '$.share') AS FLOAT64) AS share,
     JSON_VALUE(j, '$.report_line') AS report_line, CAST(JSON_VALUE(j, '$.pv_share') AS FLOAT64) AS pv_share,
-    CAST(JSON_VALUE(j, '$.start_period') AS DATE) AS start_period, CAST(JSON_VALUE(j, '$.n_months') AS INT64) AS n_months
+    CAST(JSON_VALUE(j, '$.start_period') AS DATE) AS start_period, CAST(JSON_VALUE(j, '$.n_months') AS INT64) AS n_months,
+    JSON_VALUE(j, '$.category') AS category, JSON_VALUE(j, '$.subcategory') AS subcategory, JSON_VALUE(j, '$.detail') AS detail
   FROM UNNEST(JSON_QUERY_ARRAY(@parts)) j) p
 WHERE STARTS_WITH(k, 'J-') AND k IN (SELECT movement_key FROM ${BK_STATUS_VIEW})
   AND NOT EXISTS (SELECT 1 FROM ${BK_TREATMENTS_TABLE} t WHERE t.decision_id = @decisionId)`,
@@ -82,7 +84,8 @@ WHERE m.movement_key IN UNNEST(@keys)
 /** Effective ledger lines of some movements (what the P&L shows now). */
 export function buildLedgerLinesQuery(keys: string[]) {
   return {
-    query: `SELECT movement_key, FORMAT_DATE('%Y-%m', period) AS month, report_line, business_unit, SUM(amount) AS amount, ANY_VALUE(decision_id) AS decision_id
+    query: `SELECT movement_key, FORMAT_DATE('%Y-%m', period) AS month, report_line, business_unit, SUM(amount) AS amount, ANY_VALUE(decision_id) AS decision_id,
+  ANY_VALUE(category) AS category, ANY_VALUE(subcategory) AS subcategory, ANY_VALUE(detail) AS detail
 FROM ${BK_LEDGER_LINES_VIEW} WHERE movement_key IN UNNEST(@keys)
 GROUP BY movement_key, month, report_line, business_unit ORDER BY month, report_line`,
     params: { keys },
@@ -103,7 +106,7 @@ GROUP BY movement_key, month, report_line, business_unit ORDER BY month, report_
 export function buildActiveTreatmentsQuery(keys: string[]) {
   return {
     query: `SELECT t.movement_key, t.decision_id, t.part_no, t.share, t.report_line, t.pv_share, FORMAT_DATE('%Y-%m-%d', t.start_period) AS start_period,
-  t.n_months, t.decided_by, t.decided_at
+  t.n_months, t.category, t.subcategory, t.detail, t.decided_by, t.decided_at
 FROM ${BK_TREATMENTS_TABLE} t JOIN ${LATEST_T} lt ON lt.movement_key = t.movement_key AND lt.d.decision_id = t.decision_id
 WHERE t.movement_key IN UNNEST(@keys) AND lt.d.status = 'active'
 ORDER BY t.movement_key, t.part_no`,
@@ -119,4 +122,18 @@ export function buildReportLinesQuery() {
 /** Has this decision id already written treatment rows? (Retry starts after step a.) */
 export function buildTreatmentExistsQuery(decisionId: string) {
   return { query: `SELECT COUNT(*) AS n FROM ${BK_TREATMENTS_TABLE} WHERE decision_id = @decisionId`, params: { decisionId } };
+}
+
+/**
+ * Category / subcategory / detail already used on a report line in the
+ * management ledger, most used first (suggestions for the booking form).
+ */
+export function buildClassificationQuery(reportLine: string, limit = 400) {
+  return {
+    query: `SELECT category, subcategory, detail, COUNT(*) AS n
+FROM \`${BK_DATASET}.management_ledger_effective\`
+WHERE report_line = @reportLine AND (category IS NOT NULL OR subcategory IS NOT NULL OR detail IS NOT NULL)
+GROUP BY category, subcategory, detail ORDER BY n DESC, category, subcategory, detail LIMIT @limit`,
+    params: { reportLine, limit },
+  };
 }

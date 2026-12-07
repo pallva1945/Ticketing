@@ -34,7 +34,7 @@ const parse = (v: unknown): any => { if (typeof v !== 'string') return v ?? null
  * The question of a case: presets (suggested one pre-selected), "Other…",
  * "Split…" and "Change timing…", all through one "How should it be booked?"
  * form. A changed booking is written to the ledger on Confirm; text alone is
- * saved for the assistant.
+ * saved for Claude to apply.
  */
 export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone, onCancel, previous }) => {
   const { t } = bk;
@@ -80,7 +80,7 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
       .then(r => {
         if (cancelled) return;
         setCurrent(r);
-        const start = r.activeParts?.length ? r.activeParts : treatmentFromLines(r.lines.map(l => ({ period: `${l.month}-01`, report_line: l.report_line, amount: l.amount })), { bookedMonth, reportLine: c.report_lines?.split(' | ')[0] ?? null });
+        const start = r.activeParts?.length ? r.activeParts : treatmentFromLines(r.lines.map(l => ({ period: `${l.month}-01`, report_line: l.report_line, amount: l.amount, category: l.category, subcategory: l.subcategory, detail: l.detail })), { bookedMonth, reportLine: c.report_lines?.split(' | ')[0] ?? null });
         setBase(start);
       })
       .catch(e => { if (!cancelled) setError(e?.message || 'Could not read the current treatment'); });
@@ -104,7 +104,9 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, lineNames.length]);
 
-  const total = subset ? subset.total : c.amount;
+  // The whole-case answer covers only the movements still to decide.
+  const partlyDecided = !subset && !previous && c.n_left != null && Number(c.n_left) > 0 && Number(c.n_left) < Number(c.n_movements);
+  const total = subset ? subset.total : partlyDecided ? Number(c.open_amount ?? c.amount) : c.amount;
   const dirty = !!(parts && base && !sameTreatment(parts, base)) || (!!previousParts && !!parts);
   const treatmentCheck = parts ? validateTreatment({ parts }, lineNames.length ? lineNames : null) : null;
 
@@ -121,7 +123,7 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
   })();
   const keeps = check.ok && !dirty && choice?.type === 'option' && keepsTreatment(choice.value, c);
   const textOnly = check.ok && !dirty && !keeps;
-  const nMovements = subset?.keys.length ?? c.n_movements;
+  const nMovements = subset?.keys.length ?? (partlyDecided ? Number(c.n_left) : c.n_movements);
 
   const send = async (payload: DecisionPayload) => {
     setSaving(true); setError(null);
@@ -131,7 +133,7 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
       if (r.applied) { setResult(r); return; }
       onDone(r.keepsTreatment
         ? t('Reviewed · {n} movements', { n: r.reviewed.toLocaleString('it-IT') })
-        : t('Saved · waiting for the assistant'));
+        : t('Saved · waiting to be applied by Claude'));
     } catch (e: any) {
       if (e instanceof PublishedCancelled) setError(null);
       else {
@@ -173,7 +175,7 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
         <p className="inline-flex items-center gap-2 text-base font-semibold text-emerald-700 dark:text-emerald-400"><CheckCircle2 size={18} />{t('Applied to the ledger')}</p>
         <p className="text-sm text-gray-600 dark:text-gray-400">
           {t('{n} movements changed and marked reviewed.', { n: (result.appliedMovements ?? 0).toLocaleString('it-IT') })}
-          {(result.pendingMovements ?? 0) > 0 && <> {t('{n} movements can’t be changed here and are waiting for the assistant.', { n: result.pendingMovements!.toLocaleString('it-IT') })}</>}
+          {(result.pendingMovements ?? 0) > 0 && <> {t('{n} movements can’t be changed here and are waiting to be applied by Claude.', { n: result.pendingMovements!.toLocaleString('it-IT') })}</>}
         </p>
         <LedgerChangeSummary bk={bk} change={result.change ?? null} months />
         <div className="flex justify-end">
@@ -239,10 +241,10 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
       )}
 
       {choice && (parts ? (
-        <TreatmentForm bk={bk} value={parts} onChange={setParts} total={total} bookedMonth={bookedMonth} before={current?.months ?? null} />
+        <TreatmentForm bk={bk} value={parts} onChange={setParts} total={total} bookedMonth={bookedMonth} before={current?.months ?? null} company={c.company} />
       ) : !error && <div className="h-24 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-900" />)}
       {current && current.notTreatable > 0 && dirty && (
-        <p className="text-xs text-gray-500">{t('{n} movements come from the ledger only and can’t be changed here; they will wait for the assistant.', { n: current.notTreatable })}</p>
+        <p className="text-xs text-gray-500">{t('{n} movements come from the ledger only and can’t be changed here; they will wait to be applied by Claude.', { n: current.notTreatable })}</p>
       )}
 
       {!subset && (
@@ -261,7 +263,7 @@ export const QuestionBlock: React.FC<Props> = ({ bk, c, subset, command, onDone,
           {!check.ok ? t(check.error!) : keeps
             ? t('Keeps the current treatment: {n} movements will be marked reviewed.', { n: nMovements.toLocaleString('it-IT') })
             : textOnly
-              ? t('Only text: saved for the assistant. The ledger does not change yet.')
+              ? t('Only text: saved for Claude to apply. The ledger does not change yet.')
               : t('Changes the ledger now: {n} movements, marked reviewed.', { n: nMovements.toLocaleString('it-IT') })}
           {subset && <> · {formatAmount(total)}</>}
         </p>

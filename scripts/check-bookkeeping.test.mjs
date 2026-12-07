@@ -421,6 +421,7 @@ function makeCaseStore() {
     caseByKey: async k => CASES[k] ?? null,
     caseMovements: async k => (MEMBERS[k] ?? []).map(m => MOVES[m] ?? { movement_key: m, amount_booked: 1 }),
     caseMemberKeys: async keys => new Map(keys.filter(k => MEMBERS[k]).map(k => [k, MEMBERS[k]])),
+    caseOpenMembers: async keys => new Map(keys.filter(k => MEMBERS[k]).map(k => [k, MEMBERS[k].map(m => ({ movement_key: m, amount: Number(MOVES[m]?.amount_booked ?? 1) }))])),
     similarCases: async k => (k === 'doubt1' ? [CASES.sim1] : []),
     async insertDecisions(rows) {
       s.calls.push(['decisions', rows]); s.decisionRows.push(...rows);
@@ -726,9 +727,9 @@ test('a pending decision shows "Waiting for the assistant" instead of the amber 
 
 // ---------------------------------------------------------------- Immediate ledger changes (bk_treatments)
 import {
-  buildTreatmentInsert, buildTreatmentWithdrawInsert, buildDecisionReviewInsert, isTreatable, BK_TREATMENTS_TABLE,
+  buildTreatmentInsert, buildClassificationQuery, buildTreatmentWithdrawInsert, buildDecisionReviewInsert, isTreatable, BK_TREATMENTS_TABLE,
 } from '../server/bookkeepingTreatments.ts';
-import { validateTreatment, previewTreatment, EXCLUDED_LINE } from '../src/components/bookkeeping/decisionRules.ts';
+import { validateTreatment, previewTreatment, EXCLUDED_LINE, sameTreatment, treatmentFromLines, intercompanyDetail, INTERCOMPANY_LINE, INTERCOMPANY_CATEGORY } from '../src/components/bookkeeping/decisionRules.ts';
 import { createFinanceLedgerCache } from '../server/financeLedger.ts';
 
 const TCASE = { case_key: 'tcase', opinion_kind: 'doubt', booked_month: '2026-11', company: 'PV', counterparty: 'SYN', xero_account: '400', account_name: 'Syn', report_lines: 'Marketing', business_units: 'PV', question: 'Where?', options: JSON.stringify(['Leave it 100% PV', 'Move to Travel']), suggested_option: null, amount_booked: 1000, n_movements: 3, n_open: 3 };
@@ -750,6 +751,14 @@ function makeTreatmentStore() {
     movementMonths: async keys => (keys.includes('J-4') ? ['2026-10', '2026-11'] : ['2026-11']),
     caseByKey: async k => ({ tcase: TCASE, tsim: TSIM })[k] ?? null,
     caseMemberKeys: async keys => new Map(keys.filter(k => TMEMBERS[k]).map(k => [k, TMEMBERS[k]])),
+    // Open = not reviewed (latest review row) and not waiting on a pending decision.
+    isOpen(m) {
+      const r = s.reviewLog.filter(x => x.movement_key === m).at(-1);
+      const pending = s.log.filter(x => (x.movement_keys ?? []).includes(m)).at(-1);
+      return (!r || r.status !== 'reviewed') && !(pending && pending.status === 'pending_apply');
+    },
+    caseOpenMembers: async keys => new Map(keys.filter(k => TMEMBERS[k]).map(k => [k, TMEMBERS[k].filter(m => s.isOpen(m)).map(m => ({ movement_key: m, amount: TBASE[m] }))])),
+    classification: async line => (line === 'Marketing' ? [{ category: 'Advertising', subcategory: 'Digital', detail: 'Meta ads', n: 12 }] : []),
     caseMovements: async k => (TMEMBERS[k] ?? []).map(m => ({ movement_key: m, amount_booked: TBASE[m] })),
     similarCases: async k => (k === 'tcase' ? [TSIM] : []),
     reportLines: async () => [{ report_line: 'Marketing', statement_section: 'SG&A' }, { report_line: 'Travel', statement_section: 'SG&A' }],
@@ -963,7 +972,9 @@ test('immediate changes: permissions, published-month confirmation, similar case
     assert.equal(res.status, 200, r.message);
     assert.equal(s.latestT('J-4').report_line, 'Travel', 'similar case applied now');
     assert.equal(s.latestT('J-4').start_period, '2026-11-01');
-    // "This month" follows each case's own booked month.
+    // "This month" follows each case's own booked month (the similar case is reopened first:
+    // "also similar" only covers movements still to decide).
+    s.reviewLog.push({ movement_key: 'J-4', status: 'unreviewed', comment: 'reopen' });
     const thisMonth = { parts: [{ ...TRAVEL.parts[0], this_month: true }] };
     await postJ(base, '/api/bookkeeping/decisions', G, { ...body, treatment: thisMonth, confirmPublished: true });
     assert.equal(s.latestT('J-4').start_period, '2026-10-01');
@@ -996,4 +1007,62 @@ test('the finance ledger cache can be cleared, and an in-flight read does not re
   load.clear();
   await load();
   assert.equal(calls, 3);
+});
+
+test('category, subcategory and detail are validated, saved with the parts and suggested per line', async () => {
+  const ok = validateTreatment({ parts: [{ ...TRAVEL.parts[0], category: '  Advertising ', subcategory: 'Digital', detail: 'x'.repeat(300) }] }, ['Travel']);
+  assert.ok(ok.ok);
+  assert.equal(ok.value[0].category, 'Advertising');
+  assert.equal(ok.value[0].detail.length, 200);
+  const sql = buildTreatmentInsert('d1', ['J-1'], ok.value, 'a@b', null);
+  assert.match(sql.query, /p\.category, p\.subcategory, p\.detail/);
+  assert.match(sql.query, /JSON_VALUE\(j, '\$\.detail'\)/);
+  assert.equal(JSON.parse(sql.params.parts)[0].subcategory, 'Digital');
+  // A different classification is a different booking.
+  assert.equal(sameTreatment(ok.value, [{ ...ok.value[0], subcategory: 'Print' }]), false);
+  assert.equal(sameTreatment(ok.value, [{ ...ok.value[0] }]), true);
+  // Prefill from the current lines.
+  const pre = treatmentFromLines([{ period: '2026-11-01', report_line: 'Marketing', amount: 10, category: 'Advertising', subcategory: 'Digital', detail: 'Meta ads' }], { bookedMonth: '2026-11' });
+  assert.deepEqual([pre[0].category, pre[0].subcategory, pre[0].detail], ['Advertising', 'Digital', 'Meta ads']);
+  // Suggestions: parameterised, most used first.
+  const q = buildClassificationQuery("Marketing'; DROP");
+  assert.ok(!q.query.includes('DROP'));
+  assert.match(q.query, /report_line = @reportLine/);
+  assert.match(q.query, /ORDER BY n DESC/);
+  await withTreatmentApp(async base => {
+    assert.ok([401, 403].includes((await get(base, '/api/bookkeeping/classification?line=Marketing', null)).status));
+    const r = await (await get(base, '/api/bookkeeping/classification?line=Marketing', G)).json();
+    assert.equal(r.rows[0].category, 'Advertising');
+    assert.equal((await get(base, '/api/bookkeeping/classification', G)).status, 400);
+  });
+});
+
+test('transfer between group companies: counterpart and kind required, never in the P&L', () => {
+  const part = { ...TRAVEL.parts[0], report_line: INTERCOMPANY_LINE, category: INTERCOMPANY_CATEGORY };
+  const lines = ['Travel', INTERCOMPANY_LINE];
+  assert.equal(validateTreatment({ parts: [{ ...part, subcategory: 'Contribution', detail: 'Intercompany: PV → ' }] }, lines).ok, false);
+  assert.equal(validateTreatment({ parts: [{ ...part, subcategory: 'Contribution', detail: intercompanyDetail('PV', 'PV') }] }, lines).ok, false);
+  assert.equal(validateTreatment({ parts: [{ ...part, subcategory: 'Gift', detail: intercompanyDetail('PV', 'LSG') }] }, lines).ok, false);
+  const v = validateTreatment({ parts: [{ ...part, subcategory: 'Loan', detail: intercompanyDetail('PV', 'Campus Varese SSD') }] }, lines);
+  assert.ok(v.ok, v.error);
+  assert.equal(v.value[0].detail, 'Intercompany: PV → Campus Varese SSD');
+  const pv = previewTreatment(v.value, 1000);
+  assert.equal(pv[0].pv + pv[0].vb, 0);
+  assert.equal(pv[0].excluded, 1000);
+});
+
+test('after taking movements out, the whole-case answer covers only the movements still open', async () => {
+  await withTreatmentApp(async (base, s) => {
+    let res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'selected_movements', movementKeys: ['J-1'], treatment: TRAVEL });
+    assert.equal(res.status, 200, (await res.json()).message);
+    const cur = await (await get(base, '/api/bookkeeping/treatment/current?case=tcase', G)).json();
+    assert.equal(cur.movements, 2, 'J-1 is no longer part of the open case');
+    const other = { parts: [{ ...TRAVEL.parts[0], report_line: 'Marketing', category: 'Advertising' }] };
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: other });
+    assert.equal(res.status, 200, (await res.json()).message);
+    const last = s.log.filter(x => x.status === 'applied').at(-1);
+    assert.deepEqual(last.movement_keys, ['J-2']);
+    assert.equal(s.latestT('J-1').report_line, 'Travel', 'the movement decided on its own keeps its decision');
+    assert.equal(s.latestT('J-2').report_line, 'Marketing');
+  });
 });

@@ -46,7 +46,7 @@ export const CaseStateLine: React.FC<{ bk: Bk; c: CaseRow; compact?: boolean }> 
   if (state === 'decided') {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5 text-sm text-sky-800 dark:text-sky-300">
-        <Clock3 size={15} /><span className="font-medium">{t('Waiting for the assistant')}</span>
+        <Clock3 size={15} /><span className="font-medium">{t('Waiting to be applied by Claude')}</span>
         {!compact && <span className="text-gray-500">— {decisionAnswer(bk.lang, { chosen_option: c.last_chosen_option, free_text: c.last_free_text })}</span>}
       </span>
     );
@@ -55,39 +55,53 @@ export const CaseStateLine: React.FC<{ bk: Bk; c: CaseRow; compact?: boolean }> 
   return null;
 };
 
-/** Movements of a case with "Take out of this case" for the ones that differ. */
-const CaseMovements: React.FC<{ bk: Bk; c: CaseRow; reportLines: string[]; onOpenMovement: (key: string) => void; onDone: (msg: string) => void }> = ({ bk, c, reportLines, onOpenMovement, onDone }) => {
+const isOpenRow = (r: MovementRow) => r.review_status === 'unreviewed' || r.review_status === 'changed_since_review';
+
+/**
+ * Movements of a case: the ones still to decide (selectable, "Take out of this
+ * case") and, collapsed below, the ones already decided with their decision.
+ * Reloads after every decision so taken-out movements leave the open list.
+ */
+const CaseMovements: React.FC<{ bk: Bk; c: CaseRow; reportLines: string[]; refreshToken: number; onOpenMovement: (key: string) => void; onDone: (msg: string) => void }> = ({ bk, c, reportLines, refreshToken, onOpenMovement, onDone }) => {
   const { t } = bk;
   const [rows, setRows] = useState<MovementRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Map<string, number>>(new Map());
   const [takingOut, setTakingOut] = useState(false);
+  const [showDecided, setShowDecided] = useState(false);
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let cancelled = false;
     bkFetch<{ rows: MovementRow[] }>(`/cases/${encodeURIComponent(c.case_key)}/movements`)
-      .then(r => { if (!cancelled) setRows(r.rows); })
+      .then(r => { if (!cancelled) { setRows(r.rows); setError(null); } })
       .catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [c.case_key]);
+  }, [c.case_key, refreshToken, reload]);
+  const open = (rows ?? []).filter(isOpenRow);
+  const decided = (rows ?? []).filter(r => !isOpenRow(r));
   const toggle = (row: MovementRow) => setSelected(prev => {
     const next = new Map(prev);
     if (next.has(row.movement_key)) next.delete(row.movement_key); else next.set(row.movement_key, displayAmount(row) ?? 0);
     return next;
   });
   const total = [...selected.values()].reduce((a, b) => a + b, 0);
-  const all = rows && selected.size === rows.length;
+  const all = rows && open.length > 0 && selected.size === open.length;
   if (error) return <p className="text-sm text-red-700 dark:text-red-400">{t(error)}</p>;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-gray-600 dark:text-gray-400">{t('Select the movements that are different and take them out. The rest of the case stays together.')}</p>
-      <div className="max-h-[420px] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800">
-        <MovementTable
-          rows={rows ?? []} loading={!rows} focusedIndex={-1} openKey={null} selectable selected={selected}
-          onToggle={toggle}
-          onTogglePage={checked => setSelected(checked ? new Map((rows ?? []).map(r => [r.movement_key, displayAmount(r) ?? 0])) : new Map())}
-          onOpen={i => rows?.[i] && onOpenMovement(rows[i].movement_key)} empty={<span className="text-sm text-gray-500">—</span>} nested
-        />
-      </div>
+      {rows && open.length === 0
+        ? <p className="text-sm text-gray-600 dark:text-gray-400">{t('Every movement of this case is decided.')}</p>
+        : <p className="text-sm text-gray-600 dark:text-gray-400">{t('Select the movements that are different and take them out. The rest of the case stays together.')}</p>}
+      {(!rows || open.length > 0) && (
+        <div className="max-h-[420px] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800">
+          <MovementTable
+            rows={open} loading={!rows} focusedIndex={-1} openKey={null} selectable selected={selected}
+            onToggle={toggle}
+            onTogglePage={checked => setSelected(checked ? new Map(open.map(r => [r.movement_key, displayAmount(r) ?? 0])) : new Map())}
+            onOpen={i => open[i] && onOpenMovement(open[i].movement_key)} empty={<span className="text-sm text-gray-500">—</span>} nested
+          />
+        </div>
+      )}
       {selected.size > 0 && !takingOut && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-900">
           <span className="tabular-nums">{t('{n} selected', { n: selected.size })} · {formatAmount(total)}</span>
@@ -101,7 +115,35 @@ const CaseMovements: React.FC<{ bk: Bk; c: CaseRow; reportLines: string[]; onOpe
         <div className="rounded-xl border border-gray-300 p-4 dark:border-gray-700">
           <p className="mb-3 text-xs font-medium uppercase tracking-wide text-gray-500">{t(selected.size === 1 ? 'Own decision for 1 movement' : 'Own decision for {n} movements', { n: selected.size })}</p>
           <QuestionBlock bk={bk} c={c} subset={{ keys: [...selected.keys()], total }} reportLines={reportLines}
-            onCancel={() => setTakingOut(false)} onDone={msg => { setTakingOut(false); setSelected(new Map()); onDone(msg); }} />
+            onCancel={() => setTakingOut(false)} onDone={msg => { setTakingOut(false); setSelected(new Map()); setShowDecided(true); setReload(x => x + 1); onDone(msg); }} />
+        </div>
+      )}
+      {decided.length > 0 && (
+        <div className="rounded-lg border border-gray-200 dark:border-gray-800">
+          <button type="button" onClick={() => setShowDecided(x => !x)} aria-expanded={showDecided}
+            className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-900">
+            <span className="inline-flex items-center gap-1.5"><CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />{t('Decided')} · {decided.length}</span>
+            <ChevronDown size={14} className={`transition-transform duration-150 ${showDecided ? 'rotate-180' : ''}`} />
+          </button>
+          {showDecided && (
+            <ul className="divide-y divide-gray-100 border-t border-gray-200 text-sm dark:divide-gray-800 dark:border-gray-800">
+              {decided.map(r => {
+                const id = r.review_status === 'decided' ? r.pending_decision_id : r.applied_decision_id ?? r.pending_decision_id;
+                const waiting = r.review_status === 'decided';
+                return (
+                  <li key={r.movement_key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <span className="w-20 shrink-0 tabular-nums text-xs text-gray-500">{formatDate(r.movement_date)}</span>
+                    <button type="button" onClick={() => onOpenMovement(r.movement_key)} className="min-w-0 flex-1 truncate text-left text-gray-800 hover:underline dark:text-gray-200">{r.description || r.movement_key}</button>
+                    <span className="tabular-nums text-gray-900 dark:text-gray-100">{formatAmount(displayAmount(r) ?? 0)}</span>
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${waiting ? 'bg-sky-50 text-sky-800 dark:bg-sky-500/10 dark:text-sky-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'}`}>
+                      {waiting ? <Clock3 size={11} /> : <CheckCircle2 size={11} />}
+                      {id ? <a href={decisionHref(id)} className="hover:underline">{bk.v('status', r.review_status)}</a> : bk.v('status', r.review_status)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       )}
     </div>
@@ -158,6 +200,9 @@ export const CaseCard = React.forwardRef<HTMLDivElement, CardProps>(({ bk, c, fo
       {c.mapping_notes && <p className="mt-1 line-clamp-2 text-xs text-gray-500"><span className="font-medium">{t('Mapping note')}:</span> {c.mapping_notes}</p>}
 
       {state !== 'open' && <div className="mt-4"><CaseStateLine bk={bk} c={c} /></div>}
+      {state === 'open' && Number(c.n_decided ?? 0) > 0 && (
+        <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-sky-800 dark:text-sky-300"><Clock3 size={15} />{t('Waiting to be applied by Claude · {n}', { n: Number(c.n_decided) })}</p>
+      )}
       {state === 'decided' && c.last_decision_id && (
         <DecisionActions bk={bk} caseRow={c} reportLines={reportLines} onChanged={changed}
           d={{ decision_id: c.last_decision_id, case_key: c.case_key, scope: c.last_scope ?? 'whole_case', status: 'pending_apply', chosen_option: c.last_chosen_option, free_text: c.last_free_text, split: null }} />
@@ -202,7 +247,7 @@ export const CaseCard = React.forwardRef<HTMLDivElement, CardProps>(({ bk, c, fo
           <DecisionHistory bk={bk} target={{ case: c.case_key }} refreshToken={historyToken} caseRow={c} reportLines={reportLines} onChanged={changed} />
         </div>
       )}
-      {expanded && <div className="mt-3"><CaseMovements bk={bk} c={c} reportLines={reportLines} onOpenMovement={onOpenMovement} onDone={onDone} /></div>}
+      {expanded && <div className="mt-3"><CaseMovements bk={bk} c={c} reportLines={reportLines} refreshToken={historyToken} onOpenMovement={onOpenMovement} onDone={changed} /></div>}
     </>
   );
 
@@ -219,7 +264,11 @@ export const CaseCard = React.forwardRef<HTMLDivElement, CardProps>(({ bk, c, fo
         </div>
         <div className="text-right">
           <div className="text-xl font-semibold tabular-nums text-gray-900 dark:text-white">{formatAmount(c.amount)}</div>
-          <div className="text-xs text-gray-500">{bk.count(Number(c.n_movements), '1 movement', '{n} movements')} · {periodSpan(bk, c.first_period, c.last_period)}</div>
+          <div className="text-xs text-gray-500">
+            {c.n_left != null && Number(c.n_left) > 0 && Number(c.n_left) < Number(c.n_movements)
+              ? t('{a} of {b} movements still to decide', { a: Number(c.n_left), b: Number(c.n_movements) })
+              : bk.count(Number(c.n_movements), '1 movement', '{n} movements')} · {periodSpan(bk, c.first_period, c.last_period)}
+          </div>
         </div>
       </header>
       {body}

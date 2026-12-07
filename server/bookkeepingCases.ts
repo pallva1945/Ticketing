@@ -27,10 +27,11 @@ const cols = (alias: string) => CASE_COLUMNS.map(c => `${alias}.${c}`).join(', '
  */
 const EFF_COUNTS = (where: string) => `(SELECT cm.case_key,
     COUNTIF(e.review_status IN ('unreviewed', 'changed_since_review')) AS n_left,
-    COUNTIF(e.review_status = 'decided') AS n_decided
+    COUNTIF(e.review_status = 'decided') AS n_decided,
+    SUM(IF(e.review_status IN ('unreviewed', 'changed_since_review'), CAST(COALESCE(e.amount_booked, e.ledger_amount, 0) AS FLOAT64), 0)) AS open_amount
   FROM ${BK_CASE_MEMBERS_VIEW} cm JOIN ${BK_EFFECTIVE_VIEW} e ON e.movement_key = cm.movement_key
   ${where} GROUP BY cm.case_key)`;
-const CASE_EXTRA = `IFNULL(eff.n_left, 0) AS n_left, IFNULL(eff.n_decided, 0) AS n_decided, ld.applied_note AS last_applied_note,
+const CASE_EXTRA = `IFNULL(eff.n_left, 0) AS n_left, IFNULL(eff.n_decided, 0) AS n_decided, IFNULL(eff.open_amount, 0) AS open_amount, ld.applied_note AS last_applied_note,
   JSON_VALUE(ld.proposed_treatment, '$.ledger') AS last_ledger, TO_JSON_STRING(JSON_QUERY(ld.proposed_treatment, '$.change')) AS last_change,
   ld.applied_at AS last_applied_at`;
 const CASE_JOINS = (where: string) => `LEFT JOIN ${EFF_COUNTS(where)} eff ON eff.case_key = c.case_key
@@ -82,6 +83,20 @@ LIMIT @limit`,
 export function buildCaseMemberKeysQuery(caseKeys: string[]) {
   return {
     query: `SELECT cm.case_key, cm.movement_key FROM ${BK_CASE_MEMBERS_VIEW} cm WHERE cm.case_key IN UNNEST(@caseKeys)`,
+    params: { caseKeys },
+  };
+}
+
+/**
+ * Movements of some cases still to decide (unreviewed or changed), with their
+ * amounts. A whole-case answer covers only these: movements already decided on
+ * their own ("These are not all the same") keep their own decision.
+ */
+export function buildCaseOpenMembersQuery(caseKeys: string[]) {
+  return {
+    query: `SELECT cm.case_key, cm.movement_key, CAST(COALESCE(e.amount_booked, e.ledger_amount, 0) AS FLOAT64) AS amount
+FROM ${BK_CASE_MEMBERS_VIEW} cm JOIN ${BK_EFFECTIVE_VIEW} e ON e.movement_key = cm.movement_key
+WHERE cm.case_key IN UNNEST(@caseKeys) AND e.review_status IN ('unreviewed', 'changed_since_review')`,
     params: { caseKeys },
   };
 }

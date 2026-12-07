@@ -228,7 +228,27 @@ const PERIOD = /^\d{4}-(0[1-9]|1[0-2])-01$/;
 export interface TreatmentPart {
   share: number; report_line: string; pv_share: number; start_period: string; n_months: number;
   this_month?: boolean; note?: string | null;
+  /** Classification inside the report line (free text, suggested from the ledger). */
+  category?: string | null; subcategory?: string | null; detail?: string | null;
 }
+export const CLASS_MAX = 200;
+
+/** Transfers and contributions between group companies: tracked, never cost or revenue. */
+export const INTERCOMPANY_LINE = 'Intercompany (eliso)';
+export const INTERCOMPANY_CATEGORY = 'Intercompany';
+export const INTERCOMPANY_COMPANIES = ['PV', 'Campus Varese SSD', 'Robur et Fides', 'LSG'] as const;
+export const INTERCOMPANY_SUBCATEGORIES = ['Contribution', 'Loan', 'Recharge of costs', 'Other'] as const;
+const INTERCOMPANY_DETAIL = /^Intercompany: (.+) → (.+)$/;
+export const intercompanyDetail = (from: string, to: string) => `Intercompany: ${from.trim()} → ${to.trim()}`;
+export function parseIntercompanyDetail(detail: string | null | undefined): { from: string; to: string } | null {
+  const m = INTERCOMPANY_DETAIL.exec((detail ?? '').trim());
+  return m ? { from: m[1].trim(), to: m[2].trim() } : null;
+}
+/** Is this part the "Transfer between group companies" preset? */
+export const isIntercompany = (p: Pick<TreatmentPart, 'report_line' | 'category'>) => p.report_line === INTERCOMPANY_LINE && p.category === INTERCOMPANY_CATEGORY;
+/** Lines that are tracked but not cost or revenue (previews show them as "Not in the P&L"). */
+export const notInPnl = (line: string | null | undefined) => !line || line === EXCLUDED_LINE || line === INTERCOMPANY_LINE;
+const cls = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, CLASS_MAX) : null);
 
 /** Shares must add up to 1 (±0.001); 1–4 parts; 1–60 months; PV share 0–1; known line or EXCLUDED. */
 export function validateTreatment(input: unknown, knownLines?: readonly string[] | null): Result<TreatmentPart[]> {
@@ -249,7 +269,13 @@ export function validateTreatment(input: unknown, knownLines?: readonly string[]
     if (!Number.isInteger(n) || n < 1 || n > N_MONTHS_MAX) return { ok: false, error: `Spread over 1 to ${N_MONTHS_MAX} months` };
     if (typeof p.start_period !== 'string' || !PERIOD.test(p.start_period)) return { ok: false, error: 'Choose the month' };
     const note = typeof p.note === 'string' && p.note.trim() ? p.note.trim().slice(0, TREATMENT_NOTE_MAX) : null;
-    parts.push({ share, report_line: line, pv_share: pv, start_period: p.start_period, n_months: n, ...(p.this_month === true ? { this_month: true } : {}), note });
+    const category = cls(p.category); const subcategory = cls(p.subcategory); const detail = cls(p.detail);
+    if (isIntercompany({ report_line: line, category })) {
+      const ic = parseIntercompanyDetail(detail);
+      if (!ic || ic.from === ic.to) return { ok: false, error: 'Choose both group companies' };
+      if (!subcategory || !(INTERCOMPANY_SUBCATEGORIES as readonly string[]).includes(subcategory)) return { ok: false, error: 'Choose the kind of transfer' };
+    }
+    parts.push({ share, report_line: line, pv_share: pv, start_period: p.start_period, n_months: n, ...(p.this_month === true ? { this_month: true } : {}), note, category, subcategory, detail });
   }
   const sum = parts.reduce((a, p) => a + p.share, 0);
   if (Math.abs(sum - 1) > 0.001) return { ok: false, error: 'The parts must add up to 100%' };
@@ -266,7 +292,7 @@ export function previewTreatment(parts: TreatmentPart[], total: number): { month
     for (let i = 0; i < p.n_months; i++) {
       const month = ym(y, m + i);
       const cur = by.get(month) ?? { pv: 0, vb: 0, excluded: 0 };
-      if (p.report_line === EXCLUDED_LINE) cur.excluded += each;
+      if (notInPnl(p.report_line)) cur.excluded += each;
       else { cur.pv += each * p.pv_share; cur.vb += each * (1 - p.pv_share); }
       by.set(month, cur);
     }
@@ -279,8 +305,8 @@ export function previewLines(lines: { month: string; report_line: string | null;
   const by = new Map<string, { pv: number; vb: number; excluded: number }>();
   for (const l of lines) {
     const cur = by.get(l.month) ?? { pv: 0, vb: 0, excluded: 0 };
-    if (!l.report_line || l.report_line === EXCLUDED_LINE) cur.excluded += Number(l.amount) || 0;
-    else if (VB_REPORT_LINES.includes(l.report_line)) cur.vb += Number(l.amount) || 0; else cur.pv += Number(l.amount) || 0;
+    if (notInPnl(l.report_line)) cur.excluded += Number(l.amount) || 0;
+    else if (VB_REPORT_LINES.includes(l.report_line!)) cur.vb += Number(l.amount) || 0; else cur.pv += Number(l.amount) || 0;
     by.set(l.month, cur);
   }
   return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, pv: round2(v.pv), vb: round2(v.vb), excluded: round2(v.excluded) }));
@@ -297,7 +323,7 @@ const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(
  * No lines at all = not in the P&L.
  */
 export function treatmentFromLines(
-  lines: { period?: string | null; report_line?: string | null; amount?: number | string | null }[],
+  lines: { period?: string | null; report_line?: string | null; amount?: number | string | null; category?: string | null; subcategory?: string | null; detail?: string | null }[],
   fallback: { bookedMonth: string; reportLine?: string | null },
 ): TreatmentPart[] {
   const real = lines.filter(l => l.period && Number(l.amount));
@@ -312,9 +338,12 @@ export function treatmentFromLines(
   }
   const line = [...byLine].sort((x, y) => y[1] - x[1])[0]?.[0] ?? fallback.reportLine ?? '';
   const periods = [...new Set(real.map(l => ymOf(String(l.period))))].sort();
+  // The movement's current classification (from its main line) pre-fills the part.
+  const main = real.find(l => l.report_line === line) ?? real[0];
   return [{
     share: 1, report_line: line, pv_share: pv + vb ? round2(pv / (pv + vb)) : 1,
     start_period: periodOf(periods[0]), n_months: Math.min(N_MONTHS_MAX, monthsBetween(periods[0], periods[periods.length - 1]) + 1),
+    category: cls(main?.category), subcategory: cls(main?.subcategory), detail: cls(main?.detail),
   }];
 }
 
@@ -365,11 +394,12 @@ export function treatmentFromPreset(option: string, current: TreatmentPart[], ct
   }));
 }
 
-/** Same booking (shares, lines, units, months)? Notes and the this-month flag don't count. */
+/** Same booking (shares, lines, units, months, classification)? Notes and the this-month flag don't count. */
 export function sameTreatment(a: TreatmentPart[], b: TreatmentPart[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((p, i) => Math.abs(p.share - b[i].share) < 0.0005 && p.report_line === b[i].report_line
-    && Math.abs(p.pv_share - b[i].pv_share) < 0.0005 && p.start_period === b[i].start_period && p.n_months === b[i].n_months);
+    && Math.abs(p.pv_share - b[i].pv_share) < 0.0005 && p.start_period === b[i].start_period && p.n_months === b[i].n_months
+    && cls(p.category) === cls(b[i].category) && cls(p.subcategory) === cls(b[i].subcategory) && cls(p.detail) === cls(b[i].detail));
 }
 
 /** What a previous decision answered, to pre-fill "Change this decision". */

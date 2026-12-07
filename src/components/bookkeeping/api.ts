@@ -80,7 +80,8 @@ export interface MovementDetail {
   explanations: ExplanationVersion[]; entry: MovementRow[]; aiFeedback: AiFeedback | null;
   case?: CaseRow | null; decisions?: DecisionLogRow[];
   /** Set when the movement's treatment was changed in Bookkeeping. */
-  changed?: { decisionId: string; decidedBy: string | null; decidedByName: string | null; decidedAt: string | null; before: { report_line: string; amount: number }[]; after: { report_line: string; amount: number }[] } | null;
+  changed?: { decisionId: string; decidedBy: string | null; decidedByName: string | null; decidedAt: string | null; before: { report_line: string; amount: number }[]; after: { report_line: string; amount: number }[];
+    parts?: { share: number; report_line: string | null; category: string | null; subcategory: string | null; detail: string | null }[] } | null;
 }
 
 export type AiVerdict = 'agree' | 'disagree';
@@ -174,7 +175,7 @@ export interface CaseRow {
   last_free_text: string | null; last_scope: string | null; last_decision_status: DecisionStatus | null;
   last_decided_by: string | null; last_decided_at: string | null; priority_rank: number;
   /** Left to do (unreviewed or changed) and decided (waiting to be applied). */
-  n_left?: number; n_decided?: number; last_applied_note?: string | null; last_decided_by_name?: string | null;
+  n_left?: number; n_decided?: number; open_amount?: number; last_applied_note?: string | null; last_decided_by_name?: string | null;
   /** 'bk_treatments' when the latest decision changed the ledger in Bookkeeping; `last_change` = before/after JSON. */
   last_ledger?: string | null; last_change?: string | null; last_applied_at?: string | null;
 }
@@ -211,7 +212,7 @@ export interface DecisionResult {
 }
 export interface CurrentTreatment {
   movements: number; treatable: number; notTreatable: number;
-  lines: { month: string; report_line: string | null; amount: number }[];
+  lines: { month: string; report_line: string | null; amount: number; category?: string | null; subcategory?: string | null; detail?: string | null }[];
   months: LedgerMonths[]; activeDecisionId: string | null; activeParts: TreatmentPart[] | null;
 }
 export const currentTreatment = (q: { case?: string; keys?: string[] }) => {
@@ -220,6 +221,8 @@ export const currentTreatment = (q: { case?: string; keys?: string[] }) => {
   if (q.keys?.length) p.set('keys', q.keys.join(','));
   return bkFetch<CurrentTreatment>(`/treatment/current?${p.toString()}`);
 };
+export interface ClassificationRow { category: string | null; subcategory: string | null; detail: string | null; n: number }
+export const fetchClassification = (line: string) => bkFetch<{ rows: ClassificationRow[] }>(`/classification?line=${encodeURIComponent(line)}`);
 export const fetchReportLines = () => bkFetch<{ lines: { report_line: string; statement_section: string | null }[] }>('/report-lines');
 
 /** Every write goes through the published-month confirmation. */

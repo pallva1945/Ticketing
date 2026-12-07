@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, X } from 'lucide-react';
-import { fetchReportLines, type LedgerChange, type LedgerMonths } from './api';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { ArrowLeftRight, Plus, X } from 'lucide-react';
+import { fetchClassification, fetchReportLines, type ClassificationRow, type LedgerChange, type LedgerMonths } from './api';
 import {
-  EXCLUDED_LINE, N_MONTHS_MAX, TREATMENT_MAX_PARTS, periodOf, previewTreatment, seasonStart, validateTreatment, type TreatmentPart,
+  CLASS_MAX, EXCLUDED_LINE, INTERCOMPANY_CATEGORY, INTERCOMPANY_COMPANIES, INTERCOMPANY_LINE, INTERCOMPANY_SUBCATEGORIES, N_MONTHS_MAX, TREATMENT_MAX_PARTS,
+  intercompanyDetail, isIntercompany, periodOf, previewTreatment, seasonStart, validateTreatment, type TreatmentPart,
 } from './decisionRules';
 import { formatAmount } from '../../utils/bookkeepingFormat';
 import type { Bk } from './useBk';
@@ -28,6 +29,117 @@ export function useReportLines() {
   }, []);
   return lines;
 }
+
+// Category / subcategory / detail suggestions per report line: one request per line per page load.
+const classPromises = new Map<string, Promise<ClassificationRow[]>>();
+export function useClassification(line: string) {
+  const [rows, setRows] = useState<ClassificationRow[]>([]);
+  useEffect(() => {
+    if (!line || line === EXCLUDED_LINE) { setRows([]); return; }
+    let cancelled = false;
+    let p = classPromises.get(line);
+    if (!p) {
+      p = fetchClassification(line).then(r => r.rows).catch(e => { classPromises.delete(line); throw e; });
+      classPromises.set(line, p);
+    }
+    p.then(r => { if (!cancelled) setRows(r); }).catch(() => { if (!cancelled) setRows([]); });
+    return () => { cancelled = true; };
+  }, [line]);
+  return rows;
+}
+
+/** Distinct values, most used first (rows arrive grouped with a count). */
+const ranked = (rows: ClassificationRow[], pick: (r: ClassificationRow) => string | null, limit = 60) => {
+  const m = new Map<string, number>();
+  for (const r of rows) { const v = pick(r); if (v) m.set(v, (m.get(v) ?? 0) + r.n); }
+  return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([v]) => v);
+};
+
+/** Category, subcategory and detail: free text, with the values already used on this line suggested. */
+const ClassFields: React.FC<{ bk: Bk; part: TreatmentPart; onChange: (patch: Partial<TreatmentPart>) => void }> = ({ bk, part, onChange }) => {
+  const { t } = bk;
+  const id = useId();
+  const rows = useClassification(part.report_line);
+  const cat = part.category?.trim() || '';
+  const sub = part.subcategory?.trim() || '';
+  const lists = useMemo(() => {
+    const inCat = cat ? rows.filter(r => r.category === cat) : rows;
+    const inSub = sub ? inCat.filter(r => r.subcategory === sub) : inCat;
+    return { categories: ranked(rows, r => r.category), subcategories: ranked(inCat.length ? inCat : rows, r => r.subcategory), details: ranked(inSub.length ? inSub : inCat, r => r.detail, 80) };
+  }, [rows, cat, sub]);
+  const input = (key: 'category' | 'subcategory' | 'detail', label: string, list: string[]) => (
+    <label className="flex min-w-[9rem] flex-1 flex-col gap-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">
+      {t(label)}
+      <input type="text" list={`${id}-${key}`} maxLength={CLASS_MAX} value={part[key] ?? ''} autoComplete="off"
+        onChange={e => onChange({ [key]: e.target.value } as Partial<TreatmentPart>)} className={`${field} w-full normal-case tracking-normal`} />
+      <datalist id={`${id}-${key}`}>{list.map(v => <option key={v} value={v} />)}</datalist>
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap gap-2">
+      {input('category', 'Category', lists.categories)}
+      {input('subcategory', 'Subcategory', lists.subcategories)}
+      {input('detail', 'Detail', lists.details)}
+    </div>
+  );
+};
+
+const OTHER = '__other__';
+const looseIntercompany = (detail: string | null | undefined) => {
+  const m = /^Intercompany:\s*(.*?)\s*→\s*(.*)$/.exec((detail ?? '').trim());
+  return { from: m?.[1] ?? '', to: m?.[2] ?? '' };
+};
+/** Group company of a case, in the names used for transfers. */
+export const groupCompanyOf = (company: string | null | undefined) => {
+  const c = (company ?? '').trim().toLowerCase();
+  if (!c) return '';
+  if (c === 'pv' || c.startsWith('pallacanestro')) return 'PV';
+  if (c.startsWith('campus')) return 'Campus Varese SSD';
+  if (c.startsWith('robur')) return 'Robur et Fides';
+  if (c === 'lsg') return 'LSG';
+  return company!.trim();
+};
+
+/** "Transfer between group companies": from → to, kind; stored as category/subcategory/detail. */
+const IntercompanyFields: React.FC<{ bk: Bk; part: TreatmentPart; onChange: (patch: Partial<TreatmentPart>) => void }> = ({ bk, part, onChange }) => {
+  const { t } = bk;
+  const known = INTERCOMPANY_COMPANIES as readonly string[];
+  const parsed = looseIntercompany(part.detail);
+  const [fromOther, setFromOther] = useState(!!parsed.from && !known.includes(parsed.from));
+  const [toOther, setToOther] = useState(!!parsed.to && !known.includes(parsed.to));
+  const set = (from: string, to: string) => onChange({ detail: intercompanyDetail(from, to) });
+  const company = (label: string, value: string, other: boolean, setOther: (v: boolean) => void, write: (v: string) => void) => (
+    <label className="flex flex-col gap-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">
+      {t(label)}
+      <div className="flex gap-1.5">
+        <select value={other ? OTHER : value} className={`${field} normal-case tracking-normal`}
+          onChange={e => { if (e.target.value === OTHER) { setOther(true); write(''); } else { setOther(false); write(e.target.value); } }}>
+          <option value="">{t('Choose…')}</option>
+          {known.map(c => <option key={c} value={c}>{c}</option>)}
+          <option value={OTHER}>{t('Other company…')}</option>
+        </select>
+        {other && <input type="text" maxLength={80} value={value} placeholder={t('Company name')} onChange={e => write(e.target.value)} className={`${field} w-40 normal-case tracking-normal`} />}
+      </div>
+    </label>
+  );
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        {company('From company', parsed.from, fromOther, setFromOther, v => set(v, parsed.to))}
+        <ArrowLeftRight size={15} className="mb-2.5 text-gray-400" />
+        {company('To company', parsed.to, toOther, setToOther, v => set(parsed.from, v))}
+        <label className="flex flex-col gap-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">
+          {t('Kind')}
+          <select value={(INTERCOMPANY_SUBCATEGORIES as readonly string[]).includes(part.subcategory ?? '') ? part.subcategory! : ''} onChange={e => onChange({ subcategory: e.target.value })} className={`${field} normal-case tracking-normal`}>
+            <option value="">{t('Choose…')}</option>
+            {INTERCOMPANY_SUBCATEGORIES.map(s => <option key={s} value={s}>{t(s)}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="text-xs text-gray-500">{t('Does not count as cost or revenue; it is tracked so both companies match.')}</p>
+    </div>
+  );
+};
 
 export const newPart = (bookedMonth: string, reportLine = ''): TreatmentPart =>
   ({ share: 0, report_line: reportLine, pv_share: 1, start_period: periodOf(bookedMonth), n_months: 1, this_month: true });
@@ -85,13 +197,15 @@ interface Props {
   bookedMonth: string;
   /** Current month-by-month PV/VB of the covered movements (for the before → after preview). */
   before: LedgerMonths[] | null;
+  /** Company of the movements (pre-fills "From" in a transfer between group companies). */
+  company?: string | null;
 }
 
 /**
  * "How should it be booked?": 1–4 parts, each with a share (% or amount),
  * a report line or "Not in the P&L", the unit (PV/VB) and the timing.
  */
-export const TreatmentForm: React.FC<Props> = ({ bk, value, onChange, total, bookedMonth, before }) => {
+export const TreatmentForm: React.FC<Props> = ({ bk, value, onChange, total, bookedMonth, before, company }) => {
   const { t } = bk;
   const lines = useReportLines();
   const [mode, setMode] = useState<'percent' | 'amount'>('percent');
@@ -104,6 +218,13 @@ export const TreatmentForm: React.FC<Props> = ({ bk, value, onChange, total, boo
   const season = seasonStart(bookedMonth);
   const sections = [...new Set(lines.map(l => l.statement_section ?? ''))];
   const known = new Set(lines.map(l => l.report_line));
+
+  const transfer = value.length === 1 && isIntercompany(value[0]);
+  const toggleTransfer = () => {
+    const first = value[0] ?? newPart(bookedMonth);
+    if (transfer) { onChange([{ ...first, report_line: '', category: null, subcategory: null, detail: null }]); return; }
+    onChange([{ ...first, share: 1, report_line: INTERCOMPANY_LINE, pv_share: 1, category: INTERCOMPANY_CATEGORY, subcategory: null, detail: intercompanyDetail(groupCompanyOf(company), '') }]);
+  };
 
   const addPart = () => {
     const last = value[value.length - 1];
@@ -133,7 +254,15 @@ export const TreatmentForm: React.FC<Props> = ({ bk, value, onChange, total, boo
         </div>
       </div>
 
+      <button type="button" aria-pressed={transfer} onClick={toggleTransfer}
+        className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors duration-150 ${transfer
+          ? 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900'
+          : 'border-dashed border-gray-300 text-gray-700 hover:border-gray-500 dark:border-gray-600 dark:text-gray-300 dark:hover:border-gray-400'}`}>
+        <ArrowLeftRight size={15} className="shrink-0 opacity-70" />{t('Transfer between group companies — not in the P&L')}
+      </button>
+
       {value.map((p, i) => {
+        const ic = isIntercompany(p);
         const unit = unitOf(p.pv_share);
         const timing = timingOf(p);
         const shown = mode === 'percent' ? Math.round(p.share * 10000) / 100 : Math.round(p.share * abs * 100) / 100;
@@ -164,7 +293,9 @@ export const TreatmentForm: React.FC<Props> = ({ bk, value, onChange, total, boo
                   className="rounded-lg p-2 text-gray-400 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"><X size={15} /></button>
               )}
             </div>
-            {p.report_line !== EXCLUDED_LINE && (
+            {ic ? <IntercompanyFields bk={bk} part={p} onChange={patch => setPart(i, patch)} />
+              : p.report_line && <ClassFields bk={bk} part={p} onChange={patch => setPart(i, patch)} />}
+            {p.report_line !== EXCLUDED_LINE && !ic && (
               <div className="flex flex-wrap items-center gap-2">
                 <select aria-label={t('Business unit')} value={unit} onChange={e => { const u = e.target.value as Unit; setPart(i, { pv_share: u === 'custom' ? p.pv_share : UNIT_PV[u] }); }} className={field}>
                   {(Object.keys(UNIT_LABEL) as Unit[]).map(u => <option key={u} value={u}>{t(UNIT_LABEL[u])}</option>)}

@@ -165,6 +165,21 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
     } catch (error) { fail(res, 'similar cases', error); }
   }));
 
+  /** Suggestions for category / subcategory / detail on one report line (cached 10 min). */
+  const classCache = new Map<string, { at: number; value: unknown }>();
+  app.get('/api/bookkeeping/classification', guarded(async (req, res) => {
+    const line = typeof req.query.line === 'string' && req.query.line.trim() ? req.query.line.trim().slice(0, 200) : null;
+    if (!line) return bad(res, 'Choose the line');
+    try {
+      const hit = classCache.get(line);
+      if (hit && Date.now() - hit.at < 600_000) { res.json(hit.value); return; }
+      const value = { success: true, line, rows: await store.classification(line) };
+      if (classCache.size > 100) classCache.clear();
+      classCache.set(line, { at: Date.now(), value });
+      res.json(value);
+    } catch (error) { fail(res, 'classification', error); }
+  }));
+
   app.get('/api/bookkeeping/report-lines', guarded(async (_req, res) => {
     try { res.json({ success: true, lines: await store.reportLines() }); }
     catch (error) { fail(res, 'report lines', error); }
@@ -186,7 +201,10 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       if (caseKey) {
         const members = (await store.caseMemberKeys([caseKey])).get(caseKey) ?? [];
         if (listed.length) { if (listed.some(k => !members.includes(k))) return bad(res, 'Some movements are not in this case; refresh and try again'); }
-        else keys = members;
+        else {
+          const open = ((await store.caseOpenMembers([caseKey])).get(caseKey) ?? []).map(o => o.movement_key);
+          keys = open.length ? open : members;
+        }
       } else if ((await store.existingKeys(keys)).length !== keys.length) return bad(res, 'Some movements no longer exist; refresh and try again');
       const treatable = keys.filter(isTreatable);
       const [lines, active] = await Promise.all([store.ledgerLines(keys), store.activeTreatments(treatable)]);
@@ -195,10 +213,11 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       const shared = ids.size === 1 && treatable.every(k => governed.has(k)) ? [...ids][0] : null;
       const parts = shared ? active.filter(a => a.movement_key === treatable[0]).map(a => ({
         share: Number(a.share), report_line: String(a.report_line), pv_share: Number(a.pv_share), start_period: String(a.start_period), n_months: Number(a.n_months),
+        category: a.category == null ? null : String(a.category), subcategory: a.subcategory == null ? null : String(a.subcategory), detail: a.detail == null ? null : String(a.detail),
       })) : null;
       res.json({
         success: true, movements: keys.length, treatable: treatable.length, notTreatable: keys.length - treatable.length,
-        lines: lines.map(l => ({ month: l.month, report_line: l.report_line, amount: Number(l.amount ?? 0) })),
+        lines: lines.map(l => ({ month: l.month, report_line: l.report_line, amount: Number(l.amount ?? 0), category: l.category ?? null, subcategory: l.subcategory ?? null, detail: l.detail ?? null })),
         months: monthly(lines), activeDecisionId: shared, activeParts: parts,
       });
     } catch (error) { fail(res, 'current treatment', error); }
@@ -231,8 +250,21 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
         covered = requested;
         total = requested.reduce((a, k) => a + amountOf(byKey.get(k)!), 0);
       } else {
-        covered = (await store.caseMemberKeys([caseKey])).get(caseKey) ?? [];
-        total = amountOf(theCase);
+        // The whole-case answer covers the movements still to decide; movements already
+        // decided on their own keep their decision. "Change this decision" covers what it covered.
+        const members = (await store.caseMemberKeys([caseKey])).get(caseKey) ?? [];
+        const open = (await store.caseOpenMembers([caseKey])).get(caseKey) ?? [];
+        const prevKeys = previous && Array.isArray(previous.movement_keys) ? (previous.movement_keys as string[]).filter(k => members.includes(k)) : [];
+        if (prevKeys.length) {
+          covered = [...new Set([...prevKeys, ...open.map(o => o.movement_key)])];
+          total = covered.length === members.length ? amountOf(theCase) : (await store.caseMovements(caseKey)).filter(m => covered.includes(String(m.movement_key))).reduce((a, m) => a + amountOf(m), 0);
+        } else if (open.length && open.length < members.length) {
+          covered = open.map(o => o.movement_key);
+          total = open.reduce((a, o) => a + o.amount, 0);
+        } else {
+          covered = members;
+          total = amountOf(theCase);
+        }
       }
       if (!covered.length) return bad(res, 'This case has no movements');
 
@@ -251,7 +283,8 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       const keeps = !parts && !split && !timing && keepsTreatment(chosenOption, theCase as { report_lines?: string; business_units?: string });
       // A structured rule from now on is also applied now to the similar cases of the season.
       const similar = alsoSimilar || (parts && scope === 'rule_from_now_on') ? await store.similarCases(caseKey) : [];
-      const similarMembers = similar.length ? await store.caseMemberKeys(similar.map(c => String(c.case_key))) : new Map<string, string[]>();
+      const similarOpen = similar.length ? await store.caseOpenMembers(similar.map(c => String(c.case_key))) : new Map<string, { movement_key: string }[]>();
+      const similarMembers = new Map([...similarOpen].map(([k, v]) => [k, v.map(o => o.movement_key)]));
       const previousKeys = Array.isArray(previous?.movement_keys) ? (previous!.movement_keys as string[]) : [];
       if (!await published(req, res, [theCase.booked_month, ...similar.map(c => c.booked_month), ...await store.movementMonths([...new Set([...covered, ...previousKeys])])])) return;
       const batchId = newId();
@@ -325,6 +358,7 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
           let reviewed = 0;
           for (const r of applied) reviewed += await store.insertDecisionReviews(r.movementKeys, 'reviewed', user.email, decisionTag(r.decisionId));
           ctx.invalidate();
+          classCache.clear();
           res.json({
             success: true, applied: true, decisionIds: plan.map(r => r.decisionId), cases: rows.length, covered: plan.reduce((a, r) => a + r.movementKeys.length, 0),
             appliedMovements: jKeys.length, pendingMovements: plan.filter(r => r.status !== 'applied').reduce((a, r) => a + r.movementKeys.length, 0),
