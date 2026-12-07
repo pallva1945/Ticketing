@@ -3,9 +3,10 @@ import { AlertTriangle, Bot, CheckCircle2, ChevronDown, ExternalLink, HelpCircle
 import { bkFetch, postAiFeedback, postExplanation, type AiFeedback, type AiVerdict, type MovementDetail as Detail, type MovementRow, type TreatmentLine } from './api';
 import { StatusChip } from './StatusChip';
 import { displayAmount, formatAmount, formatDate, formatDateTime } from '../../utils/bookkeepingFormat';
-import { caseHref, movementHref } from './hashState';
+import { caseHref, decisionHref, movementHref } from './hashState';
 import { KindTag } from './CaseCard';
 import { DecisionHistory } from './DecisionHistory';
+import { LedgerChangeSummary } from './TreatmentForm';
 import { caseTitle, caseWhat, reviewComment } from './caseText';
 import { lineOf } from './MovementTable';
 import { useBk, type Bk } from './useBk';
@@ -409,8 +410,16 @@ export const MovementDetailView: React.FC<Props> = ({ movementKey, refreshToken,
             {/* g) Treatment */}
             <Section
               title={t('Treatment in the management ledger')}
-              aside={<button disabled title={t('Coming soon')} className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-2.5 py-1 text-xs text-gray-400 dark:border-gray-700 dark:text-gray-500"><PencilLine size={13} /> {t('Edit treatment')} <span className="rounded bg-gray-100 px-1 text-[10px] uppercase tracking-wide dark:bg-gray-800">{t('coming soon')}</span></button>}
             >
+              {detail.changed && (
+                <div className="mb-3 rounded-lg bg-emerald-50/70 px-3 py-2.5 dark:bg-emerald-500/5">
+                  <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                    <a href={decisionHref(detail.changed.decisionId)} className="underline-offset-2 hover:underline">{t('Changed in Bookkeeping')}</a>
+                    {' · '}{detail.changed.decidedByName || detail.changed.decidedBy} · {formatDateTime(detail.changed.decidedAt)}
+                  </p>
+                  <div className="mt-1"><LedgerChangeSummary bk={bk} change={{ before: { lines: detail.changed.before, months: [] }, after: { lines: detail.changed.after, months: [] } }} /></div>
+                </div>
+              )}
               {lines.length === 0 ? (
                 <div className="text-sm text-gray-600 dark:text-gray-400">
                   <p>{t('This movement does not reach the management P&L.')}</p>

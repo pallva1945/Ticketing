@@ -171,7 +171,7 @@ export function previewSplit(split: Split, refMonth: string): { month: string; a
   return [...byMonth].sort(([a], [b]) => a.localeCompare(b)).map(([month, amount]) => ({ month, amount }));
 }
 
-export interface DecisionAnswer { chosenOption: string | null; freeText: string | null; split: Split | null; timing: Timing | null }
+export interface DecisionAnswer { chosenOption: string | null; freeText: string | null; split: Split | null; timing: Timing | null; treatment: TreatmentPart[] | null }
 
 /**
  * Validate the answer part of a decision. Exactly one of: a preset (must be one
@@ -182,6 +182,15 @@ export function validateAnswer(body: Record<string, unknown>, options: string[],
   const chosen = typeof body.chosenOption === 'string' && body.chosenOption.trim() ? body.chosenOption.trim() : null;
   const free = typeof body.freeText === 'string' && body.freeText.trim() ? body.freeText.trim() : null;
   const hasSplit = body.split !== undefined && body.split !== null;
+  // A structured treatment ("How should it be booked?") goes with a preset or a note, or alone.
+  if (body.treatment !== undefined && body.treatment !== null) {
+    if (hasSplit || (body.timing !== undefined && body.timing !== null)) return { ok: false, error: 'Set the parts and timing in the booking form' };
+    if (chosen && !options.includes(chosen)) return { ok: false, error: 'That answer is not one of the options' };
+    if (free && free.length > FREE_TEXT_MAX) return { ok: false, error: `At most ${FREE_TEXT_MAX} characters` };
+    const t = validateTreatment(body.treatment);
+    if (!t.ok) return { ok: false, error: t.error! };
+    return { ok: true, value: { chosenOption: chosen, freeText: free, split: null, timing: null, treatment: t.value! } };
+  }
   const given = [chosen, free, hasSplit ? 1 : null].filter(x => x !== null).length;
   if (given === 0) return { ok: false, error: 'Choose an answer, write one, or split' };
   if (chosen && free) return { ok: false, error: 'Choose a preset or write your own answer, not both' };
@@ -197,7 +206,170 @@ export function validateAnswer(body: Record<string, unknown>, options: string[],
     if (!s.ok) return { ok: false, error: s.error! };
     split = s.value!;
   }
-  return { ok: true, value: { chosenOption: chosen, freeText: free, split, timing: timing.value ?? null } };
+  return { ok: true, value: { chosenOption: chosen, freeText: free, split, timing: timing.value ?? null, treatment: null } };
+}
+
+// ---- Structured treatment (applied to the ledger at once through bk_treatments) ----
+
+/** "Not in the P&L". */
+export const EXCLUDED_LINE = 'EXCLUDED';
+export const TREATMENT_MAX_PARTS = 4;
+export const N_MONTHS_MAX = 60;
+export const TREATMENT_NOTE_MAX = 500;
+/** Lines the ledger uses for the VB side of a PV/VB split (never chosen directly). */
+export const VB_REPORT_LINES = ['Varese Basketball', 'Varese Basketball SG&A', 'Varese Basketball Rev'];
+const PERIOD = /^\d{4}-(0[1-9]|1[0-2])-01$/;
+
+/**
+ * One part of a treatment as stored in bk_treatments: share of the booked
+ * amount (0–1), report line (or EXCLUDED), PV share (1 = all PV), first month
+ * and number of months. `this_month` = the booked month of each covered case.
+ */
+export interface TreatmentPart {
+  share: number; report_line: string; pv_share: number; start_period: string; n_months: number;
+  this_month?: boolean; note?: string | null;
+}
+
+/** Shares must add up to 1 (±0.001); 1–4 parts; 1–60 months; PV share 0–1; known line or EXCLUDED. */
+export function validateTreatment(input: unknown, knownLines?: readonly string[] | null): Result<TreatmentPart[]> {
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>).parts : null;
+  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, error: 'Describe how it should be booked' };
+  if (raw.length > TREATMENT_MAX_PARTS) return { ok: false, error: `At most ${TREATMENT_MAX_PARTS} parts` };
+  const parts: TreatmentPart[] = [];
+  for (const p of raw as Record<string, unknown>[]) {
+    if (!p || typeof p !== 'object') return { ok: false, error: 'Describe how it should be booked' };
+    const share = Number(p.share);
+    if (!Number.isFinite(share) || share <= 0 || share > 1.0005) return { ok: false, error: 'Every part needs a positive share' };
+    const line = typeof p.report_line === 'string' ? p.report_line.trim().slice(0, 200) : '';
+    if (!line) return { ok: false, error: 'Every part needs a report line' };
+    if (line !== EXCLUDED_LINE && knownLines && !knownLines.includes(line)) return { ok: false, error: 'Unknown report line' };
+    const pv = Number(p.pv_share);
+    if (p.pv_share === null || p.pv_share === undefined || !Number.isFinite(pv) || pv < 0 || pv > 1) return { ok: false, error: 'PV share must be between 0 and 100' };
+    const n = Number(p.n_months);
+    if (!Number.isInteger(n) || n < 1 || n > N_MONTHS_MAX) return { ok: false, error: `Spread over 1 to ${N_MONTHS_MAX} months` };
+    if (typeof p.start_period !== 'string' || !PERIOD.test(p.start_period)) return { ok: false, error: 'Choose the month' };
+    const note = typeof p.note === 'string' && p.note.trim() ? p.note.trim().slice(0, TREATMENT_NOTE_MAX) : null;
+    parts.push({ share, report_line: line, pv_share: pv, start_period: p.start_period, n_months: n, ...(p.this_month === true ? { this_month: true } : {}), note });
+  }
+  const sum = parts.reduce((a, p) => a + p.share, 0);
+  if (Math.abs(sum - 1) > 0.001) return { ok: false, error: 'The parts must add up to 100%' };
+  return { ok: true, value: parts };
+}
+
+/** Month-by-month PV / VB / not-in-P&L amounts of a treatment applied to `total`. */
+export function previewTreatment(parts: TreatmentPart[], total: number): { month: string; pv: number; vb: number; excluded: number }[] {
+  const by = new Map<string, { pv: number; vb: number; excluded: number }>();
+  for (const p of parts) {
+    const y = Number(p.start_period.slice(0, 4));
+    const m = Number(p.start_period.slice(5, 7));
+    const each = (total * p.share) / p.n_months;
+    for (let i = 0; i < p.n_months; i++) {
+      const month = ym(y, m + i);
+      const cur = by.get(month) ?? { pv: 0, vb: 0, excluded: 0 };
+      if (p.report_line === EXCLUDED_LINE) cur.excluded += each;
+      else { cur.pv += each * p.pv_share; cur.vb += each * (1 - p.pv_share); }
+      by.set(month, cur);
+    }
+  }
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, pv: round2(v.pv), vb: round2(v.vb), excluded: round2(v.excluded) }));
+}
+
+/** Current ledger lines → month-by-month PV / VB (VB side = the Varese Basketball lines). */
+export function previewLines(lines: { month: string; report_line: string | null; amount: number }[]) {
+  const by = new Map<string, { pv: number; vb: number; excluded: number }>();
+  for (const l of lines) {
+    const cur = by.get(l.month) ?? { pv: 0, vb: 0, excluded: 0 };
+    if (!l.report_line || l.report_line === EXCLUDED_LINE) cur.excluded += Number(l.amount) || 0;
+    else if (VB_REPORT_LINES.includes(l.report_line)) cur.vb += Number(l.amount) || 0; else cur.pv += Number(l.amount) || 0;
+    by.set(l.month, cur);
+  }
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([month, v]) => ({ month, pv: round2(v.pv), vb: round2(v.vb), excluded: round2(v.excluded) }));
+}
+
+/** First day of a YYYY-MM month. */
+export const periodOf = (month: string) => `${month.slice(0, 7)}-01`;
+const ymOf = (period: string) => period.slice(0, 7);
+const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+
+/**
+ * Pre-fill the booking form from the current ledger lines: one part with the
+ * main (PV-side) report line, the PV share and the months the lines cover.
+ * No lines at all = not in the P&L.
+ */
+export function treatmentFromLines(
+  lines: { period?: string | null; report_line?: string | null; amount?: number | string | null }[],
+  fallback: { bookedMonth: string; reportLine?: string | null },
+): TreatmentPart[] {
+  const real = lines.filter(l => l.period && Number(l.amount));
+  const start = periodOf(fallback.bookedMonth);
+  if (!real.length) return [{ share: 1, report_line: lines.length ? EXCLUDED_LINE : (fallback.reportLine ?? ''), pv_share: 1, start_period: start, n_months: 1 }];
+  let pv = 0; let vb = 0;
+  const byLine = new Map<string, number>();
+  for (const l of real) {
+    const a = Math.abs(Number(l.amount));
+    if (l.report_line && VB_REPORT_LINES.includes(l.report_line)) vb += a;
+    else { pv += a; if (l.report_line) byLine.set(l.report_line, (byLine.get(l.report_line) ?? 0) + a); }
+  }
+  const line = [...byLine].sort((x, y) => y[1] - x[1])[0]?.[0] ?? fallback.reportLine ?? '';
+  const periods = [...new Set(real.map(l => ymOf(String(l.period))))].sort();
+  return [{
+    share: 1, report_line: line, pv_share: pv + vb ? round2(pv / (pv + vb)) : 1,
+    start_period: periodOf(periods[0]), n_months: Math.min(N_MONTHS_MAX, monthsBetween(periods[0], periods[periods.length - 1]) + 1),
+  }];
+}
+
+const MONTH_NAMES: [RegExp, number][] = [
+  [/\b(january|gennaio)\b/, 1], [/\b(february|febbraio)\b/, 2], [/\b(march|marzo)\b/, 3], [/\b(april|aprile)\b/, 4],
+  [/\b(may|maggio)\b/, 5], [/\b(june|giugno)\b/, 6], [/\b(july|luglio)\b/, 7], [/\b(august|agosto)\b/, 8],
+  [/\b(september|settembre)\b/, 9], [/\b(october|ottobre)\b/, 10], [/\b(november|novembre)\b/, 11], [/\b(december|dicembre)\b/, 12],
+];
+
+/**
+ * Best-effort reading of a preset answer into the form ("80% VB / 20% PV" →
+ * 20% PV, "November" → that month of the season, "All marketing material" →
+ * Marketing, "spread Sep–Jun" → 10 months from September). Parts it can't read
+ * are left as they were; the user sees the result and can edit it.
+ */
+export function treatmentFromPreset(option: string, current: TreatmentPart[], ctx: { bookedMonth: string; reportLines: readonly string[] }): TreatmentPart[] {
+  const o = norm(option);
+  const season = seasonStart(ctx.bookedMonth);
+  let pv: number | null = null;
+  const pvPct = o.match(/(\d{1,3})\s*% pv\b/) ?? o.match(/\bpv (\d{1,3})\s*%/);
+  const vbPct = o.match(/(\d{1,3})\s*% vb\b/) ?? o.match(/\bvb (\d{1,3})\s*%/);
+  if (pvPct) pv = Number(pvPct[1]) / 100;
+  else if (vbPct) pv = 1 - Number(vbPct[1]) / 100;
+  else if (/\b(all|only|tutto|solo) vb\b|\bvb only\b/.test(o)) pv = 0;
+  else if (/\b(all|only|tutto|solo) pv\b|\bpv only\b/.test(o)) pv = 1;
+  else if (/\b50 ?50\b|\bhalf\b|\bmeta\b/.test(o)) pv = 0.5;
+  if (pv !== null && (pv < 0 || pv > 1)) pv = null;
+
+  let timing: { start_period: string; n_months: number } | null = null;
+  if (/\bsep\w* (jun|giu)\w*|\b10 (months|mesi)\b/.test(o)) timing = { start_period: `${season}-09-01`, n_months: 10 };
+  else if (/\bjul\w* (jun|giu)\w*|\blug\w* giu\w*|\b12 (months|mesi)\b|\bwhole season\b|\bintera stagione\b/.test(o)) timing = { start_period: `${season}-07-01`, n_months: 12 };
+  else {
+    const hit = MONTH_NAMES.find(([re]) => re.test(o));
+    if (hit) { const m = hit[1]; timing = { start_period: `${m >= 7 ? season : season + 1}-${String(m).padStart(2, '0')}-01`, n_months: 1 }; }
+  }
+
+  let line: string | null = null;
+  if (/\bnot in the p ?l\b|\bexclude\b|\bnon (va )?nel p ?l\b|\bescludi\b/.test(o)) line = EXCLUDED_LINE;
+  else {
+    const hits = ctx.reportLines.filter(l => new RegExp(`(^| )${norm(l)}( |$)`).test(o));
+    line = hits.sort((a, b) => b.length - a.length)[0] ?? null;
+  }
+  return current.map(p => ({
+    ...p,
+    ...(pv !== null ? { pv_share: pv } : {}),
+    ...(timing ? { ...timing, this_month: false } : {}),
+    ...(line ? { report_line: line } : {}),
+  }));
+}
+
+/** Same booking (shares, lines, units, months)? Notes and the this-month flag don't count. */
+export function sameTreatment(a: TreatmentPart[], b: TreatmentPart[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((p, i) => Math.abs(p.share - b[i].share) < 0.0005 && p.report_line === b[i].report_line
+    && Math.abs(p.pv_share - b[i].pv_share) < 0.0005 && p.start_period === b[i].start_period && p.n_months === b[i].n_months);
 }
 
 /** What a previous decision answered, to pre-fill "Change this decision". */

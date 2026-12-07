@@ -712,7 +712,7 @@ test('published months need an explicit confirmation on every write', async () =
   }, store);
 });
 
-test('a pending decision shows "Decided · being applied" instead of the amber changed state', () => {
+test('a pending decision shows "Waiting for the assistant" instead of the amber changed state', () => {
   // Effective status: pending decision + not reviewed → 'decided' (never changed_since_review).
   assert.match(BK_EFFECTIVE_VIEW, /IF\(pd\.pending_decision_id IS NOT NULL AND s\.review_status != 'reviewed', 'decided', s\.review_status\) AS review_status/);
   assert.match(BK_EFFECTIVE_VIEW, /l\.status = 'pending_apply'/);
@@ -722,4 +722,278 @@ test('a pending decision shows "Decided · being applied" instead of the amber c
   assert.equal(caseState({ n_open: 2, n_left: 0, n_decided: 0, last_decision_status: 'needs_info' }), 'open');
   assert.equal(caseState({ n_open: 0, n_left: 0, n_decided: 0, last_decision_status: 'applied' }), 'done');
   assert.equal(caseState({ n_open: 1, n_left: 1, n_decided: 0, last_decision_status: null }), 'open');
+});
+
+// ---------------------------------------------------------------- Immediate ledger changes (bk_treatments)
+import {
+  buildTreatmentInsert, buildTreatmentWithdrawInsert, buildDecisionReviewInsert, isTreatable, BK_TREATMENTS_TABLE,
+} from '../server/bookkeepingTreatments.ts';
+import { validateTreatment, previewTreatment, EXCLUDED_LINE } from '../src/components/bookkeeping/decisionRules.ts';
+import { createFinanceLedgerCache } from '../server/financeLedger.ts';
+
+const TCASE = { case_key: 'tcase', opinion_kind: 'doubt', booked_month: '2026-11', company: 'PV', counterparty: 'SYN', xero_account: '400', account_name: 'Syn', report_lines: 'Marketing', business_units: 'PV', question: 'Where?', options: JSON.stringify(['Leave it 100% PV', 'Move to Travel']), suggested_option: null, amount_booked: 1000, n_movements: 3, n_open: 3 };
+const TSIM = { case_key: 'tsim', opinion_kind: 'doubt', booked_month: '2026-10', amount_booked: 200, n_movements: 1, n_open: 1 };
+const TMEMBERS = { tcase: ['J-1', 'J-2', 'L-3'], tsim: ['J-4'] };
+const TBASE = { 'J-1': 600, 'J-2': 300, 'L-3': 100, 'J-4': 200 };
+
+/**
+ * Store that mirrors bk_treatments → bk_movement_lines: the latest treatment row
+ * per movement (by insert order) wins; 'withdrawn' restores the original line.
+ */
+function makeTreatmentStore() {
+  const s = makeStore();
+  let clock = 0;
+  const at = () => new Date(Date.UTC(2026, 11, 7, 0, 0, ++clock)).toISOString();
+  Object.assign(s, {
+    order: [], treatments: [], log: [], reviewLog: [], failNext: null,
+    existingKeys: async keys => keys.filter(k => k in TBASE),
+    movementMonths: async keys => (keys.includes('J-4') ? ['2026-10', '2026-11'] : ['2026-11']),
+    caseByKey: async k => ({ tcase: TCASE, tsim: TSIM })[k] ?? null,
+    caseMemberKeys: async keys => new Map(keys.filter(k => TMEMBERS[k]).map(k => [k, TMEMBERS[k]])),
+    caseMovements: async k => (TMEMBERS[k] ?? []).map(m => ({ movement_key: m, amount_booked: TBASE[m] })),
+    similarCases: async k => (k === 'tcase' ? [TSIM] : []),
+    reportLines: async () => [{ report_line: 'Marketing', statement_section: 'SG&A' }, { report_line: 'Travel', statement_section: 'SG&A' }],
+    latestT(k) { return s.treatments.filter(t => t.movement_key === k).at(-1) ?? null; },
+    linesOf(k) {
+      const l = s.latestT(k);
+      if (!l || l.status === 'withdrawn') return [{ movement_key: k, month: '2026-11', report_line: 'Marketing', amount: TBASE[k] }];
+      return s.treatments.filter(t => t.decision_id === l.decision_id && t.movement_key === k).flatMap(t => {
+        const out = [];
+        for (let i = 0; i < t.n_months; i++) {
+          const d = new Date(Date.UTC(Number(t.start_period.slice(0, 4)), Number(t.start_period.slice(5, 7)) - 1 + i, 1));
+          out.push({ movement_key: k, month: d.toISOString().slice(0, 7), report_line: t.report_line === EXCLUDED_LINE ? null : t.report_line, amount: (TBASE[k] * t.share) / t.n_months, decision_id: t.decision_id });
+        }
+        return out;
+      });
+    },
+    ledgerLines: async keys => keys.flatMap(k => s.linesOf(k)),
+    baseLines: async keys => keys.map(k => ({ movement_key: k, month: '2026-11', report_line: 'Marketing', amount: TBASE[k] })),
+    async activeTreatments(keys) {
+      return keys.flatMap(k => { const l = s.latestT(k); return l && l.status === 'active' ? s.treatments.filter(t => t.decision_id === l.decision_id && t.movement_key === k) : []; });
+    },
+    async insertTreatments(id, keys, parts, by) {
+      s.order.push(['treatments', id]);
+      if (s.failNext === 'ledger') { s.failNext = null; const e = new Error('boom'); e.code = 'synthetic'; throw e; }
+      if (s.treatments.some(t => t.decision_id === id)) return 0; // NOT EXISTS on decision_id
+      const ok = keys.filter(k => k.startsWith('J-'));
+      for (const k of ok) parts.forEach((p, i) => s.treatments.push({ decision_id: id, movement_key: k, part_no: i + 1, ...p, status: 'active', decided_by: by, decided_at: at() }));
+      return ok.length * parts.length;
+    },
+    treatmentExists: async id => s.treatments.some(t => t.decision_id === id),
+    async withdrawTreatments(newId, target, keys, by) {
+      s.order.push(['withdrawTreatments', newId, target]);
+      const gov = keys.filter(k => s.latestT(k)?.decision_id === target && s.latestT(k)?.status === 'active');
+      for (const k of gov) s.treatments.push({ decision_id: newId, movement_key: k, part_no: 1, share: 1, report_line: null, status: 'withdrawn', decided_by: by, decided_at: at() });
+      return gov.length;
+    },
+    async insertDecisions(rows) {
+      s.order.push(['decisions', rows.map(r => r.decisionId)]);
+      if (s.failNext === 'decision') { s.failNext = null; throw new Error('boom'); }
+      for (const r of rows) if (!s.log.some(x => x.decision_id === r.decisionId)) s.log.push({ decision_id: r.decisionId, case_key: r.caseKey, movement_keys: r.movementKeys, status: r.status ?? 'pending_apply', proposed_treatment: r.proposedTreatment, decided_by: r.decidedBy, decided_at: at(), applied_note: r.appliedNote ?? null });
+      return rows.length;
+    },
+    async insertDecisionReviews(keys, status, by, comment) {
+      s.order.push(['reviews', status, comment]);
+      // The hash is read when the review is written: after the treatment insert.
+      let n = 0;
+      for (const k of keys) {
+        if (s.reviewLog.some(r => r.movement_key === k && r.comment === comment && r.status === status)) continue;
+        s.reviewLog.push({ movement_key: k, status, by, comment, hash: JSON.stringify(s.linesOf(k)) }); n++;
+      }
+      return n;
+    },
+    async markDecision(id, status, by, note) { s.order.push(['mark', id, status]); const l = s.log.filter(x => x.decision_id === id).at(-1); s.log.push({ ...l, status, decided_by: by, applied_note: note, decided_at: at() }); return 1; },
+    decisionById: async id => { const l = s.log.filter(x => x.decision_id === id).at(-1); return l ? { ...l, scope: 'whole_case', booked_month: '2026-11' } : null; },
+    reopenTagged: async () => 0,
+    withdrawDecision: async () => 1,
+  });
+  return s;
+}
+
+async function withTreatmentApp(fn, store = makeTreatmentStore()) {
+  let n = 0;
+  const cleared = { n: 0 };
+  const app = express(); app.use(express.json());
+  registerBookkeepingRoutes(app, {
+    store, newId: () => `00000000-${String(++n).padStart(4, '0')}`, clearLedgerCache: () => { cleared.n++; },
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['bookkeeping'] } : null),
+    getUserByEmail: async e => USERS[e] ?? null, getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [], getUserNamesByEmails: async () => ({}),
+  });
+  const server = app.listen(0);
+  try { await fn(`http://127.0.0.1:${server.address().port}`, store, cleared); } finally { server.close(); }
+}
+const TRAVEL = { parts: [{ share: 1, report_line: 'Travel', pv_share: 1, start_period: '2026-11-01', n_months: 1 }] };
+
+test('treatment validation: shares sum to 1, months 1–60, known line or EXCLUDED, PV 0–1', () => {
+  const lines = ['Marketing', 'Travel'];
+  const part = { share: 1, report_line: 'Travel', pv_share: 1, start_period: '2026-11-01', n_months: 1 };
+  assert.equal(validateTreatment({ parts: [part] }, lines).ok, true);
+  assert.equal(validateTreatment({ parts: [{ ...part, share: 0.6 }, { ...part, share: 0.4004 }] }, lines).ok, true, '±0.001 tolerance');
+  assert.equal(validateTreatment({ parts: [{ ...part, share: 0.6 }, { ...part, share: 0.3 }] }, lines).error, 'The parts must add up to 100%');
+  assert.equal(validateTreatment({ parts: [{ ...part, report_line: 'Nope' }] }, lines).error, 'Unknown report line');
+  assert.equal(validateTreatment({ parts: [{ ...part, report_line: EXCLUDED_LINE }] }, lines).ok, true);
+  assert.equal(validateTreatment({ parts: [{ ...part, n_months: 61 }] }, lines).ok, false);
+  assert.equal(validateTreatment({ parts: [{ ...part, n_months: 0 }] }, lines).ok, false);
+  assert.equal(validateTreatment({ parts: [{ ...part, pv_share: 1.2 }] }, lines).ok, false);
+  assert.equal(validateTreatment({ parts: Array(5).fill({ ...part, share: 0.2 }) }, lines).ok, false, 'at most 4 parts');
+  // Preview: 10 months Sep–Jun, 80/20.
+  const p = previewTreatment([{ ...part, start_period: '2026-09-01', n_months: 10, pv_share: 0.8 }], 1000);
+  assert.equal(p.length, 10); assert.deepEqual([p[0].month, p[9].month, p[0].pv, p[0].vb], ['2026-09', '2027-06', 80, 20]);
+  // SQL: append-only, parameterised, only 'J-' keys, idempotent on the decision id.
+  const q = buildTreatmentInsert("d1' --", ["J-1", "L-2"], [part], 'u@x', null);
+  assert.match(q.query, new RegExp(`^INSERT INTO ${BK_TREATMENTS_TABLE.replace(/[.`]/g, '\\$&')}`));
+  assert.match(q.query, /STARTS_WITH\(k, 'J-'\)/); assert.match(q.query, /NOT EXISTS \(SELECT 1 FROM .* t WHERE t\.decision_id = @decisionId\)/);
+  assert.doesNotMatch(q.query, /UPDATE|DELETE|' --/);
+  const w = buildTreatmentWithdrawInsert('n1', 'd1', ['J-1'], 'u@x');
+  assert.match(w.query, /'withdrawn'/); assert.doesNotMatch(w.query, /UPDATE|DELETE/);
+  assert.deepEqual([isTreatable('J-1'), isTreatable('L-1')], [true, false]);
+});
+
+test('a structured decision changes the ledger now: treatments → applied decision → reviews (hash after the insert) → caches', async () => {
+  await withTreatmentApp(async (base, store, cleared) => {
+    // Bad share or unknown line → 400, nothing written.
+    let res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: { parts: [{ ...TRAVEL.parts[0], share: 0.5 }] } });
+    assert.equal(res.status, 400);
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: { parts: [{ ...TRAVEL.parts[0], report_line: 'Unknown line' }] } });
+    assert.equal((await res.json()).message, 'Unknown report line');
+    assert.equal(store.order.length, 0);
+
+    const before = await store.ledgerLines(['J-1', 'J-2']);
+    assert.deepEqual([...new Set(before.map(l => l.report_line))], ['Marketing']);
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', freeText: 'Team travel', treatment: TRAVEL });
+    const r = await res.json();
+    assert.equal(res.status, 200, r.message);
+    assert.equal(r.applied, true);
+    assert.deepEqual([r.appliedMovements, r.pendingMovements], [2, 1]);
+    // The lines changed, and the response carries before/after.
+    assert.deepEqual([...new Set((await store.ledgerLines(['J-1', 'J-2'])).map(l => l.report_line))], ['Travel']);
+    assert.deepEqual(r.change.before.lines, [{ report_line: 'Marketing', amount: 900 }]);
+    assert.deepEqual(r.change.after.lines, [{ report_line: 'Travel', amount: 900 }]);
+    // Order a → b → c; 'L-' goes to the assistant as pending_apply.
+    const [applied, pending] = r.decisionIds;
+    assert.deepEqual(store.order.map(o => o[0]), ['treatments', 'decisions', 'reviews']);
+    assert.deepEqual(store.log.map(x => [x.decision_id, x.status, x.movement_keys]), [[applied, 'applied', ['J-1', 'J-2']], [pending, 'pending_apply', ['L-3']]]);
+    assert.equal(store.log[0].proposed_treatment.ledger, 'bk_treatments');
+    assert.equal(store.reviewLog.length, 2);
+    for (const rv of store.reviewLog) {
+      assert.equal(rv.comment, `decision ${applied}`);
+      assert.equal(rv.status, 'reviewed');
+      assert.match(rv.hash, /Travel/, 'hash re-read after the treatment insert');
+    }
+    assert.ok(cleared.n >= 1, 'finance ledger cache cleared');
+    // The review SQL reads the hash from the status view inside the INSERT (never from the client).
+    const rq = buildDecisionReviewInsert(['J-1'], 'reviewed', 'u@x', 'decision d1');
+    assert.match(rq.query, /m\.treatment_hash/); assert.doesNotMatch(JSON.stringify(rq.params), /hash/);
+    // Current treatment for the form: one shared active decision.
+    const cur = await (await get(base, '/api/bookkeeping/treatment/current?case=tcase', G)).json();
+    assert.deepEqual([cur.treatable, cur.notTreatable, cur.activeDecisionId, cur.activeParts[0].report_line], [2, 1, applied, 'Travel']);
+  });
+});
+
+test('"Put it back" restores the original lines with a new decision; "Change" appends a new active treatment', async () => {
+  await withTreatmentApp(async (base, store) => {
+    const first = (await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL })).json()).decisionIds[0];
+    // Change this decision: 50/50 PV/VB over 10 months, superseding the first.
+    const changed = { parts: [{ share: 1, report_line: 'Travel', pv_share: 0.5, start_period: '2026-09-01', n_months: 10 }] };
+    const r2 = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: changed, supersedes: first })).json();
+    const second = r2.decisionIds[0];
+    assert.equal(store.treatments.filter(t => t.decision_id === first).length, 2, 'old treatment rows kept');
+    assert.equal(store.latestT('J-1').decision_id, second);
+    assert.equal((await store.ledgerLines(['J-1'])).length, 10);
+    assert.equal(store.log.filter(x => x.decision_id === first).at(-1).status, 'withdrawn');
+    // Put it back as it was.
+    store.order.length = 0;
+    const res = await postJ(base, `/api/bookkeeping/decisions/${second}/withdraw`, G, {});
+    const w = await res.json();
+    assert.equal(res.status, 200, w.message);
+    assert.deepEqual([w.reverted, w.applied], [true, true]);
+    assert.deepEqual(store.order.map(o => o[0]), ['withdrawTreatments', 'decisions', 'mark', 'reviews']);
+    assert.deepEqual(await store.ledgerLines(['J-1', 'J-2']), [
+      { movement_key: 'J-1', month: '2026-11', report_line: 'Marketing', amount: 600 },
+      { movement_key: 'J-2', month: '2026-11', report_line: 'Marketing', amount: 300 },
+    ], 'original treatment restored');
+    assert.equal(store.log.find(x => x.decision_id === w.decisionId).status, 'applied');
+    assert.equal(store.log.filter(x => x.decision_id === second).at(-1).status, 'withdrawn');
+    assert.deepEqual(store.reviewLog.slice(-2).map(x => [x.status, x.comment]), [['unreviewed', `decision ${w.decisionId}`], ['unreviewed', `decision ${w.decisionId}`]]);
+    assert.equal(store.treatments.filter(t => t.decision_id === second).length, 2, 'nothing deleted');
+  });
+});
+
+test('a failed step after the ledger change returns Retry ids; retrying is idempotent on the decision id', async () => {
+  await withTreatmentApp(async (base, store) => {
+    store.failNext = 'decision';
+    let res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL });
+    let j = await res.json();
+    assert.equal(res.status, 503);
+    assert.deepEqual([j.code, j.step], ['apply_incomplete', 'decision']);
+    const ids = j.decisionIds;
+    assert.equal(store.treatments.length, 2);
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL, retryIds: ids });
+    j = await res.json();
+    assert.equal(res.status, 200, j.message);
+    assert.deepEqual(j.decisionIds, ids);
+    assert.equal(store.treatments.length, 2, 'treatments not written twice');
+    assert.equal(store.log.filter(x => x.status === 'applied').length, 1);
+    // A failure on the ledger step itself.
+    store.failNext = 'ledger';
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL });
+    assert.deepEqual([(await res.json()).code, res.status], ['apply_failed', 503]);
+  });
+});
+
+test('immediate changes: permissions, published-month confirmation, similar cases and text-only answers', async () => {
+  const store = makeTreatmentStore();
+  store.published = '2026-10';
+  await withTreatmentApp(async (base, s, cleared) => {
+    // Without the explicit permission nothing is read or written.
+    for (const u of [null, 'admin@example.invalid', 'full@example.invalid', 'external@example.invalid']) {
+      const res = await postJ(base, '/api/bookkeeping/decisions', u, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL, alsoSimilar: true });
+      assert.ok([401, 403].includes(res.status), String(u));
+      assert.ok([401, 403].includes((await get(base, '/api/bookkeeping/treatment/current?case=tcase', u)).status));
+    }
+    assert.equal(s.order.length, 0);
+    // Similar case in October (published): 409 first, then applied immediately once confirmed.
+    const body = { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL, alsoSimilar: true };
+    let res = await postJ(base, '/api/bookkeeping/decisions', G, body);
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).code, 'published_month');
+    assert.equal(s.order.length, 0, 'nothing written before confirming');
+    res = await postJ(base, '/api/bookkeeping/decisions', G, { ...body, confirmPublished: true });
+    const r = await res.json();
+    assert.equal(res.status, 200, r.message);
+    assert.equal(s.latestT('J-4').report_line, 'Travel', 'similar case applied now');
+    assert.equal(s.latestT('J-4').start_period, '2026-11-01');
+    // "This month" follows each case's own booked month.
+    const thisMonth = { parts: [{ ...TRAVEL.parts[0], this_month: true }] };
+    await postJ(base, '/api/bookkeeping/decisions', G, { ...body, treatment: thisMonth, confirmPublished: true });
+    assert.equal(s.latestT('J-4').start_period, '2026-10-01');
+    // Text only: pending for the assistant, ledger untouched.
+    const n = s.treatments.length;
+    const t = await (await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', freeText: 'Ask the accountant' })).json();
+    assert.equal(t.applied, undefined);
+    assert.equal(s.treatments.length, n);
+    assert.equal(s.log.at(-1).status, 'pending_apply');
+    // Treatment together with split/timing is refused.
+    assert.equal((await postJ(base, '/api/bookkeeping/decisions', G, { caseKey: 'tcase', scope: 'whole_case', treatment: TRAVEL, timing: { kind: 'one_month', month: '2026-11' } })).status, 400);
+    assert.ok(cleared.n >= 2);
+  }, store);
+});
+
+test('the finance ledger cache can be cleared, and an in-flight read does not refill it', async () => {
+  let calls = 0;
+  let release;
+  const load = createFinanceLedgerCache(async () => { calls++; if (calls === 1) await new Promise(r => { release = r; }); return [calls]; }, 60_000);
+  const first = load();
+  await new Promise(r => setTimeout(r, 5));
+  load.clear();
+  release();
+  await first;
+  const second = await load();
+  assert.equal(calls, 2, 'stale in-flight result was not cached');
+  assert.deepEqual(second.rows, [2]);
+  await load();
+  assert.equal(calls, 2, 'cached again');
+  load.clear();
+  await load();
+  assert.equal(calls, 3);
 });

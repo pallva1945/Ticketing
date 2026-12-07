@@ -30,7 +30,9 @@ const EFF_COUNTS = (where: string) => `(SELECT cm.case_key,
     COUNTIF(e.review_status = 'decided') AS n_decided
   FROM ${BK_CASE_MEMBERS_VIEW} cm JOIN ${BK_EFFECTIVE_VIEW} e ON e.movement_key = cm.movement_key
   ${where} GROUP BY cm.case_key)`;
-const CASE_EXTRA = `IFNULL(eff.n_left, 0) AS n_left, IFNULL(eff.n_decided, 0) AS n_decided, ld.applied_note AS last_applied_note`;
+const CASE_EXTRA = `IFNULL(eff.n_left, 0) AS n_left, IFNULL(eff.n_decided, 0) AS n_decided, ld.applied_note AS last_applied_note,
+  JSON_VALUE(ld.proposed_treatment, '$.ledger') AS last_ledger, TO_JSON_STRING(JSON_QUERY(ld.proposed_treatment, '$.change')) AS last_change,
+  ld.applied_at AS last_applied_at`;
 const CASE_JOINS = (where: string) => `LEFT JOIN ${EFF_COUNTS(where)} eff ON eff.case_key = c.case_key
 LEFT JOIN ${BK_DECISIONS_LATEST} ld ON ld.decision_id = c.last_decision_id`;
 const AMOUNT = 'ABS(CAST(COALESCE(c.amount_booked, c.ledger_amount, 0) AS FLOAT64))';
@@ -128,6 +130,9 @@ export interface DecisionRow {
   split: unknown;
   proposedTreatment: unknown;
   decidedBy: string;
+  /** 'applied' when the ledger was changed in the same request (bk_treatments). */
+  status?: 'pending_apply' | 'applied';
+  appliedNote?: string | null;
 }
 
 /**
@@ -149,14 +154,19 @@ export function buildDecisionInsert(rows: DecisionRow[]) {
     params[`split${i}`] = r.split ? JSON.stringify(r.split) : '';
     params[`treatment${i}`] = r.proposedTreatment ? JSON.stringify(r.proposedTreatment) : '';
     params[`by${i}`] = r.decidedBy;
+    params[`applied${i}`] = r.status === 'applied' ? 'applied' : '';
+    params[`note${i}`] = (r.appliedNote ?? '').slice(0, 500);
+    // Guarded by the id, so a Retry never writes the same decision twice.
     return `SELECT @id${i}, NULLIF(@case${i}, ''),
   ARRAY(SELECT k FROM UNNEST(@keys${i}) k WHERE k IN (SELECT movement_key FROM ${BK_STATUS_VIEW})),
   @scope${i}, NULLIF(@question${i}, ''), NULLIF(@chosen${i}, ''), NULLIF(@free${i}, ''),
   IF(@split${i} = '', NULL, PARSE_JSON(@split${i})), IF(@treatment${i} = '', NULL, PARSE_JSON(@treatment${i})),
-  'pending_apply', @by${i}, CURRENT_TIMESTAMP()`;
+  IF(@applied${i} = 'applied', 'applied', 'pending_apply'), @by${i}, CURRENT_TIMESTAMP(),
+  IF(@applied${i} = 'applied', CURRENT_TIMESTAMP(), NULL), NULLIF(@note${i}, '')
+FROM (SELECT 1) WHERE NOT EXISTS (SELECT 1 FROM ${BK_DECISIONS_TABLE} x WHERE x.decision_id = @id${i})`;
   });
   return {
-    query: `INSERT INTO ${BK_DECISIONS_TABLE} (decision_id, case_key, movement_keys, scope, question, chosen_option, free_text, split, proposed_treatment, status, decided_by, decided_at)
+    query: `INSERT INTO ${BK_DECISIONS_TABLE} (decision_id, case_key, movement_keys, scope, question, chosen_option, free_text, split, proposed_treatment, status, decided_by, decided_at, applied_at, applied_note)
 ${selects.join('\nUNION ALL\n')}`,
     params,
   };
@@ -213,6 +223,22 @@ SELECT l.decision_id, l.case_key, l.movement_keys, l.scope, l.question, l.chosen
 FROM (${LATEST}) l
 WHERE l.decision_id = @decisionId AND l.status IN ('pending_apply', 'needs_info')`,
     params: { decisionId, by, note: note.slice(0, 500) },
+  };
+}
+
+/**
+ * Append a status row ('withdrawn') to a decision whatever its current status,
+ * e.g. an applied decision that was put back or replaced. Skips if the latest
+ * row already has that status.
+ */
+export function buildDecisionStatusInsert(decisionId: string, status: 'withdrawn', by: string, note: string) {
+  return {
+    query: `INSERT INTO ${BK_DECISIONS_TABLE} (decision_id, case_key, movement_keys, scope, question, chosen_option, free_text, split, proposed_treatment, status, decided_by, decided_at, applied_at, applied_note)
+SELECT l.decision_id, l.case_key, l.movement_keys, l.scope, l.question, l.chosen_option, l.free_text, l.split, l.proposed_treatment,
+  @status, @by, CURRENT_TIMESTAMP(), l.applied_at, @note
+FROM (${LATEST}) l
+WHERE l.decision_id = @decisionId AND l.status != @status`,
+    params: { decisionId, status, by, note: note.slice(0, 500) },
   };
 }
 

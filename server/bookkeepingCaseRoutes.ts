@@ -3,7 +3,11 @@ import type express from 'express';
 import type { BookkeepingUser } from './bookkeepingAccess';
 import type { BookkeepingStore } from './bookkeepingStore';
 import { BK_CASE_APPROVE_LIMIT, type DecisionRow } from './bookkeepingCases';
-import { DECISION_SCOPES, keepsTreatment, parseOptions, validateAnswer, type DecisionScope } from '../src/components/bookkeeping/decisionRules';
+import {
+  DECISION_SCOPES, keepsTreatment, parseOptions, periodOf, previewLines, validateAnswer, validateTreatment,
+  type DecisionScope, type TreatmentPart,
+} from '../src/components/bookkeeping/decisionRules';
+import { isTreatable } from './bookkeepingTreatments';
 
 type Guarded = (handler: (req: express.Request, res: express.Response, user: BookkeepingUser) => Promise<void>) => express.RequestHandler;
 
@@ -52,6 +56,28 @@ export function makePublishedGuard(store: Pick<BookkeepingStore, 'publishedThrou
   };
 }
 
+/** Month-by-month PV / VB of ledger lines (summed over movements). */
+const monthly = (rows: Record<string, unknown>[]) => previewLines(rows.map(r => ({ month: String(r.month ?? ''), report_line: r.report_line == null ? null : String(r.report_line), amount: Number(r.amount ?? 0) })));
+/** Per report line totals (before/after lists). */
+const byLine = (rows: Record<string, unknown>[]) => {
+  const m = new Map<string, number>();
+  for (const r of rows) { const k = r.report_line == null ? '' : String(r.report_line); m.set(k, (m.get(k) ?? 0) + Number(r.amount ?? 0)); }
+  return [...m].map(([report_line, amount]) => ({ report_line, amount: Math.round(amount * 100) / 100 })).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+};
+const ledgerChange = (before: Record<string, unknown>[], after: Record<string, unknown>[]) => ({
+  before: { lines: byLine(before), months: monthly(before) }, after: { lines: byLine(after), months: monthly(after) },
+});
+const parseJson = (v: unknown): Record<string, any> => {
+  if (v && typeof v === 'object') return v as Record<string, any>;
+  if (typeof v !== 'string' || !v) return {};
+  try { const x = JSON.parse(v); return x && typeof x === 'object' ? x : {}; } catch { return {}; }
+};
+/** Decisions written by this app straight into bk_treatments (not by the assistant). */
+export const isImmediate = (d: Record<string, unknown> | null | undefined) => !!d && parseJson(d.proposed_treatment).ledger === 'bk_treatments';
+/** Review comment of an immediate decision (exact match, so reopen never hits another id). */
+export const decisionTag = (id: string) => `decision ${id}`;
+export const APPLY_INCOMPLETE = 'The ledger was changed, but saving the decision did not finish. Retry to complete it.';
+
 /** Cases arrive with options as JSON text; the client gets a clean array. */
 export function presentCase(row: Record<string, unknown>) {
   return { ...row, options: parseOptions(row.options), amount: amountOf(row) };
@@ -64,6 +90,19 @@ export function presentCase(row: Record<string, unknown>) {
 export function registerCaseRoutes(app: express.Application, ctx: CaseRouteContext) {
   const { store, guarded, fail, published } = ctx;
   const newId = ctx.newId ?? (() => crypto.randomUUID());
+
+  /**
+   * "Change this decision": the old one is never edited. Pending → 'withdrawn' row;
+   * applied in Bookkeeping → 'withdrawn' row "Replaced by" (its ledger rows are
+   * superseded by the newer treatment). Movements it had marked reviewed reopen.
+   */
+  const replacePrevious = async (previous: Record<string, unknown>, id: string, by: string, email: string) => {
+    const note = `Replaced by ${by}`;
+    if (previous.status === 'pending_apply' || previous.status === 'needs_info') await store.withdrawDecision(id, email, note);
+    else if (previous.status === 'applied' && isImmediate(previous)) await store.markDecision(id, 'withdrawn', email, note);
+    await store.reopenTagged(`decision:${id}`, email, `Replaced by decision ${by}`);
+    if (isImmediate(previous)) await store.reopenTagged(decisionTag(id), email, `Replaced by decision ${by}`);
+  };
 
   const withDecidedNames = async (rows: Record<string, unknown>[]) => {
     const emails = [...new Set(rows.flatMap(r => [r.decided_by, r.status_by]).filter((e): e is string => typeof e === 'string' && e.includes('@')))];
@@ -126,6 +165,45 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
     } catch (error) { fail(res, 'similar cases', error); }
   }));
 
+  app.get('/api/bookkeeping/report-lines', guarded(async (_req, res) => {
+    try { res.json({ success: true, lines: await store.reportLines() }); }
+    catch (error) { fail(res, 'report lines', error); }
+  }));
+
+  /**
+   * What the booking form starts from: the current ledger lines of a case (or of
+   * some of its movements), the active Bookkeeping treatment if they all share
+   * one, and how many movements can't be re-treated here ('L-' keys).
+   */
+  app.get('/api/bookkeeping/treatment/current', guarded(async (req, res) => {
+    const q = req.query as Record<string, unknown>;
+    const caseKey = key(q.case);
+    const listed = typeof q.keys === 'string' ? [...new Set(q.keys.split(',').map(key).filter((k): k is string => !!k))] : [];
+    if (!caseKey && !listed.length) return bad(res, 'Choose a case or movements');
+    if (listed.length > 500) return bad(res, 'Too many movements');
+    try {
+      let keys = listed;
+      if (caseKey) {
+        const members = (await store.caseMemberKeys([caseKey])).get(caseKey) ?? [];
+        if (listed.length) { if (listed.some(k => !members.includes(k))) return bad(res, 'Some movements are not in this case; refresh and try again'); }
+        else keys = members;
+      } else if ((await store.existingKeys(keys)).length !== keys.length) return bad(res, 'Some movements no longer exist; refresh and try again');
+      const treatable = keys.filter(isTreatable);
+      const [lines, active] = await Promise.all([store.ledgerLines(keys), store.activeTreatments(treatable)]);
+      const ids = new Set(active.map(a => String(a.decision_id)));
+      const governed = new Set(active.map(a => String(a.movement_key)));
+      const shared = ids.size === 1 && treatable.every(k => governed.has(k)) ? [...ids][0] : null;
+      const parts = shared ? active.filter(a => a.movement_key === treatable[0]).map(a => ({
+        share: Number(a.share), report_line: String(a.report_line), pv_share: Number(a.pv_share), start_period: String(a.start_period), n_months: Number(a.n_months),
+      })) : null;
+      res.json({
+        success: true, movements: keys.length, treatable: treatable.length, notTreatable: keys.length - treatable.length,
+        lines: lines.map(l => ({ month: l.month, report_line: l.report_line, amount: Number(l.amount ?? 0) })),
+        months: monthly(lines), activeDecisionId: shared, activeParts: parts,
+      });
+    } catch (error) { fail(res, 'current treatment', error); }
+  }));
+
   app.post('/api/bookkeeping/decisions', guarded(async (req, res, user) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const caseKey = key(body.caseKey);
@@ -161,12 +239,18 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       const options = parseOptions(theCase.options);
       const answer = validateAnswer(body, options, total);
       if (!answer.ok) return bad(res, answer.error!);
-      const { chosenOption, freeText, split, timing } = answer.value!;
+      const { chosenOption, freeText, split, timing, treatment: parts } = answer.value!;
       if (split?.mode === 'amount' && alsoSimilar) return bad(res, 'Use percentages to apply a split to several cases');
+      if (parts) {
+        const known = (await store.reportLines()).map(r => r.report_line);
+        const v = validateTreatment({ parts }, known);
+        if (!v.ok) return bad(res, v.error!);
+      }
 
       // Reviewed straight away only when the answer keeps today's treatment.
-      const keeps = !split && !timing && keepsTreatment(chosenOption, theCase as { report_lines?: string; business_units?: string });
-      const similar = alsoSimilar ? await store.similarCases(caseKey) : [];
+      const keeps = !parts && !split && !timing && keepsTreatment(chosenOption, theCase as { report_lines?: string; business_units?: string });
+      // A structured rule from now on is also applied now to the similar cases of the season.
+      const similar = alsoSimilar || (parts && scope === 'rule_from_now_on') ? await store.similarCases(caseKey) : [];
       const similarMembers = similar.length ? await store.caseMemberKeys(similar.map(c => String(c.case_key))) : new Map<string, string[]>();
       const previousKeys = Array.isArray(previous?.movement_keys) ? (previous!.movement_keys as string[]) : [];
       if (!await published(req, res, [theCase.booked_month, ...similar.map(c => c.booked_month), ...await store.movementMonths([...new Set([...covered, ...previousKeys])])])) return;
@@ -198,12 +282,66 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
           chosenOption, freeText, split, proposedTreatment: treatment({ similar_to: caseKey }), decidedBy: user.email,
         });
       }
+      // Retry after a partial failure: same ids, in the same order (idempotent on decision id).
+      const retryIds = Array.isArray(body.retryIds) ? body.retryIds.map(decisionId) : [];
+      if (retryIds.length && (retryIds.some(x => !x) || retryIds.length > 400)) return bad(res, 'Unknown decision');
+      if (parts) {
+        // Each row: its 'J-' movements change the ledger now; 'L-' movements go to the assistant.
+        const plan: DecisionRow[] = [];
+        const bookedMonth = new Map<string, string>([[caseKey, String(theCase.booked_month ?? '')], ...similar.map(c => [String(c.case_key), String(c.booked_month ?? '')] as [string, string])]);
+        for (const r of rows) {
+          const month = bookedMonth.get(r.caseKey ?? caseKey) || String(theCase.booked_month ?? '');
+          const resolved: TreatmentPart[] = parts.map(p => (p.this_month && /^\d{4}-\d{2}/.test(month) ? { ...p, start_period: periodOf(month) } : p));
+          const j = r.movementKeys.filter(isTreatable);
+          const l = r.movementKeys.filter(k => !isTreatable(k));
+          const pt = r.proposedTreatment as Record<string, unknown>;
+          if (j.length) plan.push({ ...r, movementKeys: j, status: 'applied', appliedNote: 'Applied to the ledger in Bookkeeping', proposedTreatment: { ...pt, ledger: 'bk_treatments', parts: resolved } });
+          if (l.length) plan.push({ ...r, decisionId: '', movementKeys: l, proposedTreatment: { ...pt, ledger: null, parts: resolved, not_treatable: true } });
+        }
+        plan.forEach((r, i) => { r.decisionId = retryIds[i] ?? (i === 0 ? rows[0].decisionId : r.decisionId || newId()); });
+        if (retryIds.length && retryIds.length !== plan.length) return bad(res, 'This decision changed in the meantime; refresh and try again', 409);
+        const applied = plan.filter(r => r.status === 'applied');
+        const jKeys = applied.flatMap(r => r.movementKeys);
+        if (previous && supersedes) await replacePrevious(previous, supersedes, plan[0].decisionId, user.email);
+        const before = await store.ledgerLines(jKeys);
+        // (a) the ledger: one statement per decision, guarded by its id.
+        try {
+          for (const r of applied) await store.insertTreatments(r.decisionId, r.movementKeys, (r.proposedTreatment as { parts: TreatmentPart[] }).parts, user.email, parts[0].note ?? null);
+        } catch (error) {
+          ctx.invalidate();
+          const code = (error as any)?.code ?? 'unknown';
+          console.error(`[bookkeeping] treatment insert failed (code: ${code})`);
+          res.status(503).json({ success: false, code: 'apply_failed', step: 'ledger', decisionIds: plan.map(r => r.decisionId), message: 'Could not change the ledger. Nothing was saved for the remaining cases. Retry.' });
+          return;
+        }
+        let step: 'decision' | 'review' = 'decision';
+        try {
+          const after = await store.ledgerLines(jKeys);
+          const change = ledgerChange(before, after);
+          for (const r of applied) (r.proposedTreatment as Record<string, unknown>).change = change;
+          // (b) the decision rows (applied / pending for 'L-'), then (c) the reviews with the hash re-read after (a).
+          await store.insertDecisions(plan);
+          step = 'review';
+          let reviewed = 0;
+          for (const r of applied) reviewed += await store.insertDecisionReviews(r.movementKeys, 'reviewed', user.email, decisionTag(r.decisionId));
+          ctx.invalidate();
+          res.json({
+            success: true, applied: true, decisionIds: plan.map(r => r.decisionId), cases: rows.length, covered: plan.reduce((a, r) => a + r.movementKeys.length, 0),
+            appliedMovements: jKeys.length, pendingMovements: plan.filter(r => r.status !== 'applied').reduce((a, r) => a + r.movementKeys.length, 0),
+            keepsTreatment: false, reviewed, supersedes, change,
+          });
+        } catch (error) {
+          ctx.invalidate();
+          const code = (error as any)?.code ?? 'unknown';
+          console.error(`[bookkeeping] decision ${step} step failed (code: ${code})`);
+          res.status(503).json({ success: false, code: 'apply_incomplete', step, decisionIds: plan.map(r => r.decisionId), message: APPLY_INCOMPLETE });
+        }
+        return;
+      }
+      if (retryIds.length) rows.forEach((r, i) => { if (retryIds[i]) r.decisionId = retryIds[i]!; });
       // Replacing a decision never edits it: a pending one first gets a 'withdrawn' row
       // (separate, earlier statement), and the movements it had marked reviewed reopen.
-      if (previous && supersedes) {
-        if (previous.status === 'pending_apply' || previous.status === 'needs_info') await store.withdrawDecision(supersedes, user.email, `Replaced by ${rows[0].decisionId}`);
-        await store.reopenTagged(`decision:${supersedes}`, user.email, `Replaced by decision ${rows[0].decisionId}`);
-      }
+      if (previous && supersedes) await replacePrevious(previous, supersedes, rows[0].decisionId, user.email);
       await store.insertDecisions(rows);
       const allKeys = rows.flatMap(r => r.movementKeys);
       let reviewed = 0;
@@ -260,6 +398,27 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       if (d.status === 'withdrawn') return bad(res, 'This decision was already withdrawn', 409);
       const keys = Array.isArray(d.movement_keys) ? (d.movement_keys as string[]) : [];
       if (!await published(req, res, [d.booked_month, ...await store.movementMonths(keys)])) return;
+      if (d.status === 'applied' && isImmediate(d)) {
+        // Put it back as it was: 'withdrawn' ledger rows under a NEW decision, then its
+        // decision row, the original's 'withdrawn' row and 'unreviewed' reviews.
+        const revertId = newId();
+        const treatable = keys.filter(isTreatable);
+        const before = await store.ledgerLines(treatable);
+        await store.withdrawTreatments(revertId, id, treatable, user.email);
+        const after = await store.ledgerLines(treatable);
+        const pt = parseJson(d.proposed_treatment);
+        await store.insertDecisions([{
+          decisionId: revertId, caseKey: (d.case_key as string | null) ?? null, movementKeys: treatable, scope: String(d.scope ?? 'whole_case'),
+          question: String(d.question ?? ''), chosenOption: null, freeText: 'Put it back as it was before this decision', split: null,
+          proposedTreatment: { revert_of: id, from_case: pt.from_case ?? null, keeps_treatment: false, ledger: 'bk_treatments', change: ledgerChange(before, after) },
+          decidedBy: user.email, status: 'applied', appliedNote: 'Put back as it was in Bookkeeping',
+        }]);
+        await store.markDecision(id, 'withdrawn', user.email, `Put back as it was by ${revertId}`);
+        await store.insertDecisionReviews(treatable, 'unreviewed', user.email, decisionTag(revertId));
+        ctx.invalidate();
+        res.json({ success: true, reverted: true, applied: true, decisionId: revertId, change: ledgerChange(before, after) });
+        return;
+      }
       if (d.status === 'applied') {
         const revertId = newId();
         const n = await store.revertDecision(revertId, id, user.email);

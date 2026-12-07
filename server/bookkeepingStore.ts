@@ -11,6 +11,12 @@ import {
   buildDecisionByIdQuery, buildRevertInsert, buildDecisionHistoryQuery, buildCaseReopenInsert, buildReopenTaggedInsert, buildTaggedKeysQuery, buildBatchesQuery,
 } from './bookkeepingCases';
 import { buildMovementMonthsQuery } from './bookkeepingQuery';
+import { buildDecisionStatusInsert } from './bookkeepingCases';
+import {
+  buildTreatmentInsert, buildTreatmentWithdrawInsert, buildDecisionReviewInsert, buildLedgerLinesQuery, buildBaseLinesQuery,
+  buildActiveTreatmentsQuery, buildReportLinesQuery, buildTreatmentExistsQuery,
+} from './bookkeepingTreatments';
+import type { TreatmentPart } from '../src/components/bookkeeping/decisionRules';
 import { loadFinanceLedger } from './financeLedgerStore';
 import { financePeriods } from './financeLedger';
 
@@ -46,6 +52,10 @@ export interface MovementDetail {
   case?: Record<string, unknown> | null;
   /** Decisions whose movement list includes this movement, newest first. */
   decisions?: Record<string, unknown>[];
+  /** Active Bookkeeping treatment parts (empty when the movement keeps its original treatment). */
+  treatment?: Record<string, unknown>[];
+  /** Original lines (before the Bookkeeping change), month × line. */
+  baseLines?: Record<string, unknown>[];
 }
 
 // The feedback table is created on first use (CREATE TABLE IF NOT EXISTS); retried after a failure.
@@ -100,6 +110,17 @@ export interface BookkeepingStore {
   movementMonths(keys: string[]): Promise<string[]>;
   /** Last month published on the site (YYYY-MM), from the finance ledger cut-off. */
   publishedThrough(): Promise<string | null>;
+  // Decisions that change the ledger at once (bk_treatments, append-only).
+  reportLines(): Promise<{ report_line: string; statement_section: string | null }[]>;
+  insertTreatments(decisionId: string, keys: string[], parts: TreatmentPart[], by: string, ruleLabel: string | null): Promise<number>;
+  treatmentExists(decisionId: string): Promise<boolean>;
+  withdrawTreatments(newId: string, target: string, keys: string[], by: string): Promise<number>;
+  /** Review rows tagged with a decision; hash read inside the INSERT; skips rows already written. */
+  insertDecisionReviews(keys: string[], status: 'reviewed' | 'unreviewed', by: string, comment: string): Promise<number>;
+  markDecision(decisionId: string, status: 'withdrawn', by: string, note: string): Promise<number>;
+  ledgerLines(keys: string[]): Promise<Record<string, unknown>[]>;
+  baseLines(keys: string[]): Promise<Record<string, unknown>[]>;
+  activeTreatments(keys: string[]): Promise<Record<string, unknown>[]>;
 }
 
 export const bigQueryBookkeepingStore: BookkeepingStore = {
@@ -139,7 +160,7 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     const [movements, lines, reviews, explanations, feedbackRows, caseRows, decisions] = await Promise.all([
       run(detail.query, detail.params),
       run(`SELECT period, entry_type, description, business_unit, report_line, statement_section, category, subcategory, detail,
-             accrual_rule, rule_source, split_weight, amount_booked, amount
+             accrual_rule, rule_source, split_weight, amount_booked, amount, decision_id
            FROM ${BK_LINES_VIEW} WHERE movement_key = @key ORDER BY period, report_line, category`, { key }),
       run(`SELECT status, reviewed_by, reviewed_at, comment FROM ${BK_REVIEWS_TABLE}
            WHERE movement_key = @key ORDER BY reviewed_at DESC`, { key }),
@@ -154,7 +175,12 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
       const same = buildSameEntryQuery(String(movement.entry_group_key));
       entry = await run(same.query, same.params);
     }
-    return { movement, lines, reviews, explanations, entry, aiFeedback: feedbackRows[0] ?? null, case: caseRows[0] ?? null, decisions };
+    // "Changed in Bookkeeping": the active treatment and the original lines it replaced.
+    const treated = lines.some(l => l.decision_id);
+    const [treatment, baseLines] = treated
+      ? await Promise.all([bigQueryBookkeepingStore.activeTreatments([key]), bigQueryBookkeepingStore.baseLines([key])])
+      : [[], []];
+    return { movement, lines, reviews, explanations, entry, aiFeedback: feedbackRows[0] ?? null, case: caseRows[0] ?? null, decisions, treatment, baseLines };
   },
   async groups(filters, sort, page) {
     const list = buildGroupQuery(filters, sort, page);
@@ -263,6 +289,45 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
     const { rows } = await loadFinanceLedger();
     const last = financePeriods(rows).at(-1);
     return last ? last.slice(0, 7) : null;
+  },
+  async reportLines() {
+    const { query, params } = buildReportLinesQuery();
+    return (await run(query, params)).map(r => ({ report_line: String(r.report_line), statement_section: r.statement_section == null ? null : String(r.statement_section) }));
+  },
+  async insertTreatments(decisionId, keys, parts, by, ruleLabel) {
+    const { query, params } = buildTreatmentInsert(decisionId, keys, parts, by, ruleLabel);
+    return dml(query, params);
+  },
+  async treatmentExists(decisionId) {
+    const { query, params } = buildTreatmentExistsQuery(decisionId);
+    return Number((await run(query, params))[0]?.n ?? 0) > 0;
+  },
+  async withdrawTreatments(newId, target, keys, by) {
+    const { query, params } = buildTreatmentWithdrawInsert(newId, target, keys, by);
+    return dml(query, params);
+  },
+  async insertDecisionReviews(keys, status, by, comment) {
+    const { query, params } = buildDecisionReviewInsert(keys, status, by, comment);
+    return dml(query, params);
+  },
+  async markDecision(decisionId, status, by, note) {
+    const { query, params } = buildDecisionStatusInsert(decisionId, status, by, note);
+    return dml(query, params);
+  },
+  async ledgerLines(keys) {
+    if (!keys.length) return [];
+    const { query, params } = buildLedgerLinesQuery(keys);
+    return run(query, params);
+  },
+  async baseLines(keys) {
+    if (!keys.length) return [];
+    const { query, params } = buildBaseLinesQuery(keys);
+    return run(query, params);
+  },
+  async activeTreatments(keys) {
+    if (!keys.length) return [];
+    const { query, params } = buildActiveTreatmentsQuery(keys);
+    return run(query, params);
   },
   async approveCases(caseKeys, reviewer, comment) {
     const { query, params } = buildCaseReviewInsert(caseKeys, reviewer, comment);

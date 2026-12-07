@@ -42,7 +42,7 @@ export function neutralSummary(lang: BkLang, c: Pick<CaseRow, 'n_movements' | 'x
 }
 
 export const DECISION_STATUS_LABEL: Record<DecisionStatus, string> = {
-  pending_apply: 'Decided · being applied', applied: 'Applied', needs_info: 'Needs info', withdrawn: 'Withdrawn',
+  pending_apply: 'Waiting for the assistant', applied: 'Applied', needs_info: 'Needs info', withdrawn: 'Withdrawn',
 };
 export const SCOPE_LABEL: Record<string, string> = {
   this_movement: 'One movement', selected_movements: 'Selected movements', whole_case: 'Whole case', rule_from_now_on: 'Rule from now on',

@@ -6,6 +6,7 @@ import { PublishedCancelled } from './publishedConfirm';
 import { decisionHref } from './hashState';
 import { MovementTable, periodSpan } from './MovementTable';
 import { QuestionBlock, type KeyCommand } from './QuestionBlock';
+import { LedgerChangeSummary, parseChange } from './TreatmentForm';
 import { caseState, caseTitle, caseWhat, decisionAnswer, neutralSummary } from './caseText';
 import { displayAmount, formatAmount, formatDate } from '../../utils/bookkeepingFormat';
 import type { Bk } from './useBk';
@@ -19,6 +20,18 @@ export const KindTag: React.FC<{ bk: Bk; kind: CaseRow['opinion_kind'] }> = ({ b
 export const CaseStateLine: React.FC<{ bk: Bk; c: CaseRow; compact?: boolean }> = ({ bk, c, compact }) => {
   const { t } = bk;
   const state = caseState(c);
+  if (state === 'done' && c.last_ledger === 'bk_treatments' && c.last_decision_status === 'applied' && c.last_decision_id) {
+    const change = parseChange(c.last_change);
+    return (
+      <div className="space-y-1.5">
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+          <CheckCircle2 size={15} />{t('Applied')} · <a href={decisionHref(c.last_decision_id)} className="underline-offset-2 hover:underline">{t('Changed in Bookkeeping')}</a>
+          <span className="font-normal text-gray-500">{t('by {name} · {when}', { name: (c.last_decided_by_name || c.last_decided_by || '').split(/[\s@]/)[0], when: formatDate(c.last_applied_at ?? c.last_decided_at) })}</span>
+        </span>
+        {!compact && <LedgerChangeSummary bk={bk} change={change} />}
+      </div>
+    );
+  }
   if (state === 'done') {
     const applied = c.last_decision_status === 'applied' && c.last_decision_id;
     return (
@@ -33,7 +46,7 @@ export const CaseStateLine: React.FC<{ bk: Bk; c: CaseRow; compact?: boolean }> 
   if (state === 'decided') {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5 text-sm text-sky-800 dark:text-sky-300">
-        <Clock3 size={15} /><span className="font-medium">{t('Decided · being applied')}</span>
+        <Clock3 size={15} /><span className="font-medium">{t('Waiting for the assistant')}</span>
         {!compact && <span className="text-gray-500">— {decisionAnswer(bk.lang, { chosen_option: c.last_chosen_option, free_text: c.last_free_text })}</span>}
       </span>
     );

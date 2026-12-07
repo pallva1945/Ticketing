@@ -1,4 +1,5 @@
 import { withPublishedConfirm } from './publishedConfirm';
+import type { TreatmentPart } from './decisionRules';
 
 /** 'decided' = covered by a decision waiting to be applied (the decision is the approval). */
 export type ReviewStatus = 'unreviewed' | 'reviewed' | 'changed_since_review' | 'decided';
@@ -78,6 +79,8 @@ export interface MovementDetail {
   movement: MovementRow; lines: TreatmentLine[]; reviews: ReviewEntry[];
   explanations: ExplanationVersion[]; entry: MovementRow[]; aiFeedback: AiFeedback | null;
   case?: CaseRow | null; decisions?: DecisionLogRow[];
+  /** Set when the movement's treatment was changed in Bookkeeping. */
+  changed?: { decisionId: string; decidedBy: string | null; decidedByName: string | null; decidedAt: string | null; before: { report_line: string; amount: number }[]; after: { report_line: string; amount: number }[] } | null;
 }
 
 export type AiVerdict = 'agree' | 'disagree';
@@ -120,7 +123,7 @@ export interface Facets {
 export { FILTER_KEYS, toQuery, type FilterState, type Tab } from './hashState';
 
 export class BookkeepingError extends Error {
-  constructor(message: string, public status: number, public code?: string, public months?: string[]) { super(message); }
+  constructor(message: string, public status: number, public code?: string, public months?: string[], public data?: Record<string, any>) { super(message); }
 }
 
 // ---- Workload (read-only calculated hours) -------------------------------------
@@ -135,7 +138,7 @@ export interface WorkloadResponse { months: WorkloadMonth[] }
 export async function bkFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/bookkeeping${path}`, { credentials: 'include', ...init });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.success === false) throw new BookkeepingError(data.message || 'Request failed', res.status, data.code, data.months);
+  if (!res.ok || data.success === false) throw new BookkeepingError(data.message || 'Request failed', res.status, data.code, data.months, data);
   return data as T;
 }
 
@@ -172,6 +175,8 @@ export interface CaseRow {
   last_decided_by: string | null; last_decided_at: string | null; priority_rank: number;
   /** Left to do (unreviewed or changed) and decided (waiting to be applied). */
   n_left?: number; n_decided?: number; last_applied_note?: string | null; last_decided_by_name?: string | null;
+  /** 'bk_treatments' when the latest decision changed the ledger in Bookkeeping; `last_change` = before/after JSON. */
+  last_ledger?: string | null; last_change?: string | null; last_applied_at?: string | null;
 }
 
 export interface CaseMonth {
@@ -193,8 +198,29 @@ export interface DecisionPayload {
   movementKeys?: string[]; chosenOption?: string | null; freeText?: string | null; split?: unknown; timing?: unknown;
   /** "Change this decision": the decision this one replaces. */
   supersedes?: string | null;
+  /** How it should be booked: applied to the ledger at once. */
+  treatment?: { parts: TreatmentPart[] } | null;
+  /** Retry after a partial failure, with the ids the server returned. */
+  retryIds?: string[];
 }
-export interface DecisionResult { decisionIds: string[]; cases: number; covered: number; keepsTreatment: boolean; reviewed: number }
+export interface LedgerMonths { month: string; pv: number; vb: number; excluded: number }
+export interface LedgerChange { before: { lines: { report_line: string; amount: number }[]; months: LedgerMonths[] }; after: { lines: { report_line: string; amount: number }[]; months: LedgerMonths[] } }
+export interface DecisionResult {
+  decisionIds: string[]; cases: number; covered: number; keepsTreatment: boolean; reviewed: number;
+  applied?: boolean; appliedMovements?: number; pendingMovements?: number; change?: LedgerChange;
+}
+export interface CurrentTreatment {
+  movements: number; treatable: number; notTreatable: number;
+  lines: { month: string; report_line: string | null; amount: number }[];
+  months: LedgerMonths[]; activeDecisionId: string | null; activeParts: TreatmentPart[] | null;
+}
+export const currentTreatment = (q: { case?: string; keys?: string[] }) => {
+  const p = new URLSearchParams();
+  if (q.case) p.set('case', q.case);
+  if (q.keys?.length) p.set('keys', q.keys.join(','));
+  return bkFetch<CurrentTreatment>(`/treatment/current?${p.toString()}`);
+};
+export const fetchReportLines = () => bkFetch<{ lines: { report_line: string; statement_section: string | null }[] }>('/report-lines');
 
 /** Every write goes through the published-month confirmation. */
 function postJson<T>(path: string, body: Record<string, unknown>) {
@@ -204,7 +230,7 @@ function postJson<T>(path: string, body: Record<string, unknown>) {
 export const postDecision = (payload: DecisionPayload) => postJson<DecisionResult>('/decisions', { ...payload });
 export const approveCases = (body: { caseKeys: string[] } | { closingMonth: string }) => postJson<{ cases: number; count: number; batchId: string }>('/cases/approve', { ...body });
 /** Pending → withdrawn; applied → a new decision that puts it back as before. */
-export const withdrawDecision = (id: string) => postJson<{ success: true; reverted: boolean; decisionId?: string }>(`/decisions/${encodeURIComponent(id)}/withdraw`, {});
+export const withdrawDecision = (id: string) => postJson<{ success: true; reverted: boolean; applied?: boolean; decisionId?: string; change?: LedgerChange }>(`/decisions/${encodeURIComponent(id)}/withdraw`, {});
 export const reopenCase = (caseKey: string, reason: string) => postJson<{ count: number }>(`/cases/${encodeURIComponent(caseKey)}/reopen`, { reason });
 export const undoBatch = (batchId: string) => postJson<{ count: number }>(`/reviews/batches/${encodeURIComponent(batchId)}/undo`, {});
 

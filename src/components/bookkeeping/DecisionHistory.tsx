@@ -3,6 +3,7 @@ import { History, Loader2, PencilLine, RotateCcw, Undo2 } from 'lucide-react';
 import { bkFetch, decisionHistory, withdrawDecision, type CaseRow, type DecisionHistoryRow, type DecisionStatus, type MovementRow } from './api';
 import { DecisionChip } from './DecisionChip';
 import { QuestionBlock } from './QuestionBlock';
+import { LedgerChangeSummary, isLedgerDecision, parseChange } from './TreatmentForm';
 import { SCOPE_LABEL, decisionAnswer } from './caseText';
 import { PublishedCancelled } from './publishedConfirm';
 import { displayAmount, formatDateTime } from '../../utils/bookkeepingFormat';
@@ -64,13 +65,14 @@ export const DecisionActions: React.FC<{
     try {
       const r = await withdrawDecision(d.decision_id);
       setMode(null);
-      onChanged(t(r.reverted ? 'Asked to put it back as it was before' : 'Decision withdrawn'));
+      onChanged(t(r.applied ? 'Put back as it was in the ledger' : r.reverted ? 'Asked to put it back as it was before' : 'Decision withdrawn'));
     } catch (e: any) {
       if (!(e instanceof PublishedCancelled)) setError(e?.message || 'Could not undo the decision');
     } finally { setBusy(false); }
   };
 
   const applied = d.status === 'applied';
+  const ledger = applied && isLedgerDecision(d.proposed_treatment);
   return (
     <div className={`mt-2 ${align === 'end' ? 'text-right' : ''}`}>
       {mode === null && (
@@ -81,7 +83,7 @@ export const DecisionActions: React.FC<{
       )}
       {mode === 'withdraw' && (
         <div className={`flex flex-wrap items-center gap-2 text-xs ${align === 'end' ? 'justify-end' : ''}`}>
-          <span className="text-gray-600 dark:text-gray-400">{t(applied ? 'A new decision will ask the bookkeeping to undo this one.' : 'The decision will be withdrawn; it stays in the history.')}</span>
+          <span className="text-gray-600 dark:text-gray-400">{t(ledger ? 'The ledger goes back to how it was before this decision; both stay in the history.' : applied ? 'A new decision will ask the bookkeeping to undo this one.' : 'The decision will be withdrawn; it stays in the history.')}</span>
           <button onClick={() => setMode(null)} className="h-7 rounded-md px-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">{t('Cancel')}</button>
           <button disabled={busy} onClick={withdraw} className="inline-flex h-7 items-center gap-1 rounded-md bg-gray-900 px-2.5 font-medium text-white disabled:opacity-50 dark:bg-white dark:text-gray-900">
             {busy && <Loader2 size={12} className="animate-spin" />}{t(applied ? 'Put it back as before' : 'Withdraw')}
@@ -107,7 +109,7 @@ function eventLine(bk: Bk, r: DecisionHistoryRow, first: boolean): string {
   if (r.status === 'applied') return bk.t('Applied · {when}', { when: formatDateTime(r.applied_at ?? r.decided_at) });
   if (r.status === 'needs_info') return bk.t('The bookkeeping asked for more information · {when}', { when });
   if (r.status === 'withdrawn') return bk.t('Withdrawn by {name} · {when}', { name: who, when });
-  return `${bk.t('Decided · being applied')} · ${when}`;
+  return `${bk.t('Waiting for the assistant')} · ${when}`;
 }
 
 /** Full history, newest first: case card, movement drawer and Decisions view. */
@@ -159,6 +161,14 @@ export const DecisionHistory: React.FC<{
             <p className="mt-0.5 text-xs text-gray-500">
               {[t(SCOPE_LABEL[first.scope] ?? first.scope), first.n_movements ? bk.count(Number(first.n_movements), '1 movement', '{n} movements') : null, `#${short(first.decision_id)}`].filter(Boolean).join(' · ')}
             </p>
+            {isLedgerDecision(first.proposed_treatment) && (
+              <div className="mt-1.5 rounded-lg bg-emerald-50/60 px-2.5 py-2 dark:bg-emerald-500/5">
+                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                  {t('Changed in Bookkeeping')} · {first.decided_by_name || first.decided_by} · {formatDateTime(first.applied_at ?? first.decided_at)}
+                </p>
+                <div className="mt-1"><LedgerChangeSummary bk={bk} change={parseChange(first.proposed_treatment)} /></div>
+              </div>
+            )}
             {first.supersedes && <p className="mt-0.5 text-xs text-gray-500">{t('Replaces decision #{id}', { id: short(first.supersedes) })}</p>}
             {first.revert_of && <p className="mt-0.5 text-xs text-gray-500">{t('Undoes decision #{id}', { id: short(first.revert_of) })}</p>}
             {replacedBy.has(first.decision_id) && <p className="mt-0.5 text-xs text-gray-500">{t('Replaced by decision #{id}', { id: short(replacedBy.get(first.decision_id)) })}</p>}
@@ -172,7 +182,7 @@ export const DecisionHistory: React.FC<{
             </ul>
             {actions && !replacedBy.has(first.decision_id) && (
               <DecisionActions bk={bk} caseRow={caseRow} reportLines={reportLines} onChanged={onChanged}
-                d={{ ...latest, split: first.split, chosen_option: first.chosen_option, free_text: first.free_text, movement_keys: first.movement_keys ?? null }} />
+                d={{ ...latest, split: first.split, chosen_option: first.chosen_option, free_text: first.free_text, proposed_treatment: first.proposed_treatment, movement_keys: first.movement_keys ?? null }} />
             )}
           </div>
         </li>

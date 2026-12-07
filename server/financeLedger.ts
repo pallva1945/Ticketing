@@ -150,13 +150,23 @@ export function createFinanceLedgerCache(
 ) {
   let cached: { rows: FinanceSiteLine[]; fetchedAt: number } | null = null;
   let pending: Promise<{ rows: FinanceSiteLine[]; fetchedAt: number }> | null = null;
-  return async () => {
+  // Bumped by clear(): a read that started before a ledger write can't repopulate the cache.
+  let generation = 0;
+  const load = async () => {
     if (cached && now() - cached.fetchedAt < ttl) return cached;
-    if (!pending) pending = fetchRows().then(rows => {
-      cached = { rows, fetchedAt: now() };
-      return cached;
-    }).finally(() => { pending = null; });
+    if (!pending) {
+      const started = generation;
+      const p = fetchRows().then(rows => {
+        const value = { rows, fetchedAt: now() };
+        if (started === generation) cached = value;
+        return value;
+      }).finally(() => { if (pending === p) pending = null; });
+      pending = p;
+    }
     // An expired snapshot is never returned after a failed refresh.
     return pending;
   };
+  /** Drop the cached ledger (after a Bookkeeping decision changed it). */
+  load.clear = () => { generation += 1; cached = null; pending = null; };
+  return load;
 }

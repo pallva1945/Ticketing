@@ -4,6 +4,7 @@ import { getUserByEmail, getUserPermissions, getUserNamesByEmails } from './db.j
 import { checkBookkeepingAccess, type BookkeepingAccessDeps, type BookkeepingUser } from './bookkeepingAccess';
 import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingStore';
 import crypto from 'crypto';
+import { loadFinanceLedger } from './financeLedgerStore';
 import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
 import { makePublishedGuard, presentCase, registerCaseRoutes, withDecidedNamesFor } from './bookkeepingCaseRoutes';
 import { AI_VERDICTS, BK_BULK_LIMIT, BK_EXPLANATION_MAX, BK_EXPORT_LIMIT, BK_FEEDBACK_COMMENT_MAX, BK_PAGE_SIZE, parseFilters, toCsv, type AiVerdict } from './bookkeepingQuery';
@@ -18,11 +19,14 @@ interface Deps extends BookkeepingAccessDeps {
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
   now: () => number;
   newId?: () => string;
+  /** Drop the shared finance ledger cache after a decision changed the ledger. */
+  clearLedgerCache?: () => void;
 }
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
   store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, now: () => Date.now(),
+  clearLedgerCache: () => loadFinanceLedger.clear(),
 };
 
 /**
@@ -138,6 +142,25 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
     } catch (error) { fail(res, 'movements', error); }
   }));
 
+  /** "Changed in Bookkeeping": who/when and the original lines → today's lines (per report line). */
+  const changedInBookkeeping = async (detail: { lines?: Record<string, unknown>[]; treatment?: Record<string, unknown>[]; baseLines?: Record<string, unknown>[] }) => {
+    const t = detail.treatment ?? [];
+    if (!t.length) return null;
+    const sum = (rows: Record<string, unknown>[], amount: string) => {
+      const m = new Map<string, number>();
+      for (const r of rows) { const k = r.report_line == null ? '' : String(r.report_line); m.set(k, (m.get(k) ?? 0) + Number(r[amount] ?? 0)); }
+      return [...m].map(([report_line, a]) => ({ report_line, amount: Math.round(a * 100) / 100 }));
+    };
+    const by = typeof t[0].decided_by === 'string' ? String(t[0].decided_by) : null;
+    const names = by ? await deps.getUserNamesByEmails([by]) : {};
+    const at = t[0].decided_at as any;
+    return {
+      decisionId: String(t[0].decision_id), decidedBy: by, decidedByName: by ? names[by] ?? by : null,
+      decidedAt: at && typeof at === 'object' && 'value' in at ? at.value : at ?? null,
+      before: sum(detail.baseLines ?? [], 'amount'), after: sum(detail.lines ?? [], 'amount'),
+    };
+  };
+
   app.get('/api/bookkeeping/movements/:key', guarded(async (req, res) => {
     const key = String(req.params.key).slice(0, 200);
     try {
@@ -150,6 +173,7 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
         aiFeedback: detail.aiFeedback ? (await withNames([detail.aiFeedback]))[0] : null,
         case: detail.case ? presentCase(detail.case) : null,
         decisions: await withDecidedNamesFor(detail.decisions ?? [], deps.getUserNamesByEmails),
+        changed: await changedInBookkeeping(detail),
       });
     } catch (error) { fail(res, 'movement detail', error); }
   }));
@@ -210,7 +234,8 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
 
   registerCaseRoutes(app, {
     store: deps.store, guarded, fail, names: deps.getUserNamesByEmails,
-    invalidate: () => summaryCache.clear(), newId: deps.newId, published,
+    invalidate: () => { summaryCache.clear(); facetsCache = null; deps.clearLedgerCache?.(); },
+    newId: deps.newId, published,
   });
 
   app.get('/api/bookkeeping/export.csv', guarded(async (req, res) => {
