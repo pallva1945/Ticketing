@@ -9,6 +9,14 @@ interface PacingWidgetProps {
   gamesPlayed: number;
   totalGamesInSeason: number; // Guaranteed season revenue fixtures, including BCL/friendly where applicable
   projectedRevenue?: number | null; // Explicit summed forecast; null means insufficient data.
+  goalUnavailable?: boolean; // 2026/27 goal could not be read from the management books
+  goalLoading?: boolean; // 2026/27 goal is still being read from the management books
+  /** 2026/27: last closed month in the books ("November 2026"); the figures above cover only those months. */
+  cutoffLabel?: string | null;
+  /** Live figure including the open month: shown for information, never compared with the goal. */
+  liveFigure?: { revenue: number; games: number; openMonth: string } | null;
+  /** 2026/27: goal by competition phase (information only; pace uses the closed months). */
+  phaseGoals?: React.ReactNode;
 }
 
 export const PacingWidget: React.FC<PacingWidgetProps> = ({ 
@@ -16,10 +24,27 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
   seasonTarget = 4800000, // €4.8M Target
   gamesPlayed,
   totalGamesInSeason = 15,
-  projectedRevenue: suppliedProjection
+  projectedRevenue: suppliedProjection,
+  goalUnavailable = false,
+  goalLoading = false,
+  cutoffLabel = null,
+  liveFigure = null,
+  phaseGoals = null,
 }) => {
   const { t } = useLanguage();
   const currency = (value: number) => `€${value.toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
+  const cutoff = cutoffLabel ? <p className="mt-1 text-[10px] text-slate-500">{t('through')} {cutoffLabel}</p> : null;
+  const live = liveFigure ? <p className="mt-1 text-[10px] text-slate-500">{t('Live, includes')} {liveFigure.openMonth} ({t('not closed')}): {currency(liveFigure.revenue)} · {liveFigure.games} {t('games')} — {t('not compared with the goal')}</p> : null;
+  if (goalUnavailable) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
+    <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">{t('Season Target (Budget)')}</h3>
+    {gamesPlayed > 0 && <p className="mt-2 text-2xl font-bold">{currency(currentRevenue)}</p>}
+    <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/60 bg-amber-500/15 p-2 text-xs text-amber-300">
+      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+      {goalLoading ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}
+    </p>
+    <p className="mt-2 text-xs text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}</p>
+    {cutoff}{live}{phaseGoals}
+  </div>;
   if (seasonTarget <= 0 || totalGamesInSeason <= 0) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
     <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">{t('Season Target (Budget)')}</h3>
     <p className="mt-3 text-sm text-slate-400">{t('No target configured for the selected competitions.')}</p>
@@ -29,6 +54,7 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
     <p className="mt-2 text-2xl font-bold">{gamesPlayed > 0 ? `${currency(currentRevenue)} / ` : ''}{currency(seasonTarget)}</p>
     <p className="mt-3 text-sm text-slate-400">{t(gamesPlayed === 0 ? 'No games played yet. Projection unavailable.' : 'Projection unavailable until every selected competition has completed-game data.')}</p>
     <p className="mt-2 text-xs text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}</p>
+    {cutoff}{live}{phaseGoals}
   </div>;
   const progress = Math.min((currentRevenue / seasonTarget) * 100, 100);
   const projectedRevenue = suppliedProjection ?? (currentRevenue / gamesPlayed) * totalGamesInSeason;
@@ -82,6 +108,7 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
             {variance >= 0 ? '+' : '-'}€{(Math.abs(variance)/1000).toFixed(0)}k {t('vs season target')}
          </span>
       </div>
+      {cutoff}{live}{phaseGoals}
     </div>
   );
 };

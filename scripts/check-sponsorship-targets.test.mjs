@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import ts from 'typescript';
 import { getSponsorshipSeasonTarget } from '../src/utils/sponsorshipTargets.ts';
 
-test('2026/27 Sponsorship goal is 2.4m while historical goals remain unchanged', () => {
+test('2026/27 Sponsorship goal comes from the books (or is unavailable); historical goals remain unchanged', () => {
   for (const season of ['26/27', '26-27', '2026-2027', '2026-27']) {
-    assert.equal(getSponsorshipSeasonTarget(season), 2400000);
+    assert.equal(getSponsorshipSeasonTarget(season, 2400000), 2400000);
+    assert.equal(getSponsorshipSeasonTarget(season, null), null);
+    assert.equal(getSponsorshipSeasonTarget(season), null);
   }
   for (const season of ['25/26', '25-26', '24/25']) {
     assert.equal(getSponsorshipSeasonTarget(season), 2100000);
@@ -36,10 +38,16 @@ test('Executive actual sponsorship excludes corporate tickets, GameDay and VB', 
 
 test('Sponsorship goal card uses the selected season and only Sponsorship plus CSR revenue', () => {
   const source = fs.readFileSync(new URL('../src/components/SponsorshipDashboard.tsx', import.meta.url), 'utf8');
-  assert.match(source, /const seasonTarget = getSponsorshipSeasonTarget\(selectedSeason\)/);
+  assert.match(source, /const seasonTarget = getSponsorshipSeasonTarget\(selectedSeason, sponsorshipBooks\?\.goal_full_year \?\? null\)/);
   assert.match(source, /const pureSponsorship = totalSponsorRec \+ totalCSR/);
   const card = source.slice(source.indexOf('{/* Season Target Pacing Widget */}'), source.indexOf('{/* Sponsor Tiers & Deal Quality Section */}'));
-  assert.match(card, /stats\.pureSponsorship \/ seasonTarget/);
+  // 2026/27: the bar uses "Counts toward the sponsorship goal" = Sponsorship + CSR reconciliation.
+  assert.match(card, /const sold = booksSeason \? seasonFigures\.counts : stats\.pureSponsorship/);
+  assert.match(card, /sold \/ seasonTarget/);
+  assert.match(card, /Goal unavailable/);
   assert.match(card, /formatCompactCurrency\(seasonTarget\)/);
   assert.doesNotMatch(card, /stats\.(totalCommercial|adjustedCommercial|totalCorpTix|totalGameday|totalVB)/);
+  const figures = source.slice(source.indexOf('const seasonFigures = useMemo'), source.indexOf('const topSponsors = useMemo'));
+  assert.match(figures, /sum\(d => d\.sponsorReconciliation\) \+ sum\(d => d\.csrReconciliation\)/);
+  assert.match(figures, /contracts - counts - corpTickets - vb/);
 });

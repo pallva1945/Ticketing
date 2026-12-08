@@ -28,3 +28,4 @@
 - [Bookkeeping PV preview semantics](bookkeeping-preview.md) — preview capped at current month; differences coloured good-for-club; budget/preview signs differ.
 - [Finance explicit-only access](finance-access.md) — Finance permission works like Bookkeeping: explicit grant only, admins excluded, never sent to AI.
 - [Finance stored copies](finance-fast-copies.md) — reads use `_t` copies plus a live overlay of recent writes; reads inside writes stay on the views.
+- [Corporate goals from the books](corp-books-goals.md) — 26/27 goals/earned from corp_screen_monthly; goal and actual always cover the same closed months.

@@ -35,6 +35,12 @@ export const SEASON_TARGET_TOTAL = 1650000;   // €1.65M Ticketing Core
 export const SEASON_TARGET_GAMEDAY = 1250000;  // €1.25M Variable Target (Net minus Tix) - For GameDay Module
 export const SEASON_TARGET_GAMEDAY_TOTAL = 2900000; // €2.9M Total GameDay Budget (Tix + Variable)
 export const SEASON_TARGET_TICKETING_DAY = 495000; // €495k Target for Day Sales (€33k/game * 15 games)
+// Goals for seasons before 2026/27 only. 2026/27 goals come exclusively from
+// the management books (/api/corp/verticals goal_full_year).
+export const HISTORICAL_TARGET_VB = 930465;
+export const HISTORICAL_TARGET_BOPS = 525000;
+export const HISTORICAL_TARGET_VENUE_OPS = 262364;
+export const HISTORICAL_TARGET_MERCH = 131000;
 export const SEASON_TARGET_SPONSORSHIP = 2100000; // €2.1M Sponsorship Target (Sponsorship + CSR only, no Corp Tix, no GameDay, no VB)
 
 // --- GOOGLE SHEETS CONFIGURATION ---

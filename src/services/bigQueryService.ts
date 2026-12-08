@@ -57,6 +57,79 @@ export async function fetchFinanceSiteLines(): Promise<FinanceSiteLine[]> {
   });
 }
 
+/** Management-books screen: one row per vertical per month (goal, earned when closed). */
+export interface CorpScreenRow {
+  vertical: string; period: string; closed_month: boolean; goal_revenue: number;
+  earned_revenue: number | null; cost: number | null; home_games_played: number | null; earned_source: string | null;
+}
+
+export async function fetchCorpScreenMonthly(): Promise<CorpScreenRow[]> {
+  const rows = await queryFast(getBigQueryClient(), {
+    query: `SELECT vertical, period, closed_month, goal_revenue, earned_revenue, cost, home_games_played, earned_source
+      FROM \`ticketing-migration.finance.corp_screen_monthly\`
+      ORDER BY vertical, period`,
+    location: 'EU',
+  });
+  const num = (v: any): number | null => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v?.value ?? v);
+    if (!Number.isFinite(n)) throw new Error('Invalid number in finance.corp_screen_monthly');
+    return n;
+  };
+  return rows.map((row: any) => {
+    const period = typeof row.period === 'string' ? row.period : row.period?.value;
+    if (!/^\d{4}-\d{2}-01$/.test(period || '') || !String(row.vertical || '').trim()) {
+      throw new Error('Invalid period or vertical in finance.corp_screen_monthly');
+    }
+    return {
+      vertical: String(row.vertical), period, closed_month: row.closed_month === true,
+      goal_revenue: num(row.goal_revenue) ?? 0, earned_revenue: num(row.earned_revenue),
+      cost: num(row.cost), home_games_played: num(row.home_games_played), earned_source: row.earned_source ?? null,
+    };
+  });
+}
+
+/** Ticketing + GameDay goal by competition phase and month (combined goal). */
+export async function fetchCorpPhaseGoals(): Promise<import('../utils/corpVerticals').CorpPhaseGoalRow[]> {
+  const rows = await queryFast(getBigQueryClient(), {
+    query: `SELECT period, phase, ord, home_games, weight, contingent, goal
+      FROM \`ticketing-migration.finance.corp_gameday_phase_goals\`
+      ORDER BY ord, period`,
+    location: 'EU',
+  });
+  return rows.map((row: any) => {
+    const period = typeof row.period === 'string' ? row.period : row.period?.value;
+    const goal = Number(row.goal?.value ?? row.goal);
+    const homeGames = Number(row.home_games?.value ?? row.home_games);
+    if (!/^\d{4}-\d{2}-01$/.test(period || '') || !String(row.phase || '').trim() || !Number.isFinite(goal) || !Number.isFinite(homeGames)) {
+      throw new Error('Invalid row in finance.corp_gameday_phase_goals');
+    }
+    return { period, phase: String(row.phase), ord: Number(row.ord?.value ?? row.ord), home_games: homeGames,
+      weight: Number(row.weight), contingent: row.contingent === true, goal };
+  });
+}
+
+/** Arena merchandise sold on game days, per month (booked inside GameDay in the books). */
+export async function fetchCorpArenaMerchandise(): Promise<{ period: string; closed_month: boolean; earned_revenue: number | null }[]> {
+  const rows = await queryFast(getBigQueryClient(), {
+    query: `SELECT period, closed_month, earned_revenue
+      FROM \`ticketing-migration.finance.corp_gameday_components_monthly\`
+      WHERE component = 'Arena merchandise'
+      ORDER BY period`,
+    location: 'EU',
+  });
+  if (!rows.length) throw new Error('No arena merchandise rows in finance.corp_gameday_components_monthly');
+  return rows.map((row: any) => {
+    const period = typeof row.period === 'string' ? row.period : row.period?.value;
+    const raw = row.earned_revenue;
+    const earned = raw === null || raw === undefined ? null : Number(raw?.value ?? raw);
+    if (!/^\d{4}-\d{2}-01$/.test(period || '') || (earned !== null && !Number.isFinite(earned))) {
+      throw new Error('Invalid arena merchandise row in finance.corp_gameday_components_monthly');
+    }
+    return { period, closed_month: row.closed_month === true, earned_revenue: earned };
+  });
+}
+
 // ---- Finance section (restricted): P&L, balance sheet, cash flow ----------------
 // Fixed, parameterless SELECTs on the EU finance dataset. Values are normalised here
 // (DATE → 'YYYY-MM-DD', NUMERIC → number) so callers never see BigQuery wrapper types.

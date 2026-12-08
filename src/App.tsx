@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Calculator, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut } from 'lucide-react';
+import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Calculator, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useTheme } from './contexts/ThemeContext';
 import { useLanguage } from './contexts/LanguageContext';
 import { useAuth } from './contexts/AuthContext';
@@ -12,6 +12,7 @@ import { ComparisonView } from './components/ComparisonView';
 import { Simulator } from './components/Simulator';
 import { MultiSelect } from './components/MultiSelect';
 import { PacingWidget } from './components/PacingWidget';
+import { CorpPhaseGoals } from './components/CorpPhaseGoals';
 import { DistressedZones } from './components/DistressedZones';
 import { CompKillerWidget } from './components/CompKillerWidget';
 import { GameDayDashboard } from './components/GameDayDashboard';
@@ -37,7 +38,7 @@ import { MerchandisingView } from './components/MerchandisingView';
 import { VenueOpsDashboard, parseVenueOpsSheetData } from './components/VenueOpsDashboard';
 import { VareseBasketballDashboard, parseVbPnlSheetData } from './components/VareseBasketballDashboard';
 import { BOpsDashboard, parseBopsSheetData } from './components/BOpsDashboard';
-import { TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26 } from './constants';
+import { TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from './constants';
 import { GameData, GameDayData, SponsorData, CRMRecord, DashboardStats, SalesChannel, TicketZone, KPIConfig, RevenueModule } from './types';
 import { PieChart as RechartsPie, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { FALLBACK_CSV_CONTENT } from './data/csvData';
@@ -48,6 +49,8 @@ import { processGameData, processGameDayData, processSponsorData, processCRMData
 
 // Client-safe CSV converters (avoid importing server-side BigQuery code)
 import { getExecutiveRevenue } from './utils/executiveRevenue';
+import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
+import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
   const columns = Object.keys(rows[0]);
@@ -133,6 +136,8 @@ const RevenueHome = ({
     onSeasonChange,
     activeFilters,
     onClearFilters,
+    corpVerticals,
+    pageClosedTotals,
     yoyStats
 }: { 
     modules: any[], 
@@ -153,6 +158,8 @@ const RevenueHome = ({
     onSeasonChange: (s: string) => void,
     activeFilters: { seasons: string[]; leagues: string[]; opponents: string[]; zones: string[] },
     onClearFilters: () => void,
+    corpVerticals?: CorpVerticalsState,
+    pageClosedTotals?: { ticketing: number | null; gameday: number | null; merchandising: number | null } | null,
     yoyStats: {
         seasons: Array<{
             season: string,
@@ -190,6 +197,10 @@ const RevenueHome = ({
     const [vbRevenueYTD, setVbRevenueYTD] = useState(0);
     const [vbHasSheetData, setVbHasSheetData] = useState(false);
     const [sheetDataMonths, setSheetDataMonths] = useState(7);
+    // July-first monthly ledger totals, to compare the closed months with the books.
+    const [bopsMonthly, setBopsMonthly] = useState<number[] | null>(null);
+    const [venueOpsMonthly, setVenueOpsMonthly] = useState<number[] | null>(null);
+    const [vbMonthly, setVbMonthly] = useState<number[] | null>(null);
 
     const detectLastDataMonth = (items: { values: number[] }[]): number => {
       let lastMonth = 0;
@@ -211,6 +222,7 @@ const RevenueHome = ({
             if (parsed) {
               const ytd = parsed.monthlyRevenue.reduce((s: number, item: any) => s + item.values.reduce((a: number, b: number) => a + b, 0), 0);
               setBopsYTD(ytd);
+              setBopsMonthly(new Array(12).fill(0).map((_, m) => parsed.monthlyRevenue.reduce((acc: number, item: any) => acc + (item.values[m] || 0), 0)));
               dataMonths.push(detectLastDataMonth(parsed.monthlyRevenue));
               setSheetDataMonths(Math.max(...dataMonths));
             }
@@ -225,6 +237,7 @@ const RevenueHome = ({
             if (parsed) {
               const ytd = parsed.monthlyRevenue.reduce((s: number, item: any) => s + item.values.reduce((a: number, b: number) => a + b, 0), 0);
               setVenueOpsYTD(ytd);
+              setVenueOpsMonthly(new Array(12).fill(0).map((_, m) => parsed.monthlyRevenue.reduce((acc: number, item: any) => acc + (item.values[m] || 0), 0)));
               dataMonths.push(detectLastDataMonth(parsed.monthlyRevenue));
               setSheetDataMonths(Math.max(...dataMonths));
             }
@@ -241,6 +254,7 @@ const RevenueHome = ({
               setVbRevenueYTD(ytd);
               setVbHasSheetData(true);
               const vbItems = parsed.revenue.map((l: any) => ({ values: l.values || new Array(12).fill(0) }));
+              setVbMonthly(new Array(12).fill(0).map((_, m) => vbItems.reduce((acc: number, item: any) => acc + (item.values[m] || 0), 0)));
               dataMonths.push(detectLastDataMonth(vbItems));
               setSheetDataMonths(Math.max(...dataMonths));
             }
@@ -260,17 +274,44 @@ const RevenueHome = ({
     // selecting one competition must not recognize an entire annual contract.
     const seasonProgressFraction = gamesPlayed / getRevenueSeasonGames(seasonFilter, gamesPlayed);
 
+    // 2026/27: goals, earned and closed months come from the management books.
+    const useBooks = isSeason2627(seasonFilter);
+    const booksOk = useBooks && corpVerticals?.status === 'ok';
+    const booksState = useBooks ? corpVerticals?.status ?? 'loading' : null;
+    const closedPeriods = corpVerticals?.status === 'ok' ? corpVerticals.data.closedPeriods : [];
+    const closedThroughLabel = corpVerticals?.status === 'ok' ? formatClosedMonth(corpVerticals.data.closedThrough) : '—';
+    // Small "through November 2026" caption beside every books comparison.
+    const throughCaption = booksOk && corpVerticals?.status === 'ok' ? `${t('through')} ${formatCutoffMonth(corpVerticals.data.closedThrough)}` : null;
+    const books = (name: Parameters<typeof corpVertical>[1]) => useBooks ? corpVertical(corpVerticals, name) : null;
+    const closedMonthsSum = (monthly: number[] | null) => monthly
+        ? Math.round(closedPeriods.reduce((acc, period) => acc + (monthly[(Number(period.slice(5, 7)) + 5) % 12] || 0) * 100, 0)) / 100
+        : null;
+    // Each page's own total for the same closed months (null when the page has no data yet).
+    const pageForBooks: Record<string, number | null> = {
+        sponsorship: sponsorshipHasData ? Math.round(sponsorshipRevenue * closedPeriods.length / 12 * 100) / 100 : null,
+        ticketing: pageClosedTotals?.ticketing ?? null,
+        gameday: pageClosedTotals?.gameday ?? null,
+        bops: closedMonthsSum(bopsMonthly),
+        venue_ops: closedMonthsSum(venueOpsMonthly),
+        sg: closedMonthsSum(vbMonthly),
+        merchandising: pageClosedTotals?.merchandising ?? null,
+    };
+    // A 2026/27 goal is either the books' goal_full_year or unavailable (never an old constant).
+    const goalFor = (name: Parameters<typeof corpVertical>[1], historical: number | null) =>
+        useBooks ? books(name)?.goal_full_year ?? null : historical;
+
     // 7 Revenue Verticals with actual data for Ticketing, GameDay, Sponsorship
     // isProrated: Sponsorship contracts are signed for the full year but recognized over time
     // hasData: indicates if this vertical has real data connected
     // pacingType: 'monthly' (time-based), 'games' (by games played), 'monthClosed' (last closed month), 'daily' (day of season)
-    const verticalPerformance = [
+    const baseVerticals = [
       { 
           id: 'sponsorship', 
           name: 'Sponsorship', 
           signedValue: sponsorshipRevenue,
           current: sponsorshipRevenue * seasonProgressFraction,
-          target: getSponsorshipSeasonTarget(seasonFilter),
+          target: goalFor('Sponsorship', getSponsorshipSeasonTarget(seasonFilter)),
+          booksName: 'Sponsorship' as const,
           pacingType: 'monthly' as const,
           icon: Flag, colorClass: 'text-blue-600', bgClass: 'bg-blue-50', barClass: 'bg-blue-500', isVariable: false, isProrated: true, hasData: sponsorshipHasData
       },
@@ -278,7 +319,8 @@ const RevenueHome = ({
           id: 'ticketing', 
           name: 'Ticketing', 
           current: ticketingRevenue, 
-          target: executiveRevenue.ticketing.target,
+          target: executiveRevenue.ticketing.goalUnavailable ? null : executiveRevenue.ticketing.target,
+          booksName: 'Ticketing' as const,
           revenueStream: executiveRevenue.ticketing,
           pacingType: 'games' as const,
           icon: Ticket, colorClass: 'text-red-600', bgClass: 'bg-red-50', barClass: 'bg-red-500', isVariable: true, isProrated: false, hasData: gamesPlayed > 0
@@ -287,7 +329,8 @@ const RevenueHome = ({
           id: 'gameday', 
           name: 'GameDay', 
           current: gameDayRevenue, 
-          target: executiveRevenue.gameDay.target,
+          target: executiveRevenue.gameDay.goalUnavailable ? null : executiveRevenue.gameDay.target,
+          booksName: 'GameDay' as const,
           revenueStream: executiveRevenue.gameDay,
           pacingType: 'games' as const,
           icon: Calendar, colorClass: 'text-indigo-600', bgClass: 'bg-indigo-50', barClass: 'bg-indigo-500', isVariable: true, isProrated: false, hasData: executiveRevenue.gameDay.hasData
@@ -296,7 +339,8 @@ const RevenueHome = ({
           id: 'sg', 
           name: 'Varese Basketball', 
           current: vbRevenueYTD, 
-          target: 930465, 
+          target: goalFor('Varese Basketball', HISTORICAL_TARGET_VB), 
+          booksName: 'Varese Basketball' as const,
           pacingType: 'monthClosed' as const,
           icon: GraduationCap, colorClass: 'text-teal-600', bgClass: 'bg-teal-50', barClass: 'bg-teal-500', isVariable: false, isProrated: false, hasData: vbHasSheetData 
       },
@@ -304,7 +348,8 @@ const RevenueHome = ({
           id: 'bops', 
           name: 'BOps', 
           current: bopsYTD, 
-          target: 525000, 
+          target: goalFor('BOps', HISTORICAL_TARGET_BOPS), 
+          booksName: 'BOps' as const,
           pacingType: 'monthClosed' as const,
           icon: Activity, colorClass: 'text-emerald-600', bgClass: 'bg-emerald-50', barClass: 'bg-emerald-500', isVariable: false, isProrated: false, hasData: bopsYTD > 0 
       },
@@ -312,7 +357,8 @@ const RevenueHome = ({
           id: 'venue_ops', 
           name: 'Venue Ops', 
           current: venueOpsYTD, 
-          target: 262364, 
+          target: goalFor('Venue Operations', HISTORICAL_TARGET_VENUE_OPS), 
+          booksName: 'Venue Operations' as const,
           pacingType: 'monthClosed' as const,
           icon: Landmark, colorClass: 'text-slate-600', bgClass: 'bg-slate-50', barClass: 'bg-slate-500', isVariable: false, isProrated: false, hasData: venueOpsYTD > 0 
       },
@@ -320,11 +366,24 @@ const RevenueHome = ({
           id: 'merchandising', 
           name: 'Merchandising', 
           current: Math.max(0, merchRevenue - merchGameDayRevenue), 
-          target: 131000, 
+          target: goalFor('Merchandising', HISTORICAL_TARGET_MERCH), 
+          booksName: 'Merchandising' as const,
           pacingType: 'daily' as const,
           icon: ShoppingBag, colorClass: 'text-orange-600', bgClass: 'bg-orange-50', barClass: 'bg-orange-500', isVariable: false, isProrated: false, hasData: merchRevenue > 0 
       },
     ];
+    // With the books available, these cards show "Earned (books)" and pace it against goal_to_date.
+    const verticalPerformance = baseVerticals.map(v => {
+        const goalUnavailable = v.target === null;
+        const book = booksOk && v.booksName ? books(v.booksName) : null;
+        if (!book) return { ...v, target: v.target ?? 0, goalUnavailable, books: null };
+        const pageValue = pageForBooks[v.id] ?? null;
+        return {
+            // Game-paced streams still need played fixtures for their forecast and totals.
+            ...v, target: v.target ?? 0, goalUnavailable, current: book.earned_to_date, hasData: v.pacingType === 'games' ? v.hasData : true,
+            books: { earned: book.earned_to_date, goalToDate: book.goal_to_date, pageValue, ...compareWithBooks(book.earned_to_date, pageValue) },
+        };
+    });
 
     // Calculate days into season for daily pacing (season = Jul 1 - Jun 30)
     const today = new Date();
@@ -336,7 +395,7 @@ const RevenueHome = ({
     const dailyProgressFraction = Math.min(daysIntoSeason / totalSeasonDays, 1);
 
     // Month-closed pacing: uses actual loaded data months (e.g. Jan data = 7/12)
-    const monthClosedFraction = sheetDataMonths / 12;
+    const monthClosedFraction = (booksOk ? closedPeriods.length : sheetDataMonths) / 12;
 
     // Calculate pacing for each vertical with differential logic
     const verticalsWithPacing = verticalPerformance.map(v => {
@@ -344,7 +403,11 @@ const RevenueHome = ({
         let expectedAtThisPoint: number;
         let paceMarkerPct: number; // Where the pace marker sits on the progress bar (0-100)
         
-        switch (v.pacingType) {
+        if (v.books) {
+            // Books: earned to date against the goal to date for the closed months.
+            expectedAtThisPoint = v.books.goalToDate;
+            paceMarkerPct = v.target > 0 ? Math.min(v.books.goalToDate / v.target * 100, 100) : 0;
+        } else switch (v.pacingType) {
             case 'games':
                 // Each provider's actuals and completed-game count stay together.
                 paceMarkerPct = v.revenueStream && v.revenueStream.games > 0
@@ -372,11 +435,15 @@ const RevenueHome = ({
         
         // Projected finish calculation
         let projectedFinish: number;
-        if (v.pacingType === 'games') {
+        if (v.pacingType === 'games' && v.books && closedPeriods.length > 0 && v.revenueStream && v.revenueStream.played > 0) {
+            // Earned through the cut-off over the home games played through the cut-off.
+            projectedFinish = v.books.earned / v.revenueStream.played * v.revenueStream.games;
+        } else if (v.pacingType === 'games') {
             projectedFinish = v.revenueStream?.projectedFinish ?? 0;
         } else if (v.isProrated && 'signedValue' in v) {
             projectedFinish = v.signedValue as number;
-        } else if (v.pacingType === 'monthClosed') {
+        } else if (v.pacingType === 'monthClosed' || (v.books && v.pacingType === 'daily')) {
+            // Earned through the last closed month, extended over the season.
             projectedFinish = monthClosedFraction > 0 ? v.current / monthClosedFraction : v.current;
         } else if (v.pacingType === 'daily') {
             projectedFinish = dailyProgressFraction > 0 ? v.current / dailyProgressFraction : v.current;
@@ -385,7 +452,7 @@ const RevenueHome = ({
         }
         
         return { ...v, pacePct, expectedAtThisPoint, projectedFinish, paceMarkerPct,
-            forecast: compareRevenueForecast(projectedFinish, v.target, v.hasData) };
+            forecast: compareRevenueForecast(projectedFinish, v.target, v.hasData && !v.goalUnavailable) };
     });
 
     // Filter verticals with actual data for aggregates
@@ -424,9 +491,12 @@ const RevenueHome = ({
             projectedFinish: v.forecast.available ? v.projectedFinish : null,
             forecastVsTarget: v.forecast,
             ytdPacingPercent: v.hasData ? v.pacePct : null,
+            // Prorated goal compared with the actual (goal_to_date when the books are read).
+            expectedToDate: v.hasData ? v.expectedAtThisPoint : null,
             ...('signedValue' in v ? { signedValue: v.signedValue } : {}),
             ...(v.revenueStream ? { gamesPlayed: v.revenueStream.played, totalGames: v.revenueStream.games } : {}),
         })),
+        paceThrough: booksOk && corpVerticals?.status === 'ok' ? corpVerticals.data.closedThrough : null,
         totals: { actual: totalRevenueYTD, target: totalTarget,
             projectedFinish: seasonForecast.available ? totalRevenueProjected : null,
             forecastVsTarget: seasonForecast, ytdDifference },
@@ -452,12 +522,18 @@ const RevenueHome = ({
 
     return (
         <div className="max-w-7xl mx-auto animate-fade-in space-y-6 pt-2 pb-12">
+            {booksState === 'error' && (
+                <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                    <span>{t('Goals unavailable: the management books could not be read. No goal is shown rather than an old figure.')}</span>
+                </div>
+            )}
             
             {/* Top Bar: Title & Season Selector */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('Executive Overview')}</h1>
-                    <p className="text-gray-500 dark:text-gray-400 text-sm">{t('Season')} {seasonFilter} • {gamesPlayed} {t('of')} {TOTAL_GAMES_SEASON} {t('games played')}</p>
+                    <p className="text-gray-500 dark:text-gray-400 text-sm">{t('Season')} {seasonFilter} • {gamesPlayed} {t('of')} {TOTAL_GAMES_SEASON} {t('games played')}{throughCaption && <span className="text-xs"> · {throughCaption}</span>}</p>
                     {isSeason26_27(seasonFilter) && activeFilters.leagues.includes('All') && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('Baseline: 15 LBA + 3 guaranteed BCL + 1 friendly')}</p>}
                 </div>
                 
@@ -552,6 +628,7 @@ const RevenueHome = ({
                         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                             {t('YTD vs Expected')}: {ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}
                         </p>
+                        {throughCaption && <p className="text-[10px] text-gray-400 dark:text-gray-500">{throughCaption}</p>}
                     </div>
                     <div className={`ml-auto text-right px-4 py-2 rounded-lg ${!seasonForecast.available ? 'bg-gray-50 dark:bg-gray-800' : seasonForecast.onTarget ? 'bg-green-50 dark:bg-green-900/30' : 'bg-red-50 dark:bg-red-900/30'}`}>
                         <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400">
@@ -670,7 +747,7 @@ const RevenueHome = ({
                                         </div>
                                     </div>
                                     <p className="text-sm font-medium text-gray-400 dark:text-gray-500 leading-tight">{t('Coming Soon')}</p>
-                                    <p className="text-[10px] text-gray-300 dark:text-gray-600 mb-2">{t('Target')}: {formatCompact(v.target)}</p>
+                                    <p className="text-[10px] text-gray-300 dark:text-gray-600 mb-2">{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
                                     <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full mb-1" />
                                     <div className="flex items-center justify-between">
                                         <span className="text-[10px] text-gray-400 dark:text-gray-500">{t(v.name)}</span>
@@ -703,8 +780,37 @@ const RevenueHome = ({
                                 </div>
                                 
                                 {/* Values */}
-                                <p className="text-lg font-bold text-gray-900 dark:text-white leading-tight">{formatCompact(v.current)}</p>
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-2">/ {formatCompact(v.target)}</p>
+                                <p className="text-lg font-bold text-gray-900 dark:text-white leading-tight flex items-center gap-1">
+                                    {formatCompact(v.current)}
+                                    {v.books?.matches && (
+                                        <span title={`${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}`} aria-label={t('Matches the management books')}>
+                                            <CheckCircle2 size={12} className="text-green-600" />
+                                        </span>
+                                    )}
+                                </p>
+                                {v.books && <p className="text-[9px] text-gray-500 dark:text-gray-400 leading-tight">{t('Earned (books)')} · {throughCaption}</p>}
+                                {v.books && !v.books.matches && (
+                                    <p className="mt-0.5 inline-block rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                                       title={`${t('Earned (books)')}: ${formatBooksEuro(v.books.earned)} · ${t('Page')}: ${v.books.pageValue === null ? '—' : formatBooksEuro(v.books.pageValue)}`}>
+                                        {v.books.difference === null
+                                            ? t('page total not available')
+                                            : `${t('differs from the books by')} ${formatBooksEuro(Math.abs(v.books.difference))}`}
+                                    </p>
+                                )}
+                                {v.books && !v.books.matches && v.books.pageValue !== null && (
+                                    <p className="text-[9px] text-gray-500 dark:text-gray-400">{t('Page')}: {formatCompact(v.books.pageValue)}</p>
+                                )}
+                                {v.goalUnavailable ? (
+                                    <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2 flex items-center gap-1" role="alert">
+                                        <AlertTriangle size={10} /> {t('Goal unavailable')}
+                                    </p>
+                                ) : (
+                                    <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-2">/ {formatCompact(v.target)}</p>
+                                )}
+                                {/* 2026/27: goal by competition phase (this vertical's share of the combined goal). */}
+                                {booksOk && corpVerticals?.status === 'ok' && (v.id === 'ticketing' || v.id === 'gameday') && (
+                                    <div className="mb-2"><CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE[v.id]} /></div>
+                                )}
                                 
                                 {/* Progress Bar with Tooltip */}
                                 <div className="relative h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden mb-1">
@@ -738,8 +844,9 @@ const RevenueHome = ({
                                     {v.isProrated && 'signedValue' in v && (
                                         <p className="text-cyan-400">{t('Signed')}: {formatCompact(v.signedValue as number)}</p>
                                     )}
-                                    <p>{v.isProrated ? t('Recognized') : t('Collected')}: {formatCompact(v.current)}</p>
-                                    <p>{t('Target')}: {formatCompact(v.target)}</p>
+                                    <p>{v.books ? t('Earned (books)') : v.isProrated ? t('Recognized') : t('Collected')}: {formatCompact(v.current)}</p>
+                                    {v.books && <p className={v.books.matches ? 'text-green-400' : 'text-amber-300'}>{v.books.matches ? `${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}` : `${t('Page')}: ${v.books.pageValue === null ? '—' : formatCompact(v.books.pageValue)}`}</p>}
+                                    <p>{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
                                     <p>{t('Progress')}: {v.target > 0 ? `${((v.current / v.target) * 100).toFixed(1)}%` : '—'}</p>
                                     <p className="text-cyan-400">
                                         {t('Accounted')}: {v.paceMarkerPct.toFixed(0)}%
@@ -1154,6 +1261,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [sponsorDataSource, setSponsorDataSource] = useState<'local' | 'cloud'>('local');
   const [sponsorLastUpdated, setSponsorLastUpdated] = useState<string | null>(null);
   const [merchRevenue, setMerchRevenue] = useState<number>(0);
+  const [merchByMonth, setMerchByMonth] = useState<Record<string, number> | null>(null);
   const [merchSnapshot, setMerchSnapshot] = useState<{ lastUpdated: string; snapshotStatus: MerchSnapshotStatus } | null>(null);
   const [merchError, setMerchError] = useState<string | null>(null);
   const handleMerchSnapshot = React.useCallback((snapshot: MerchandisingData | null, error: string | null) => {
@@ -1176,6 +1284,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         throw new Error('XShop revenue is unavailable');
       }
       setMerchRevenue(result.revenue);
+      setMerchByMonth(result.byMonth && typeof result.byMonth === 'object' ? result.byMonth : null);
       setMerchSnapshot({ lastUpdated: result.lastUpdated, snapshotStatus: result.snapshotStatus });
       setMerchError(null);
       saveToLocalCache('merch-xshop-26-27', result.revenue);
@@ -1460,6 +1569,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         console.error("Error loading Sponsor data", e);
         setSponsorData(processSponsorData(SPONSOR_CSV_CONTENT));
         setSponsorDataSource('local');
+        setDataSources(prev => ({...prev, sponsorship: 'local'}));
     }
 
     // Primary dashboards must not wait for the full XShop download.
@@ -1795,6 +1905,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       console.log('Starting full BigQuery sync...');
       clearLocalCache();
       await fetch('/api/cache/clear', { method: 'POST' }).catch(() => {});
+      void refreshCorpVerticals(); // re-read the management books' goals and earned figures
       
       const [ticketingRes, crmRes, gameDayRes, sponsorRes] = await Promise.all([
         fetch('/api/ticketing?refresh=true'),
@@ -1877,7 +1988,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           if (result.success && result.rawRows?.length > 0) {
             const loadedSponsors = processSponsorData(convertBigQueryRowsToSponsorCSV(result.rawRows));
             setSponsorData(loadedSponsors);
-            setDataSources(prev => ({...prev, sponsor: 'bigquery'}));
+            setDataSources(prev => ({...prev, sponsor: 'bigquery', sponsorship: 'bigquery'}));
             saveToLocalCache('sponsor-european-reconciliation', loadedSponsors);
             results.sponsor = true;
             console.log(`Synced ${loadedSponsors.length} Sponsor records`);
@@ -1989,6 +2100,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
   // Keep uploaded fixtures for navigation and advance-sales inspection, while
   // every performance calculation downstream receives only played fixtures.
+  const corpVerticals = useCorpVerticals();
+  const corpGoals = useMemo(() => corpGoalsFrom(corpVerticals), [corpVerticals]);
   const matchingGames = useMemo(() => getFilteredGames(), [data, selectedSeasons, selectedLeagues, selectedOpponents, selectedTiers, selectedDays]);
   const playedTicketingData = useMemo(() => playedFixtures(data, performanceDay), [data, performanceDay]);
   const filteredGames = useMemo(() => playedFixtures(matchingGames, performanceDay), [matchingGames, performanceDay]);
@@ -1998,13 +2111,15 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     selectedLeagues,
     viewMode,
     filteredGames.length,
-  ), [data, selectedSeasons, selectedLeagues, viewMode, filteredGames.length]);
+    corpGoals.ticketing,
+  ), [data, selectedSeasons, selectedLeagues, viewMode, filteredGames.length, corpGoals.ticketing]);
   const ticketingReportPlan = useMemo(() => getTicketingSeasonPlan(
     selectedSeasons.includes('All') ? [...new Set(data.map(game => game.season))] : selectedSeasons,
     selectedLeagues,
     'total',
     filteredGames.length,
-  ), [data, selectedSeasons, selectedLeagues, filteredGames.length]);
+    corpGoals.ticketing,
+  ), [data, selectedSeasons, selectedLeagues, filteredGames.length, corpGoals.ticketing]);
   
   // Debug logging for data state
   useEffect(() => {
@@ -2160,14 +2275,28 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       });
   }, [gameDayData, data, selectedSeasons, selectedLeagues, selectedOpponents, selectedDays, selectedTiers]);
   const filteredGameDayData = useMemo(() => playedFixtures(matchingGameDayData, performanceDay), [matchingGameDayData, performanceDay]);
+  // 2026/27 books cut-off: the goal and the actual must cover the same period, so every
+  // figure compared with a goal keeps only games/sales dated in the closed months.
+  const closedCutoff = useMemo(() => selectedSeasons.length === 1 && isSeason2627(selectedSeasons[0])
+      ? closedCutoffFrom(corpVerticals) : null, [selectedSeasons, corpVerticals]);
+  const closedGameDayData = useMemo(() => filterToClosed(filteredGameDayData, game => game.date, closedCutoff),
+      [filteredGameDayData, closedCutoff]);
+  // Home games counted for pace come from the books (home_games_played through the cut-off);
+  // a filtered subset (competition, opponent, day, tier) has no books count, so it uses its own closed games.
+  const booksHomeGames = corpVertical(corpVerticals, 'Ticketing')?.home_games_to_date ?? null;
+  const paceGames = useCallback((closedCount: number) =>
+      closedCutoff && booksHomeGames !== null && [selectedLeagues, selectedOpponents, selectedDays, selectedTiers].every(f => f.includes('All'))
+          ? booksHomeGames : closedCount,
+      [closedCutoff, selectedLeagues, selectedOpponents, selectedDays, selectedTiers, booksHomeGames]);
   const upcomingGameDayData = useMemo(() => matchingGameDayData.filter(game => isUpcomingFixture(game, performanceDay)), [matchingGameDayData, performanceDay]);
   const gameDaySeasonPlan = useMemo(() => {
     const seasons = selectedSeasons.includes('All') ? [...new Set(gameDayData.map(game => game.season))] : selectedSeasons;
     return {
-      ...getGameDaySeasonPlan(seasons, selectedLeagues, gameDayIncludeTicketing, filteredGameDayData.length),
-      ...getGameDayRevenueForecast(seasons, selectedLeagues, gameDayIncludeTicketing, filteredGameDayData),
+      ...getGameDaySeasonPlan(seasons, selectedLeagues, gameDayIncludeTicketing, filteredGameDayData.length, corpGoals),
+      // Projection baseline: closed-month games only (no open-month games).
+      ...getGameDayRevenueForecast(seasons, selectedLeagues, gameDayIncludeTicketing, closedGameDayData),
     };
-  }, [gameDayData, selectedSeasons, selectedLeagues, gameDayIncludeTicketing, filteredGameDayData]);
+  }, [gameDayData, selectedSeasons, selectedLeagues, gameDayIncludeTicketing, filteredGameDayData, closedGameDayData, corpGoals]);
 
   const efficiencyData = useMemo(() => {
     return filteredGames.map(game => {
@@ -2246,6 +2375,30 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const gameDayViewTicketingRevenue = useMemo(() => {
       return efficiencyData.reduce((sum, game) => sum + game.revenueGameDay, 0);
   }, [efficiencyData]);
+
+  // Closed-month versions of the figures compared with goals (identical to the live
+  // figures outside 2026/27 or before the books load).
+  const closedFigures = useMemo(() => {
+      const keep = <T extends { date: string }>(items: readonly T[]) => filterToClosed(items, game => game.date, closedCutoff);
+      const tixTotal = keep(totalViewData);
+      const tixView = keep(viewData);
+      const efficiency = keep(efficiencyData);
+      const games = keep(filteredGames);
+      return {
+          ticketingRevenue: tixTotal.reduce((sum, game) => sum + game.totalRevenue, 0),
+          ticketingViewRevenue: tixView.reduce((sum, game) => sum + game.totalRevenue, 0),
+          ticketingGames: games.length,
+          ticketingViewGames: tixView.length,
+          gameDayTicketing: efficiency.reduce((sum, game) => sum + game.totalRevenue, 0),
+          gameDayViewTicketing: efficiency.reduce((sum, game) => sum + game.revenueGameDay, 0),
+          gameDayNet: closedGameDayData.reduce((sum, game) => sum + game.totalRevenue - game.tixRevenue, 0),
+          gameDayForPacing: closedGameDayData.reduce((sum, game) => sum + game.totalRevenue - (gameDayIncludeTicketing ? 0 : game.tixRevenue), 0),
+          gameDayGames: closedGameDayData.length,
+          gameDayMerch: closedGameDayData.reduce((sum, game) => sum + (game.merchRevenue || 0), 0),
+      };
+  }, [closedCutoff, totalViewData, viewData, efficiencyData, filteredGames, closedGameDayData, gameDayIncludeTicketing]);
+  const cutoffLabel = closedCutoff ? formatCutoffMonth(closedCutoff.closedThrough, language) : null;
+  const openMonth = openMonthName(closedCutoff, language);
 
   const filteredCrmForCharts = useMemo(() => {
     if (!crmData.length) return [];
@@ -2366,10 +2519,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
   const executiveRevenue = useMemo(() => getExecutiveRevenue(
       selectedSeasons.includes('All') ? [...new Set([...data, ...gameDayData].map(game => game.season))] : selectedSeasons,
-      selectedLeagues, totalStats.totalRevenue, filteredGames.length,
-      gameDayRevenueNet, filteredGameDayData.length,
-  ), [selectedSeasons, selectedLeagues, data, gameDayData, totalStats.totalRevenue,
-      filteredGames.length, gameDayRevenueNet, filteredGameDayData.length]);
+      // Closed months only: revenue and home games through the books' cut-off.
+      selectedLeagues, closedFigures.ticketingRevenue, paceGames(closedFigures.ticketingGames),
+      closedFigures.gameDayNet, paceGames(closedFigures.gameDayGames), corpGoals,
+  ), [selectedSeasons, selectedLeagues, data, gameDayData, closedFigures, paceGames, corpGoals]);
 
   // GameDay Merchandising Revenue (for Executive Overview calculation)
   const gameDayMerchRevenue = useMemo(() => {
@@ -2401,6 +2554,25 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       
       return { pureSponsorship, totalCommercial, sponsorCount: filteredSponsors.length };
   }, [sponsorData, selectedSeasons]);
+
+  // Each page's own 2026/27 totals for exactly the months closed in the books,
+  // so the revenue home can show whether they match the management books.
+  const pageClosedTotals = useMemo(() => {
+      if (corpVerticals.status !== 'ok') return null;
+      const closed = new Set(corpVerticals.data.closedPeriods);
+      const inClosed = (date: string) => { const period = periodOf(date); return !!period && closed.has(period); };
+      const season = (value: string) => isSeason2627(value);
+      const tixGames = playedTicketingData.filter(game => season(game.season) && inClosed(game.date));
+      const gdGames = playedFixtures(gameDayData, performanceDay).filter(game => season(game.season) && inClosed(game.date));
+      const sum = (values: number[]) => Math.round(values.reduce((acc, v) => acc + v * 100, 0)) / 100;
+      return {
+          ticketing: data.length ? sum(tixGames.map(game => game.totalRevenue)) : null,
+          gameday: gameDayData.length ? sum(gdGames.map(game => game.totalRevenue - game.tixRevenue)) : null,
+          merchandising: merchByMonth
+              ? sum([...closed].map(period => merchByMonth[period] || 0)) - sum(gdGames.map(game => game.merchRevenue || 0))
+              : null,
+      };
+  }, [corpVerticals, playedTicketingData, gameDayData, performanceDay, data.length, merchByMonth]);
 
   // YoY Comparison Stats (4 Seasons with current-season projections) - LBA only (excludes FEC)
   const yoyComparisonStats = useMemo(() => {
@@ -2636,7 +2808,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 attendance: totalAtt,
                 avgSpendPerHead: Math.round(sph * 100) / 100
             },
-            target: gameDaySeasonPlan.target,
+            target: gameDaySeasonPlan.goalUnavailable ? null : gameDaySeasonPlan.target,
             projectedRevenue: gameDaySeasonPlan.projectedRevenue,
             projectionMethod: 'sum_of_competition_forecasts',
             pacing: gameDaySeasonPlan.projectedRevenue !== null && gameDaySeasonPlan.target > 0 ? Math.round((gameDaySeasonPlan.projectedRevenue / gameDaySeasonPlan.target - 1) * 100) : null,
@@ -2660,15 +2832,17 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         occupancy: Math.round(stats.occupancyRate),
         capacity: totalCapacity
       },
-      target: ticketingSeasonPlan.target,
+      target: ticketingSeasonPlan.goalUnavailable ? null : ticketingSeasonPlan.target,
       totalSeasonGames: ticketingSeasonPlan.games,
-      pacing: viewData.length && ticketingSeasonPlan.target > 0 ? Math.round((stats.totalRevenue / (ticketingSeasonPlan.target * (viewData.length / ticketingSeasonPlan.games))) * 100 - 100) : null,
+      // Pace on the books' closed months only (same period for goal and actual).
+      pacing: closedFigures.ticketingViewGames && ticketingSeasonPlan.target > 0 ? Math.round((closedFigures.ticketingViewRevenue / (ticketingSeasonPlan.target * (paceGames(closedFigures.ticketingViewGames) / ticketingSeasonPlan.games))) * 100 - 100) : null,
+      paceThrough: closedCutoff?.closedThrough ?? null,
       zoneBreakdown: zoneAnalysis,
       crmInsights: crmSummary,
       premiumZones: zoneAnalysis.filter(z => z.zone.toLowerCase().includes('parterre') || z.zone.toLowerCase().includes('courtside')),
       volumeZones: zoneAnalysis.filter(z => z.zone.toLowerCase().includes('curva') || z.zone.toLowerCase().includes('galleria'))
     });
-  }, [viewData, stats, selectedSeasons, selectedLeagues, selectedZones, viewMode, activeModule, filteredGameDayData, filteredGameDayRevForPacing, totalStats, crmStats, ticketingSeasonPlan, gameDaySeasonPlan, gameDayIncludeTicketing, executiveAIContext]);
+  }, [viewData, stats, selectedSeasons, selectedLeagues, selectedZones, viewMode, activeModule, filteredGameDayData, filteredGameDayRevForPacing, totalStats, crmStats, ticketingSeasonPlan, gameDaySeasonPlan, gameDayIncludeTicketing, executiveAIContext, closedFigures, paceGames, closedCutoff]);
 
   const lastGame = useMemo(() => {
     if (playedTicketingData.length === 0) return null;
@@ -2760,6 +2934,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             onClose={() => setShowReportModal(false)} 
             seasonTarget={ticketingReportPlan.target}
             totalGamesInSeason={ticketingReportPlan.games}
+            goalUnavailable={ticketingReportPlan.goalUnavailable}
+            closedBase={closedCutoff && cutoffLabel ? { revenue: closedFigures.ticketingRevenue, games: paceGames(closedFigures.ticketingGames), through: cutoffLabel } : null}
         />
       )}
       
@@ -3123,23 +3299,35 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         <div className="p-6 max-w-7xl mx-auto min-h-[calc(100vh-64px)]">
           
           {/* --- CONTENT AREA SWITCHER --- */}
+          {!isLoadingData && (() => {
+            // Live data unavailable: the loaders fell back to Firebase ('cloud') or the bundled CSV ('local').
+            const fallbacks = ([['ticketing', 'Ticketing'], ['gameday', 'GameDay'], ['sponsorship', 'Sponsorship']] as const)
+              .filter(([key]) => activeModule === 'home' || activeModule === key)
+              .filter(([key]) => dataSources[key] === 'cloud' || dataSources[key] === 'local');
+            return fallbacks.map(([key, label]) => (
+              <div key={key} role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>{activeModule === 'home' ? `${t(label)}: ` : ''}{t('Showing saved data from')} {dataSources[key] === 'cloud' ? 'Firebase' : t('bundled CSV')}; {t('live data unavailable')}</span>
+              </div>
+            ));
+          })()}
           
           {activeModule === 'home' ? (<>
               <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
               {filteredGames.length === 0 && <p className="mb-4 rounded-xl border border-gray-200 p-4 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300">{t('No games played yet for these filters. Game-based averages and projections are unavailable.')}</p>}
               <RevenueHome 
                 modules={MODULES} 
-                ticketingRevenue={totalStats.totalRevenue}
-                gameDayTicketing={gameDayTicketingRevenue}
-                gameDayViewTicketing={gameDayViewTicketingRevenue}
-                gameDayRevenue={gameDayRevenueNet} 
+                ticketingRevenue={closedFigures.ticketingRevenue}
+                gameDayTicketing={closedFigures.gameDayTicketing}
+                gameDayViewTicketing={closedFigures.gameDayViewTicketing}
+                gameDayRevenue={closedFigures.gameDayNet} 
                 sponsorshipRevenue={sponsorshipStats.pureSponsorship}
                 sponsorshipHasData={sponsorshipStats.sponsorCount > 0}
                 merchRevenue={merchRevenue}
-                merchGameDayRevenue={gameDayMerchRevenue}
+                merchGameDayRevenue={closedCutoff ? closedFigures.gameDayMerch : gameDayMerchRevenue}
                 onNavigate={(id) => { setActiveModule(id); setActiveTab('dashboard'); }}
                 onAiClick={(prompt: string) => openAIWithPrompt(prompt)}
-                gamesPlayed={filteredGames.length}
+                gamesPlayed={paceGames(closedFigures.ticketingGames)}
                 executiveRevenue={executiveRevenue}
                 onExecutiveContext={setExecutiveAIContext}
                 seasonFilter={selectedSeasons[0]}
@@ -3156,6 +3344,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     setSelectedZones(['All']);
                 }}
                 yoyStats={yoyComparisonStats}
+                corpVerticals={corpVerticals}
+                pageClosedTotals={pageClosedTotals}
               />
               <UpcomingGames ticketing={upcomingGames} gameDay={upcomingGameDayData} module="ticketing" />
               </>
@@ -3191,11 +3381,18 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
                         <div className="lg:col-span-1 h-full">
                             <PacingWidget 
-                                currentRevenue={filteredGameDayRevForPacing} 
-                                gamesPlayed={filteredGameDayData.length} 
+                                currentRevenue={closedFigures.gameDayForPacing} 
+                                gamesPlayed={paceGames(closedFigures.gameDayGames)} 
+                                cutoffLabel={cutoffLabel}
+                                liveFigure={closedCutoff && filteredGameDayData.length > closedFigures.gameDayGames
+                                    ? { revenue: filteredGameDayRevForPacing, games: filteredGameDayData.length, openMonth } : null}
                                 seasonTarget={gameDaySeasonPlan.target}
                                 totalGamesInSeason={gameDaySeasonPlan.games}
                                 projectedRevenue={gameDaySeasonPlan.projectedRevenue}
+                                goalUnavailable={gameDaySeasonPlan.goalUnavailable}
+                                goalLoading={corpVerticals.status === 'loading'}
+                                phaseGoals={closedCutoff && corpVerticals.status === 'ok'
+                                    ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.gameday} tone="dark" /> : null}
                             />
                         </div>
                     </div>
@@ -3243,10 +3440,17 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             <div className="lg:col-span-1 h-full">
                                 {/* PACING WIDGET */}
                                 <PacingWidget 
-                                    currentRevenue={stats.totalRevenue} 
-                                    gamesPlayed={viewData.length} 
+                                    currentRevenue={closedFigures.ticketingViewRevenue} 
+                                    gamesPlayed={paceGames(closedFigures.ticketingViewGames)} 
+                                    cutoffLabel={cutoffLabel}
+                                    liveFigure={closedCutoff && viewData.length > closedFigures.ticketingViewGames
+                                        ? { revenue: stats.totalRevenue, games: viewData.length, openMonth } : null}
                                     seasonTarget={ticketingSeasonPlan.target}
                                     totalGamesInSeason={ticketingSeasonPlan.games}
+                                    goalUnavailable={ticketingSeasonPlan.goalUnavailable}
+                                    goalLoading={corpVerticals.status === 'loading'}
+                                    phaseGoals={closedCutoff && corpVerticals.status === 'ok'
+                                        ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.ticketing} tone="dark" /> : null}
                                 />
                             </div>
                         </div>

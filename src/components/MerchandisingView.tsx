@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useCorpVerticals } from '../hooks/useCorpVerticals';
+import { HISTORICAL_TARGET_MERCH } from '../constants';
+import { closedCutoffFrom, corpVertical, formatCutoffMonth, isSeason2627, openMonthName, withinClosed } from '../utils/corpVerticals';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ShoppingBag, Package, Users, TrendingUp, DollarSign, BarChart3, RefreshCw, AlertCircle, ChevronDown, ChevronUp, Calendar, Tag, Layers, Search, Target, X, CreditCard, Eye, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Heart, Sparkles, AlertTriangle, Gift } from 'lucide-react';
 
@@ -16,7 +19,6 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis
 
 const COLORS = ['#dc2626', '#ea580c', '#d97706', '#ca8a04', '#65a30d', '#16a34a', '#0d9488', '#0891b2', '#0284c7', '#2563eb', '#7c3aed', '#c026d3'];
 
-const SEASON_GOAL = 131000;
 
 const formatCurrency = (value: number) => {
   const formatted = new Intl.NumberFormat('de-DE', { 
@@ -62,7 +64,11 @@ export const MerchandisingView: React.FC<{
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const selectedMonthLabel = selectedMonth
     ? new Date(selectedMonth).toLocaleDateString(dateLocale, { month: 'short', year: 'numeric' }) : null;
-  const [excludeGameDayMerch, setExcludeGameDayMerch] = useState(true);
+  const [excludeGameDayMerchSetting, setExcludeGameDayMerch] = useState(true);
+  // 2026/27: arena merchandise is booked in GameDay (as in the management books), so it is
+  // always deducted here — no double counting — and the toggle is hidden.
+  const arenaInGameDay = isSeason2627(selectedSeason);
+  const excludeGameDayMerch = excludeGameDayMerchSetting || arenaInGameDay;
   const [excludeVB, setExcludeVB] = useState(false);
   
   const [topProductCategoryFilter, setTopProductCategoryFilter] = useState<string>('all');
@@ -236,12 +242,29 @@ export const MerchandisingView: React.FC<{
     return vbGross - vbTax;
   }, [data, selectedSeason]);
 
+  const corpVerticals = useCorpVerticals();
+  const booksSeason = isSeason2627(selectedSeason);
+  const baseSeasonGoal = booksSeason ? corpVertical(corpVerticals, 'Merchandising')?.goal_full_year ?? null : HISTORICAL_TARGET_MERCH;
+  const goalUnavailable = baseSeasonGoal === null;
+  // 2026/27: the goal and the actual cover the same closed months (books cut-off).
+  const cutoff = booksSeason ? closedCutoffFrom(corpVerticals) : null;
+  const merchBooks = booksSeason ? corpVertical(corpVerticals, 'Merchandising') : null;
+  const closedMerch = useMemo(() => {
+    if (!cutoff) return null;
+    const sales = filteredOrders.filter(order => isMerchSale(order) && withinClosed(order.processedAt, cutoff));
+    const net = sales.reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
+    const gameDayClosed = cutoff.periods.reduce((sum, period) => sum + (gameDayMerchByMonth[period.slice(0, 7)] || 0), 0);
+    const deduction = excludeGameDayMerch && selectedFamily === 'all' ? gameDayClosed : 0;
+    return { revenue: Math.max(0, net - deduction), forBooks: net - gameDayClosed };
+  }, [cutoff, filteredOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily]);
+
   const adjustedSeasonGoal = useMemo(() => {
-    let goal = SEASON_GOAL;
+    if (baseSeasonGoal === null) return 0;
+    let goal = baseSeasonGoal;
     if (!excludeGameDayMerch) goal += totalGameDayMerch;
     if (excludeVB) goal -= vbSeasonRevenue;
     return Math.max(0, goal);
-  }, [excludeGameDayMerch, excludeVB, totalGameDayMerch, vbSeasonRevenue]);
+  }, [baseSeasonGoal, excludeGameDayMerch, excludeVB, totalGameDayMerch, vbSeasonRevenue]);
 
   const stats = useMemo(() => {
     if (!data) return null;
@@ -925,9 +948,9 @@ export const MerchandisingView: React.FC<{
           </p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <button
+          {!arenaInGameDay && <button
             disabled={selectedFamily !== 'all'}
-            onClick={() => setExcludeGameDayMerch(!excludeGameDayMerch)}
+            onClick={() => setExcludeGameDayMerch(!excludeGameDayMerchSetting)}
             className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed ${
               excludeGameDayMerch 
                 ? 'bg-red-100 dark:bg-red-900/20 text-red-700 border border-red-200' 
@@ -940,7 +963,7 @@ export const MerchandisingView: React.FC<{
             {totalGameDayMerch > 0 && (
               <span className="text-xs opacity-75">({formatCurrency(totalGameDayMerch)})</span>
             )}
-          </button>
+          </button>}
           <button
             onClick={() => setExcludeVB(!excludeVB)}
             className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
@@ -1078,24 +1101,36 @@ export const MerchandisingView: React.FC<{
                 </div>
                 <div>
                   <p className="text-sm text-white/80">{t('Season')} {selectedSeason} {t('Goal')}</p>
-                  <p className="text-2xl font-bold">{formatCurrency(adjustedSeasonGoal)}</p>
+                  <p className="text-2xl font-bold">{goalUnavailable ? '—' : formatCurrency(adjustedSeasonGoal)}</p>
+                  {goalUnavailable && <p role="alert" className="mt-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{corpVerticals.status === 'loading' ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}</p>}
                 </div>
               </div>
               <div className="text-right">
-                <p className="text-sm text-white/80">{t('Current Revenue')}</p>
-                <p className="text-2xl font-bold">{formatCurrency(stats.totalRevenue)}</p>
+                <p className="text-sm text-white/80">{t('Current Revenue')}{closedMerch && cutoff && <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>}</p>
+                <p className="text-2xl font-bold">{formatCurrency(closedMerch ? closedMerch.revenue : stats.totalRevenue)}</p>
+                {closedMerch && cutoff && <p className="text-[10px] text-white/70">{t('Live, includes')} {openMonthName(cutoff, language)} ({t('not closed')}): {formatCurrency(stats.totalRevenue)}</p>}
               </div>
             </div>
             <div className="relative h-4 bg-white dark:bg-gray-900/20 rounded-full overflow-hidden">
               <div 
                 className="absolute inset-y-0 left-0 bg-white dark:bg-gray-900 rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(stats.goalProgress, 100)}%` }}
+                style={{ width: `${Math.min(closedMerch ? (adjustedSeasonGoal > 0 ? closedMerch.revenue / adjustedSeasonGoal * 100 : 0) : stats.goalProgress, 100)}%` }}
               />
             </div>
             <div className="flex justify-between mt-2 text-sm">
-              <span className="text-white/80">{stats.goalProgress.toFixed(1)}% {t('achieved')}</span>
-              <span className="text-white/80">{formatCurrency(Math.max(0, adjustedSeasonGoal - stats.totalRevenue))} {t('remaining')}</span>
+              <span className="text-white/80">{(closedMerch ? (adjustedSeasonGoal > 0 ? closedMerch.revenue / adjustedSeasonGoal * 100 : 0) : stats.goalProgress).toFixed(1)}% {t('achieved')}</span>
+              <span className="text-white/80">{goalUnavailable ? '—' : formatCurrency(Math.max(0, adjustedSeasonGoal - (closedMerch ? closedMerch.revenue : stats.totalRevenue)))} {t('remaining')}</span>
             </div>
+            {closedMerch && cutoff && merchBooks && <p data-testid="merch-goal-to-date" className="mt-2 text-xs text-white/80">
+              {t('Goal to date')}: {formatCurrency(merchBooks.goal_to_date)} · {t('XShop net of GameDay merch, same months')}: {formatCurrency(closedMerch.forBooks)} · {t('Earned (books)')}: {formatCurrency(merchBooks.earned_to_date)}
+              <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>
+            </p>}
+            {/* Information only: the arena part is already in GameDay and is never added to Merchandising. */}
+            {cutoff && merchBooks && corpVerticals.status === 'ok' && <p data-testid="merch-arena-info" className="mt-1 text-xs text-white/70">
+              {corpVerticals.data.arenaMerchandise
+                ? <>{t('Sold at the arena on game days')}: {formatCurrency(corpVerticals.data.arenaMerchandise.earned_to_date)} — {t('counted in GameDay')} · {t('Whole store')}: {formatCurrency(merchBooks.earned_to_date + corpVerticals.data.arenaMerchandise.earned_to_date)}</>
+                : t('Arena merchandise from the books unavailable')}
+            </p>}
           </div>}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">

@@ -7,19 +7,33 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getExecutiveRevenue } from '../src/utils/executiveRevenue.ts';
 import { compareRevenueForecast } from '../src/utils/revenueForecast.ts';
 import { getRevenueSeasonGames, getDefaultRevenueLeagues } from '../src/utils/revenueSeasonGames.ts';
-import { isSeason26_27 } from '../src/constants.ts';
+import { isSeason26_27, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from '../src/constants.ts';
 import { getSponsorshipSeasonTarget } from '../src/utils/sponsorshipTargets.ts';
+import { compareWithBooks, corpGoalsFrom, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE } from '../src/utils/corpVerticals.ts';
+import { CorpPhaseGoals, formatPhaseEuro } from '../src/components/CorpPhaseGoals.tsx';
 
-const combinations = [
-  [['LBA'], 1850000, 1275000, 15],
-  [['BCL'], 210000, 180000, 3],
-  [['LBA - Pre Season'], 12500, 5000, 1],
-  [['LBA', 'BCL'], 2060000, 1455000, 18],
-  [['LBA', 'LBA - Pre Season'], 1862500, 1280000, 16],
-  [['BCL', 'LBA - Pre Season'], 222500, 185000, 4],
-  [['LBA', 'BCL', 'LBA - Pre Season'], 2072500, 1460000, 19],
-  [['All'], 2072500, 1460000, 19],
-];
+// 2026/27 goals from the management books (goal_full_year). Competitions share
+// the Ticketing and GameDay goals by fixtures (LBA 15, BCL 3, Pre Season 1 = 19).
+import { corpRoute, routeGoal } from './corp-route-fixture.mjs';
+const GOALS = Object.fromEntries(['Ticketing', 'GameDay', 'Sponsorship', 'BOps', 'Venue Operations', 'Merchandising', 'EBP', 'Varese Basketball']
+  .map(name => [name, routeGoal(name)]));
+const r2 = value => Math.round(value * 100) / 100;
+function corpState({ only = Object.keys(GOALS), earned = {}, goalToDate = {}, closedPeriods = [], homeGames = 0, phases = [] } = {}) {
+  const verticals = Object.fromEntries(only.map(name => [name, {
+    vertical: name, goal_full_year: GOALS[name], goal_to_date: goalToDate[name] ?? 0, earned_to_date: earned[name] ?? 0,
+    closed_months: closedPeriods.length, last_closed_period: closedPeriods.at(-1) ?? null, home_games_to_date: homeGames,
+  }]));
+  return { status: 'ok', data: { success: true, source: 'bigquery-finance', rows: [], verticals, phases,
+    closedPeriods, closedThrough: closedPeriods.at(-1) ?? null, updatedAt: '2026-12-08T00:00:00Z' } };
+}
+// Ticketing + GameDay only: the other cards stay out of these competition checks.
+const TIX_GD = corpState({ only: ['Ticketing', 'GameDay'] });
+
+const combinations = [['LBA'], ['BCL'], ['LBA - Pre Season'], ['LBA', 'BCL'], ['LBA', 'LBA - Pre Season'], ['BCL', 'LBA - Pre Season'], ['LBA', 'BCL', 'LBA - Pre Season'], ['All']]
+  .map(leagues => {
+    const games = ['LBA', 'BCL', 'LBA - Pre Season'].reduce((sum, league) => sum + (leagues.includes('All') || leagues.includes(league) ? { LBA: 15, BCL: 3, 'LBA - Pre Season': 1 }[league] : 0), 0);
+    return [leagues, r2(GOALS.Ticketing * games / 19), r2(GOALS.GameDay * games / 19), games];
+  });
 
 const source = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const home = source.slice(source.indexOf('const RevenueHome ='), source.indexOf('const SetupModal ='));
@@ -31,7 +45,7 @@ const icons = source.match(/import \{ (.*?) \} from 'lucide-react'/)[1].split(',
 // Render the real Executive component and capture the same serialized context
 // handed to its AI advisor. No provider requests, login bypass or browser needed.
 function renderExecutive({ season = '26-27', leagues = ['All'], tix = 100000, tixGames = 1,
-  gd = 50000, gdGames = 1, sponsorship = 0, sponsorData = false, sheetState } = {}) {
+  gd = 50000, gdGames = 1, sponsorship = 0, sponsorData = false, sheetState, corp = TIX_GD, pageClosedTotals = null, merch = 0, merchGameDay = 0 } = {}) {
   let context;
   let hook = 0;
   const effects = [];
@@ -40,6 +54,9 @@ function renderExecutive({ season = '26-27', leagues = ['All'], tix = 100000, ti
     useState: initial => [sheetState ? sheetState[hook++] : initial, () => {}],
     useEffect: fn => effects.push(fn),
     compareRevenueForecast, getRevenueSeasonGames, getDefaultRevenueLeagues, isSeason26_27, getSponsorshipSeasonTarget,
+    compareWithBooks, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE, CorpPhaseGoals,
+    // Seasons before 2026/27 only (imported from constants.ts in App.tsx).
+    HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH,
     AIAvatar: () => null,
     ...Object.fromEntries(icons.map(name => [name, () => null])),
   };
@@ -48,8 +65,9 @@ function renderExecutive({ season = '26-27', leagues = ['All'], tix = 100000, ti
     modules: [], ticketingRevenue: tix, gameDayRevenue: gd,
     gameDayTicketing: tix / 2, gameDayViewTicketing: tix / 2,
     sponsorshipRevenue: sponsorship, sponsorshipHasData: sponsorData,
-    merchRevenue: 0, merchGameDayRevenue: 0, gamesPlayed: tixGames, seasonFilter: season,
-    executiveRevenue: getExecutiveRevenue([season], leagues, tix, tixGames, gd, gdGames),
+    merchRevenue: merch, merchGameDayRevenue: merchGameDay, gamesPlayed: tixGames, seasonFilter: season,
+    executiveRevenue: getExecutiveRevenue([season], leagues, tix, tixGames, gd, gdGames, corpGoalsFrom(corp)),
+    corpVerticals: corp, pageClosedTotals,
     activeFilters: { seasons: [season], leagues, opponents: ['All'], zones: ['All'] },
     onNavigate() {}, onAiClick() {}, onSeasonChange() {}, onClearFilters() {},
     onExecutiveContext: value => { context = JSON.parse(value); },
@@ -72,10 +90,10 @@ for (const [leagues, tixTarget, gdTarget, games] of combinations) {
     assert.equal(ticketing.totalGames, games);
     assert.equal(gameDay.totalGames, games);
     assert.equal(context.totalGames, games);
-    assert.ok(Math.abs(context.totals.projectedFinish - (tixTarget + gdTarget) * 1.1) < 1e-6);
-    assert.equal(context.totals.target, tixTarget + gdTarget);
-    assert.ok(Math.abs(context.totals.forecastVsTarget.percent - 10) < 1e-6);
-    assert.ok(Math.abs(context.ticketingAndGameDay.forecast.percent - 10) < 1e-6);
+    assert.ok(Math.abs(context.totals.projectedFinish - (tixTarget + gdTarget) * 1.1) < 1e-4);
+    assert.ok(Math.abs(context.totals.target - (tixTarget + gdTarget)) < 0.011);
+    assert.ok(Math.abs(context.totals.forecastVsTarget.percent - 10) < 1e-4);
+    assert.ok(Math.abs(context.ticketingAndGameDay.forecast.percent - 10) < 1e-4);
     assert.match(html, /text-green-700[^>]*>\+10\.0%/);
     assert.match(html, new RegExp(`1 of ${games} games played`));
     assert.equal(html.includes('Baseline: 15 LBA'), leagues.includes('All'));
@@ -95,12 +113,12 @@ test('historical goals remain 1.65M and 1.25M across competitions', () => {
 });
 
 test('separate provider counts, extra played fixtures and zero actuals remain valid', () => {
-  const result = getExecutiveRevenue(['26-27'], ['BCL'], 200000, 4, 60000, 2);
+  const result = getExecutiveRevenue(['26-27'], ['BCL'], 200000, 4, 60000, 2, corpGoalsFrom(TIX_GD));
   assert.equal(result.ticketing.games, 4);
   assert.equal(result.ticketing.projectedFinish, 200000);
   assert.equal(result.gameDay.projectedFinish, 90000);
   assert.equal(result.combined.projectedFinish, 290000);
-  const zero = getExecutiveRevenue(['26-27'], ['All'], 0, 1, 0, 1);
+  const zero = getExecutiveRevenue(['26-27'], ['All'], 0, 1, 0, 1, corpGoalsFrom(TIX_GD));
   assert.equal(zero.ticketing.forecast.percent, -100);
   assert.equal(zero.combined.forecast.available, true);
 });
@@ -113,7 +131,7 @@ test('missing GameDay does not become a zero-revenue forecast or borrow Ticketin
   assert.equal(gd.forecastVsTarget.available, false);
   assert.equal(context.ticketingAndGameDay.forecast.available, false);
   assert.equal(context.ticketingAndGameDay.projectedFinish, null);
-  assert.equal(context.totals.target, 2072500);
+  assert.equal(context.totals.target, GOALS.Ticketing);
   assert.match(html, /Projected Revenue.*>—</);
 });
 
@@ -124,33 +142,60 @@ test('completely missing data renders safely, with no invented forecast', () => 
   assert.match(html, /No revenue projection available/);
 });
 
-test('annual and independent sheet forecasts survive before the first game without rebasing their budgets', () => {
+test('annual and independent sheet forecasts use the books goals and closed months before the first game', () => {
+  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  // VB is paced on the books too (earned through the last closed month).
+  const corp = corpState({ closedPeriods, earned: { BOps: 50000, 'Venue Operations': 25000, 'Varese Basketball': 200000 } });
   const { context } = renderExecutive({ leagues: ['BCL'], tix: 0, tixGames: 0, gd: 0, gdGames: 0,
-    sponsorship: 2300000, sponsorData: true,
+    sponsorship: 2300000, sponsorData: true, corp,
     sheetState: [true, 100000, 50000, 200000, true, 6] });
   const stream = id => context.streams.find(v => v.id === id);
-  assert.equal(stream('sponsorship').target, 2400000);
+  assert.equal(stream('sponsorship').target, GOALS.Sponsorship);
   assert.equal(stream('sponsorship').projectedFinish, 2300000);
-  assert.equal(stream('sponsorship').actual, 0); // Existing recognition, not the signed annual total.
-  assert.equal(stream('bops').target, 525000);
-  assert.equal(stream('venue_ops').target, 262364);
-  assert.equal(stream('sg').target, 930465);
-  assert.equal(context.totals.projectedFinish, 3000000);
-  assert.equal(context.totals.target, 4117829);
+  assert.equal(stream('sponsorship').actual, 0); // Earned in the books, not the signed annual total.
+  assert.equal(stream('bops').target, GOALS.BOps);
+  assert.equal(stream('bops').actual, 50000);
+  assert.equal(stream('venue_ops').target, GOALS['Venue Operations']);
+  assert.equal(stream('sg').target, GOALS['Varese Basketball']);
+  assert.equal(stream('merchandising').target, GOALS.Merchandising);
+  // VB 200,000 / BOps 50,000 / Venue Ops 25,000 over 5 closed months, plus signed sponsorship.
+  assert.ok(Math.abs(context.totals.projectedFinish - (2300000 + 480000 + 120000 + 60000)) < 1e-6);
+  assert.equal(context.totals.target, GOALS.Sponsorship + GOALS.BOps + GOALS['Venue Operations'] + GOALS['Varese Basketball'] + GOALS.Merchandising);
   assert.equal(context.totals.forecastVsTarget.available, true);
 });
 
-test('competition goals do not change annual sponsorship recognition', () => {
-  const { context } = renderExecutive({ leagues: ['LBA - Pre Season'], sponsorship: 2300000, sponsorData: true });
-  const sponsor = context.streams.find(v => v.id === 'sponsorship');
-  assert.ok(Math.abs(sponsor.actual - 2300000 / 19) < 1e-6);
-  assert.equal(sponsor.projectedFinish, 2300000);
-  assert.equal(sponsor.target, 2400000);
+test('books earned is the sponsorship actual, independent of the competition selection', () => {
+  const corp = corpState({ closedPeriods: ['2026-11-01'], earned: { Sponsorship: 801858.35 } });
+  for (const leagues of [['LBA - Pre Season'], ['All']]) {
+    const { context } = renderExecutive({ leagues, sponsorship: 2300000, sponsorData: true, corp });
+    const sponsor = context.streams.find(v => v.id === 'sponsorship');
+    assert.equal(sponsor.actual, 801858.35);
+    assert.equal(sponsor.projectedFinish, 2300000);
+    assert.equal(sponsor.target, GOALS.Sponsorship);
+  }
+});
+
+test('home cards tick totals that match the books and flag those that differ by more than one euro', () => {
+  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const corp = corpState({ closedPeriods, earned: { Ticketing: 688839, GameDay: 647908 } });
+  const { html } = renderExecutive({ corp, pageClosedTotals: { ticketing: 688839.05, gameday: 579355, merchandising: null } });
+  assert.match(html, /Earned \(books\)/);
+  assert.match(html, /Matches the management books · closed months through Nov 2026/);
+  assert.match(html, /differs from the books by € 68\.553,00/);
+});
+
+test('unreadable books show goals as unavailable instead of old constants', () => {
+  const { html, context } = renderExecutive({ corp: { status: 'error', message: 'down' } });
+  assert.match(html, /Goals unavailable: the management books could not be read/);
+  assert.match(html, /Goal unavailable/);
+  assert.doesNotMatch(html, /2,072,500|1,460,000|525,000|262,364|930,465|131,000/);
+  assert.equal(context.ticketingAndGameDay.goalUnavailable, true);
+  assert.equal(context.ticketingAndGameDay.forecast.available, false);
 });
 
 test('unknown competitions do not fabricate target variance; season aliases share the new plan', () => {
   for (const season of ['26/27', '2026-2027', '2026-27']) {
-    assert.equal(getExecutiveRevenue([season], ['All'], 0, 0, 0, 0).combined.target, 3532500);
+    assert.equal(getExecutiveRevenue([season], ['All'], 0, 0, 0, 0, corpGoalsFrom(TIX_GD)).combined.target, r2(GOALS.Ticketing + GOALS.GameDay));
   }
   const { context } = renderExecutive({ leagues: ['Unknown'] });
   assert.equal(context.totals.forecastVsTarget.available, false);
@@ -162,4 +207,75 @@ test('Executive AI consumes the displayed context, independent of GameDay Ticket
   const branch = source.slice(start, source.indexOf("if (activeModule === 'gameday')", start));
   assert.match(branch, /return executiveAIContext/);
   assert.doesNotMatch(branch, /filteredGameDayRevForPacing|viewMode|1130000|1650000|1250000/);
+});
+
+test('same period: every prorated goal on the home page equals the books goal_to_date, with a "through" caption', () => {
+  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const goalToDate = { Ticketing: 721131.43, GameDay: 678308.55, Sponsorship: 900000, BOps: 120000,
+    'Venue Operations': 83335, Merchandising: 60000, 'Varese Basketball': 366000 };
+  const earned = { Ticketing: 688839, GameDay: 647908, Sponsorship: 801858.35, BOps: 77666.66,
+    'Venue Operations': 107924.97, Merchandising: 18575, 'Varese Basketball': 207726.76 };
+  const corp = corpState({ closedPeriods, goalToDate, earned, homeGames: 7 });
+  const { html, context } = renderExecutive({ corp, tix: 688839.05, tixGames: 7, gd: 579355, gdGames: 7, sponsorship: 2300000, sponsorData: true });
+  const ids = { ticketing: 'Ticketing', gameday: 'GameDay', sponsorship: 'Sponsorship', bops: 'BOps',
+    venue_ops: 'Venue Operations', merchandising: 'Merchandising', sg: 'Varese Basketball' };
+  for (const [id, name] of Object.entries(ids)) {
+    const stream = context.streams.find(v => v.id === id);
+    assert.equal(stream.expectedToDate, goalToDate[name], `${id}: prorated goal must equal goal_to_date`);
+    assert.equal(stream.actual, earned[name], `${id}: actual compared must be earned_to_date`);
+  }
+  assert.equal(context.paceThrough, '2026-11-01');
+  // Games-paced projections extend the closed-month earned over the books' 7 home games.
+  const tix = context.streams.find(v => v.id === 'ticketing');
+  assert.equal(tix.gamesPlayed, 7);
+  assert.ok(Math.abs(tix.projectedFinish - 688839 / 7 * 19) < 0.01);
+  assert.match(html, /7 of 19 games played/);
+  assert.match(html, /through November 2026/);
+  assert.doesNotMatch(html, /December 2026/);
+});
+
+test('Ticketing and GameDay cards show the goal by phase at 51.064% / 48.936%; contingent phases as "If we qualify"', () => {
+  const phases = corpRoute.phases;
+  assert.ok(Array.isArray(phases) && phases.length > 0, 'phases from the route');
+  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const { html } = renderExecutive({ corp: corpState({ only: ['Ticketing', 'GameDay'], closedPeriods, homeGames: 7, phases }) });
+  for (const [share, label] of [[PHASE_GOAL_SHARE.ticketing, 'Ticketing'], [PHASE_GOAL_SHARE.gameday, 'GameDay']]) {
+    phases.forEach((p, i) => {
+      const first = !p.contingent ? phases.find(q => !q.contingent) === p : phases.find(q => q.contingent) === p;
+      const text = `${p.phase}: ${p.home_games}${first && !p.contingent ? ' home games' : ''} · ${formatPhaseEuro(p.goal * share)}`;
+      assert.ok(html.includes(text), `${label}: ${text}`);
+    });
+  }
+  assert.equal(html.match(/If we qualify/g)?.length, phases.some(p => p.contingent) ? 2 : undefined);
+  assert.equal(formatPhaseEuro(3059659.71), '€ 3,059,660');
+  // Missing phase table: a visible note, never invented phases.
+  const { html: missing } = renderExecutive({ corp: corpState({ only: ['Ticketing', 'GameDay'], closedPeriods, homeGames: 7, phases: null }) });
+  assert.match(missing, /Goal by phase unavailable/);
+});
+
+// No double counting on the revenue home: each euro sits in exactly one vertical, as in the books.
+// Requires the Dev Server (live /api/corp/verticals); expected values come from the route.
+const HOME_PV_VERTICALS = { sponsorship: 'Sponsorship', ticketing: 'Ticketing', gameday: 'GameDay', sg: 'Varese Basketball',
+  bops: 'BOps', venue_ops: 'Venue Operations', merchandising: 'Merchandising' };
+test('revenue home grand total = sum of the books earned_to_date of the PV verticals shown (no double counting)', async () => {
+  const response = await fetch(`${process.env.CORP_API_BASE || 'http://localhost:5000'}/api/corp/verticals`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  const corp = { status: 'ok', data };
+  // Page figures deliberately overlap (arena merch in both XShop and GameDay, corporate tickets and
+  // game-day sponsorship in contracts): the home must still count each euro once, from the books.
+  const { context } = renderExecutive({ corp, tix: 900000, tixGames: 7, gd: 700000, gdGames: 7,
+    sponsorship: 2500000, sponsorData: true, merch: 60000, merchGameDay: 0,
+    sheetState: [true, 90000, 110000, 210000, true, 5] });
+  const shown = context.streams.filter(v => v.id in HOME_PV_VERTICALS);
+  assert.deepEqual(shown.map(v => v.id).sort(), Object.keys(HOME_PV_VERTICALS).sort(), 'all PV verticals shown');
+  const cents = value => Math.round(value * 100);
+  for (const v of shown) assert.equal(cents(v.actual), cents(data.verticals[HOME_PV_VERTICALS[v.id]].earned_to_date), `${v.id}: one vertical, books figure`);
+  const routeSum = Object.values(HOME_PV_VERTICALS).reduce((sum, name) => sum + cents(data.verticals[name].earned_to_date), 0);
+  assert.equal(cents(context.totals.actual), routeSum, 'grand total = route sum');
+  // Arena merchandise is inside GameDay only: never added to Merchandising.
+  if (data.arenaMerchandise) {
+    assert.ok(data.arenaMerchandise.earned_to_date <= data.verticals.GameDay.earned_to_date);
+    assert.equal(cents(shown.find(v => v.id === 'merchandising').actual), cents(data.verticals.Merchandising.earned_to_date));
+  }
 });

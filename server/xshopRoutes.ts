@@ -2,6 +2,7 @@ import type express from 'express';
 import { authenticateUser } from './adminRoutes';
 import { loadXShopData, getXShopRefreshHistory } from './xshopApi';
 import { getMerchSeason, isMerchSale } from '../src/types/merchandising';
+import { periodOf } from '../src/utils/corpVerticals';
 
 export function hasMerchandisingAccess(user: { role?: string; accessLevel?: string; permissions?: string[] }) {
   return user.role === 'admin' || user.accessLevel === 'full' || !!user.permissions?.includes('merchandising');
@@ -55,8 +56,15 @@ export function registerXShopRoutes(app: express.Application) {
       }
       const data = await loadXShopData(req.query.refresh === 'true', req.query.refresh === 'true' || req.query.wait === 'true');
       const orders = data.orders.filter(order => isMerchSale(order) && getMerchSeason(order.processedAt) === season);
+      // Net revenue per Rome calendar month (YYYY-MM-01), for comparison with the books' closed months.
+      const byMonthCents: Record<string, number> = {};
+      for (const order of orders) {
+        const period = periodOf(order.processedAt);
+        if (period) byMonthCents[period] = (byMonthCents[period] || 0) + Math.round((order.totalPrice - order.totalTax) * 100);
+      }
+      const byMonth = Object.fromEntries(Object.entries(byMonthCents).map(([period, value]) => [period, value / 100]));
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ success: true, source: data.source, complete: data.complete,
+      res.json({ success: true, source: data.source, complete: data.complete, byMonth,
         revenue: Math.round(orders.reduce((sum, order) => sum + order.totalPrice - order.totalTax, 0) * 100) / 100,
         orderCount: orders.length, season, lastUpdated: data.lastUpdated, snapshotStatus: data.snapshotStatus });
     } catch (error) {

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useCorpVerticals } from '../hooks/useCorpVerticals';
+import { closedCutoffFrom, corpVertical, formatCutoffMonth } from '../utils/corpVerticals';
 import {
   Building2, CalendarDays, Euro, TrendingUp, AlertTriangle, CheckCircle2,
   Clock, Users, PartyPopper, Camera, GraduationCap, Trophy,
@@ -45,7 +47,7 @@ export interface VenueOpsSheetData {
 
 const EMPTY_MONTHLY_REVENUE: MonthlyRevenueItem[] = [];
 
-const DEFAULT_SEASON_BUDGET = 262364;
+// 2026/27 goal comes only from the management books (/api/corp/verticals goal_full_year).
 
 const FINANCIAL_NOTE = 'The revenue gap vs. budget is non-operational. It is driven by the VSE €100k right-to-equity conversion, shifting value from the P&L to the Balance Sheet. Operationally, the department is performing as expected, with all costs tracking on-budget for the first half of the season.';
 
@@ -133,7 +135,7 @@ export function parseVenueOpsSheetData(rows: string[][]): VenueOpsSheetData | nu
   }
 
   const isMonthly = Object.keys(monthIndices).length >= 1;
-  let seasonBudget = DEFAULT_SEASON_BUDGET;
+  let seasonBudget = 0;
 
   if (isMonthly) {
     const items: MonthlyRevenueItem[] = [];
@@ -144,7 +146,7 @@ export function parseVenueOpsSheetData(rows: string[][]): VenueOpsSheetData | nu
       const lowerLabel = label.toLowerCase();
 
       if (['season budget', 'seasonbudget', 'budget'].includes(lowerLabel)) {
-        seasonBudget = parseEuro(row[1] || '') || DEFAULT_SEASON_BUDGET;
+        seasonBudget = parseEuro(row[1] || '');
         continue;
       }
       if (['', 'category', 'name', 'item', 'total', 'ytd', 'header'].includes(lowerLabel)) continue;
@@ -180,7 +182,7 @@ export function parseVenueOpsSheetData(rows: string[][]): VenueOpsSheetData | nu
     if (['h1 actual revenue', 'h1 actual', 'actual revenue'].includes(label)) {
       h1ActualRevenue = parseEuro(row[1] || '');
     } else if (['season budget'].includes(label)) {
-      seasonBudget = parseEuro(row[1] || '') || DEFAULT_SEASON_BUDGET;
+      seasonBudget = parseEuro(row[1] || '');
     }
   }
 
@@ -271,7 +273,11 @@ export const VenueOpsDashboard: React.FC = () => {
   };
 
   const monthlyRevenue = sheetData?.monthlyRevenue || EMPTY_MONTHLY_REVENUE;
-  const seasonBudget = sheetData?.seasonBudget || DEFAULT_SEASON_BUDGET;
+  const corpVerticals = useCorpVerticals();
+  const booksGoal = corpVertical(corpVerticals, 'Venue Operations')?.goal_full_year ?? null;
+  // Never fall back to the ledger's budget row or an old constant.
+  const goalUnavailable = booksGoal === null;
+  const seasonBudget = booksGoal ?? 0;
   const hasLiveData = !!sheetData;
 
   const monthlyTotals = useMemo(() =>
@@ -280,7 +286,17 @@ export const VenueOpsDashboard: React.FC = () => {
   );
 
   const ytd = monthlyTotals.reduce((s, v) => s + v, 0);
-  const pctOfBudget = (ytd / seasonBudget) * 100;
+  // Books cut-off: goal to date vs the ledger's own months through the last closed month.
+  const booksRow = corpVertical(corpVerticals, 'Venue Operations');
+  const cutoff = closedCutoffFrom(corpVerticals);
+  const closedActual = cutoff ? cutoff.periods.reduce((sum, period) => sum + (monthlyTotals[(Number(period.slice(5, 7)) + 5) % 12] || 0), 0) : null;
+  const goalToDateLine = booksRow && cutoff && closedActual !== null ? (
+    <p data-testid="goal-to-date" className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+      {t('Goal to date')}: {formatCurrency(booksRow.goal_to_date)} · {t('Actual, same months')}: {formatCurrency(closedActual)}
+      <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough)}</span>
+    </p>
+  ) : null;
+  const pctOfBudget = seasonBudget > 0 ? (ytd / seasonBudget) * 100 : 0;
 
   const lastActiveMonth = useMemo(() => {
     for (let i = 11; i >= 0; i--) {
@@ -331,6 +347,11 @@ export const VenueOpsDashboard: React.FC = () => {
   if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
   return (
     <div className="space-y-6">
+      {goalUnavailable && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+          {corpVerticals.status === 'loading' ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{t('Venue Operations')}</h1>
@@ -395,11 +416,12 @@ export const VenueOpsDashboard: React.FC = () => {
               </div>
               <div>
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{t('Season Budget')}</p>
-                <p className="text-4xl font-bold text-gray-300">{formatCurrency(seasonBudget)}</p>
+                <p className="text-4xl font-bold text-gray-300">{goalUnavailable ? '—' : formatCurrency(seasonBudget)}</p>
                 <div className="w-full bg-gray-700 h-2 rounded-full mt-3 overflow-hidden">
                   <div className="h-full bg-green-500 rounded-full" style={{ width: `${Math.min(pctOfBudget, 100).toFixed(1)}%` }}></div>
                 </div>
                 <p className="text-[10px] text-gray-500 mt-1">{pctOfBudget.toFixed(1)}% {t('of target')}</p>
+                {goalToDateLine}
               </div>
               <div>
                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{t('H2 Confirmed Pipeline')}</p>
@@ -501,7 +523,7 @@ export const VenueOpsDashboard: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className={`text-sm font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{t('Gap to Budget')}</span>
                     <span className={`text-sm font-bold ${seasonBudget - ytd > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                      {seasonBudget - ytd > 0 ? `-${formatCurrency(seasonBudget - ytd)}` : `+${formatCurrency(ytd - seasonBudget)}`}
+                      {goalUnavailable ? '—' : seasonBudget - ytd > 0 ? `-${formatCurrency(seasonBudget - ytd)}` : `+${formatCurrency(ytd - seasonBudget)}`}
                     </span>
                   </div>
                 </div>

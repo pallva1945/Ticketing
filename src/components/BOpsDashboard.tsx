@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useCorpVerticals } from '../hooks/useCorpVerticals';
+import { closedCutoffFrom, corpVertical, formatCutoffMonth } from '../utils/corpVerticals';
 import { Activity, Euro, Target, AlertTriangle, TrendingUp, CheckCircle2, FileSpreadsheet, Loader2, Check, Settings, X } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -48,7 +50,7 @@ export interface BopsSheetData {
 
 const EMPTY_MONTHLY_REVENUE: MonthlyRevenueItem[] = [];
 
-const DEFAULT_SEASON_BUDGET = 525000;
+// 2026/27 goal comes only from the management books (/api/corp/verticals goal_full_year).
 
 const NOTES = [
   {
@@ -92,7 +94,7 @@ export function parseBopsSheetData(rows: string[][]): BopsSheetData | null {
   }
 
   const isMonthly = Object.keys(monthIndices).length >= 1;
-  let seasonBudget = DEFAULT_SEASON_BUDGET;
+  let seasonBudget = 0;
 
   if (isMonthly) {
     const items: MonthlyRevenueItem[] = [];
@@ -103,7 +105,7 @@ export function parseBopsSheetData(rows: string[][]): BopsSheetData | null {
       const lowerLabel = label.toLowerCase();
 
       if (['season budget', 'seasonbudget', 'budget'].includes(lowerLabel)) {
-        seasonBudget = parseEuro(row[1] || '') || DEFAULT_SEASON_BUDGET;
+        seasonBudget = parseEuro(row[1] || '');
         continue;
       }
       if (['', 'category', 'name', 'item', 'total', 'ytd', 'header'].includes(lowerLabel)) continue;
@@ -138,7 +140,7 @@ export function parseBopsSheetData(rows: string[][]): BopsSheetData | null {
     const label = (row[0] || '').trim().toLowerCase();
 
     if (['season budget', 'seasonbudget'].includes(label)) {
-      seasonBudget = parseEuro(row[1] || '') || DEFAULT_SEASON_BUDGET;
+      seasonBudget = parseEuro(row[1] || '');
     } else if (!['', 'category', 'name', 'item', 'h1 budget', 'h1budget', 'period', 'period label'].includes(label)) {
       const amount = parseEuro(row[1] || '');
       if (amount > 0) {
@@ -234,7 +236,11 @@ export const BOpsDashboard: React.FC = () => {
   };
 
   const monthlyRevenue = sheetData?.monthlyRevenue || EMPTY_MONTHLY_REVENUE;
-  const seasonBudget = sheetData?.seasonBudget || DEFAULT_SEASON_BUDGET;
+  const corpVerticals = useCorpVerticals();
+  const booksGoal = corpVertical(corpVerticals, 'BOps')?.goal_full_year ?? null;
+  // Never fall back to the ledger's budget row or an old constant.
+  const goalUnavailable = booksGoal === null;
+  const seasonBudget = booksGoal ?? 0;
   const hasLiveData = !!sheetData;
 
   const monthlyTotals = useMemo(() =>
@@ -243,8 +249,18 @@ export const BOpsDashboard: React.FC = () => {
   );
 
   const ytd = monthlyTotals.reduce((s, v) => s + v, 0);
+  // Books cut-off: goal to date vs the ledger's own months through the last closed month.
+  const booksRow = corpVertical(corpVerticals, 'BOps');
+  const cutoff = closedCutoffFrom(corpVerticals);
+  const closedActual = cutoff ? cutoff.periods.reduce((sum, period) => sum + (monthlyTotals[(Number(period.slice(5, 7)) + 5) % 12] || 0), 0) : null;
+  const goalToDateLine = booksRow && cutoff && closedActual !== null ? (
+    <p data-testid="goal-to-date" className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+      {t('Goal to date')}: {formatCurrency(booksRow.goal_to_date)} · {t('Actual, same months')}: {formatCurrency(closedActual)}
+      <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough)}</span>
+    </p>
+  ) : null;
   const remaining = seasonBudget - ytd;
-  const pctOfBudget = (ytd / seasonBudget) * 100;
+  const pctOfBudget = seasonBudget > 0 ? (ytd / seasonBudget) * 100 : 0;
 
   const lastActiveMonth = useMemo(() => {
     for (let i = 11; i >= 0; i--) {
@@ -273,6 +289,11 @@ export const BOpsDashboard: React.FC = () => {
   if (financeError) return <div role="alert" className="p-8 text-red-600">Finance ledger unavailable: {financeError}</div>;
   return (
     <div className="space-y-6 animate-fade-in">
+      {goalUnavailable && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+          {corpVerticals.status === 'loading' ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}
+        </div>
+      )}
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-emerald-100 dark:bg-emerald-900/20 rounded-xl">
@@ -339,10 +360,11 @@ export const BOpsDashboard: React.FC = () => {
             <Target size={13} className={isDark ? 'text-gray-400' : 'text-gray-500'} />
             <span className={labelClass}>{t('Season Budget')}</span>
           </div>
-          <div className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{formatCurrency(seasonBudget)}</div>
+          <div className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{goalUnavailable ? '—' : formatCurrency(seasonBudget)}</div>
           <div className={`mt-2 text-[11px] ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
             {lastActiveMonth >= 0 ? `${lastActiveMonth + 1}/12 ${t('months reported')}` : t('No data yet')}
           </div>
+          {goalToDateLine}
         </div>
 
         <div className={cardClass}>
@@ -351,10 +373,10 @@ export const BOpsDashboard: React.FC = () => {
             <span className={labelClass}>{t('Remaining')}</span>
           </div>
           <div className={`text-2xl font-bold ${remaining > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-            {remaining > 0 ? formatCurrency(remaining) : formatCurrency(Math.abs(remaining))}
+            {goalUnavailable ? '—' : remaining > 0 ? formatCurrency(remaining) : formatCurrency(Math.abs(remaining))}
           </div>
           <div className={`mt-2 text-[11px] ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
-            {remaining > 0 ? `${formatCurrency(remaining)} ${t('to reach target')}` : t('Target exceeded')}
+            {goalUnavailable ? t('Goal unavailable') : remaining > 0 ? `${formatCurrency(remaining)} ${t('to reach target')}` : t('Target exceeded')}
           </div>
         </div>
       </div>

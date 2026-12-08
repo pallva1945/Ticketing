@@ -6,6 +6,8 @@ import {
 import { SponsorData } from '../types';
 import { Flag, DollarSign, Building2, ArrowUpRight, ChevronDown, Banknote, RefreshCw, FileSpreadsheet, X, Filter, Target, Ticket, Award, TrendingUp, TrendingDown, Minus, Search, Calendar, Mail, User, Clock, History, ArrowRight, CheckCircle, Circle, Gift } from 'lucide-react';
 import { getSponsorshipSeasonTarget } from '../utils/sponsorshipTargets';
+import { useCorpVerticals } from '../hooks/useCorpVerticals';
+import { corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627 } from '../utils/corpVerticals';
 import { useLanguage } from '../contexts/LanguageContext';
 import { totalSponsorGameDaySplit, splitSponsorGameDay } from '../utils/sponsorReconciliation';
 import { leagueLogoSrc } from './comparisonReport';
@@ -100,7 +102,11 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
   const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedSeason, setSelectedSeason] = useState<string>('26/27');
-  const seasonTarget = getSponsorshipSeasonTarget(selectedSeason);
+  const corpVerticals = useCorpVerticals();
+  const booksSeason = isSeason2627(selectedSeason);
+  const sponsorshipBooks = booksSeason ? corpVertical(corpVerticals, 'Sponsorship') : null;
+  // 2026/27: the goal comes only from the management books; null = unavailable.
+  const seasonTarget = getSponsorshipSeasonTarget(selectedSeason, sponsorshipBooks?.goal_full_year ?? null);
   const [showSeasonDropdown, setShowSeasonDropdown] = useState(false);
   const [excludeCorpTix, setExcludeCorpTix] = useState(true);
   const [excludeGameDay, setExcludeGameDay] = useState(true);
@@ -295,6 +301,17 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
       cashRatio: totalCommercial > 0 ? (totalCash / totalCommercial) * 100 : 0
     };
   }, [chartFilteredData, excludeCorpTix, excludeGameDay, excludeVB]);
+
+  // 2026/27 labelled figures, always on the whole season (not the chart filters).
+  const seasonFigures = useMemo(() => {
+    const sum = (pick: (d: SponsorData) => number) => Math.round(filteredData.reduce((acc, d) => acc + (pick(d) || 0) * 100, 0)) / 100;
+    const contracts = sum(d => d.commercialValue);
+    const counts = Math.round((sum(d => d.sponsorReconciliation) + sum(d => d.csrReconciliation)) * 100) / 100;
+    const corpTickets = sum(d => d.corpTixReconciliation);
+    const vb = sum(d => d.vbReconciliation);
+    const gameDay = Math.round((contracts - counts - corpTickets - vb) * 100) / 100;
+    return { contracts, counts, corpTickets, vb, gameDay };
+  }, [filteredData]);
 
   const topSponsors = useMemo(() => {
     return [...chartFilteredData]
@@ -646,10 +663,32 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
 
       {/* Season Target Pacing Widget */}
       {(() => {
-        const progress = Math.min((stats.pureSponsorship / seasonTarget) * 100, 100);
-        const isOnTrack = stats.pureSponsorship >= seasonTarget * 0.8;
-        const variance = stats.pureSponsorship - seasonTarget;
-        const variancePercent = ((stats.pureSponsorship / seasonTarget) - 1) * 100;
+        const goalLoading = booksSeason && corpVerticals.status === 'loading';
+        if (seasonTarget === null) {
+          return (
+            <div className="bg-slate-900 rounded-xl p-6 text-white shadow-lg border border-slate-700">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 bg-red-600/20 rounded-lg flex items-center justify-center">
+                  <Target size={20} className="text-red-400" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-300 uppercase tracking-wide">{t('Season Target (Sponsorship + CSR)')}</h3>
+              </div>
+              <p className="text-4xl font-extrabold">{formatCompactCurrency(seasonFigures.counts)}</p>
+              <p role="alert" className="mt-3 rounded-lg border border-amber-500/60 bg-amber-500/15 p-2 text-xs text-amber-300">
+                {goalLoading ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}
+              </p>
+            </div>
+          );
+        }
+        // 2026/27 counts only Sponsorship + CSR reconciliation toward the goal.
+        const sold = booksSeason ? seasonFigures.counts : stats.pureSponsorship;
+        const progress = Math.min((sold / seasonTarget) * 100, 100);
+        const isOnTrack = sold >= seasonTarget * 0.8;
+        const variance = sold - seasonTarget;
+        const variancePercent = ((sold / seasonTarget) - 1) * 100;
+        const recognition = sponsorshipBooks && sponsorshipBooks.goal_to_date > 0
+          ? (sponsorshipBooks.earned_to_date / sponsorshipBooks.goal_to_date - 1) * 100 : null;
+        const closedThrough = corpVerticals.status === 'ok' ? formatClosedMonth(corpVerticals.data.closedThrough) : '—';
         
         return (
           <div className="bg-slate-900 rounded-xl p-6 text-white shadow-lg border border-slate-700 relative overflow-hidden">
@@ -674,9 +713,10 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
             </div>
             
             <div className="flex items-baseline gap-3 mb-4">
-              <span className="text-4xl font-extrabold">{formatCompactCurrency(stats.pureSponsorship)}</span>
+              <span className="text-4xl font-extrabold">{formatCompactCurrency(sold)}</span>
               <span className="text-lg text-slate-400 font-medium">/ {formatCompactCurrency(seasonTarget)}</span>
             </div>
+            {booksSeason && <p data-testid="sponsorship-season-label" className="-mt-3 mb-3 text-[11px] text-slate-400">{t('Sold for the season vs full-year goal')}</p>}
             
             <div className="relative h-3 bg-slate-800 rounded-full overflow-hidden mb-3">
               <div 
@@ -690,6 +730,36 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
               <span>{t('CSR')}: {formatCompactCurrency(stats.totalCSR)}</span>
               <span>{progress.toFixed(1)}% {t('of target')}</span>
             </div>
+
+            {booksSeason && (
+              <div className="mt-4 pt-4 border-t border-slate-700 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400">{t('Total contracts signed')}</p>
+                    <p className="font-bold">{formatBooksEuro(seasonFigures.contracts)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400">{t('Counts toward the sponsorship goal')}</p>
+                    <p className="font-bold">{formatBooksEuro(seasonFigures.counts)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400">{t('Still to sell')}</p>
+                    <p className="font-bold">{formatBooksEuro(Math.max(0, seasonTarget - seasonFigures.counts))}</p>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {t('Booked in other verticals')}: {t('GameDay')} {formatBooksEuro(seasonFigures.gameDay)} · {t('Ticketing (corporate tickets)')} {formatBooksEuro(seasonFigures.corpTickets)} · {t('Varese Basketball')} {formatBooksEuro(seasonFigures.vb)}
+                </p>
+                {sponsorshipBooks && (
+                  <p className="text-xs text-slate-300 flex flex-wrap items-center gap-1">
+                    <CheckCircle size={12} className="text-green-400" />
+                    {t('Recognition pace (books)')}: {formatBooksEuro(sponsorshipBooks.earned_to_date)} {t('earned vs')} {formatBooksEuro(sponsorshipBooks.goal_to_date)} {t('goal to date')}
+                    {recognition !== null && <span className={recognition >= 0 ? 'text-green-400 font-semibold' : 'text-amber-400 font-semibold'}>({recognition >= 0 ? '+' : ''}{recognition.toFixed(1)}%)</span>}
+                    <span className="text-[10px] text-slate-500">· {t('through')} {corpVerticals.status === 'ok' ? formatCutoffMonth(corpVerticals.data.closedThrough) : closedThrough}</span>
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}

@@ -11,12 +11,18 @@ interface BoardReportModalProps {
   onClose: () => void;
   seasonTarget: number;
   totalGamesInSeason?: number;
+  goalUnavailable?: boolean; // 2026/27 goal could not be read from the management books
+  /** 2026/27: projection baseline limited to the books' closed months. */
+  closedBase?: { revenue: number; games: number; through: string } | null;
 }
 
-export const BoardReportModal: React.FC<BoardReportModalProps> = ({ stats, data, onClose, seasonTarget, totalGamesInSeason = 15 }) => {
+export const BoardReportModal: React.FC<BoardReportModalProps> = ({ stats, data, onClose, seasonTarget, totalGamesInSeason = 15, goalUnavailable = false, closedBase = null }) => {
   const { t } = useLanguage();
   const dateStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  const projectedRev = (stats.totalRevenue / (data.length || 1)) * totalGamesInSeason;
+  // Projection uses the closed months only when the books' cut-off is known.
+  const projectedRev = closedBase
+    ? (closedBase.revenue / (closedBase.games || 1)) * totalGamesInSeason
+    : (stats.totalRevenue / (data.length || 1)) * totalGamesInSeason;
   const variance = projectedRev - seasonTarget;
   const variancePct = seasonTarget > 0 ? (variance / seasonTarget) * 100 : 0;
 
@@ -71,8 +77,12 @@ export const BoardReportModal: React.FC<BoardReportModalProps> = ({ stats, data,
             </h3>
             <p className="text-slate-800 dark:text-slate-200 text-xl leading-relaxed font-serif">
                 As of <strong>{dateStr}</strong>, {TEAM_NAME} has recognized <strong>€{(stats.totalRevenue/1000).toFixed(1)}k</strong> in revenue across <strong>{data.length}</strong> matches tracked. 
-                The current pacing indicates a projected season finish of <strong>€{(projectedRev/1000000).toFixed(2)}M</strong>. 
+                The current pacing indicates a projected season finish of <strong>€{(projectedRev/1000000).toFixed(2)}M</strong>{closedBase && <span className="text-sm"> ({t('based on')} {closedBase.games} {t('games')}, {t('through')} {closedBase.through})</span>}. 
+                {goalUnavailable ? (
+                  <span className="text-amber-700 font-bold"> {t('Goal unavailable: the management books could not be read.')}</span>
+                ) : (<>
                 This represents a variance of <span className={variance >= 0 ? "text-green-700 font-bold" : "text-red-700 font-bold"}>{variance >= 0 ? '+' : ''}{variancePct.toFixed(1)}%</span> against the budget target of <strong>€{seasonTarget.toLocaleString('en-GB')}</strong>.
+                </>)}
             </p>
           </div>
 
