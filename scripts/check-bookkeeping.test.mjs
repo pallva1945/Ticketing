@@ -1286,3 +1286,49 @@ test('finance permission is explicit-only, like bookkeeping', () => {
   assert.deepEqual(resolveGrantedPages(all, 'full', [FINANCE_PAGE], { external: false }).sort(), ['cost', 'finance', 'hub']);
   assert.deepEqual(resolveGrantedPages(all, 'partial', [FINANCE_PAGE, BOOKKEEPING_PAGE], { external: true }), []);
 });
+
+// ---- Automatic classification (rule-book score) -----------------------------------------
+import { shapeRuleBook, RULE_BOOK_QUERY } from '../server/bookkeepingRuleBook.ts';
+import { orderRuleBookRows } from '../src/components/bookkeeping/RuleBookScore.tsx';
+
+test('rule-book score: fixed read-only query, shaping and headline order', () => {
+  assert.match(RULE_BOOK_QUERY, /^SELECT [^;]+ FROM `ticketing-migration\.finance\.inv_rule_book_score` ORDER BY measured_on, version$/);
+  const rows = shapeRuleBook([
+    { measured_on: { value: '2026-12-08' }, test_months: 'Oct-Nov 2026', version: 'v2', invoices: null, amount: { toFixed() {}, toString: () => '478521' }, right_pct: '96.1', ask_pct: '3.5', wrong_pct: '0.3', right_when_decides_pct: '99.6', in_sample: true, note: 'n' },
+    { measured_on: { value: '2026-12-08' }, test_months: 'Oct-Nov 2026', version: 'v10', invoices: 12, amount: '1', right_pct: '97', ask_pct: null, wrong_pct: '1', right_when_decides_pct: null, in_sample: false, note: null },
+    { measured_on: { value: '2026-11-01' }, test_months: 'Sep 2026', version: 'v9', invoices: 3, amount: '1', right_pct: '50', ask_pct: '40', wrong_pct: '10', right_when_decides_pct: '83', in_sample: false, note: null },
+  ]);
+  assert.equal(rows[0].amount, 478521); assert.equal(rows[0].invoices, null); assert.equal(rows[0].inSample, true); assert.equal(rows[1].askPct, null);
+  assert.deepEqual(orderRuleBookRows(rows).map(r => r.version), ['v9', 'v2', 'v10']); // latest date, then highest version (numeric)
+});
+
+test('rule-book score route: explicit bookkeeping permission, no-store, cached, code-only failure', async () => {
+  let calls = 0; let fail = true;
+  const app = express();
+  registerBookkeepingRoutes(app, {
+    store: makeStore(),
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['bookkeeping'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [],
+    getUserNamesByEmails: async () => ({}),
+    loadRuleBook: async () => { calls++; if (fail) throw Object.assign(new Error('SYNTHETIC NOTE'), { code: 'boom' }); return [{ version: 'v1', rightPct: 73 }]; },
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const errors = []; const orig = console.error; console.error = (...a) => errors.push(a.join(' '));
+  try {
+    const path = '/api/bookkeeping/rule-book-score';
+    assert.equal((await get(base, path)).status, 401);
+    assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+    assert.equal((await get(base, path, 'full@example.invalid')).status, 403);
+    let res = await get(base, path, 'granted@example.invalid');
+    assert.equal(res.status, 503); assert.deepEqual(await res.json(), { success: false, code: 'rule_book_unavailable' });
+    assert.ok(!errors.join('\n').includes('SYNTHETIC'));
+    fail = false;
+    res = await get(base, path, 'granted@example.invalid');
+    assert.equal(res.status, 200); assert.match(res.headers.get('cache-control'), /no-store/);
+    assert.deepEqual((await res.json()).rows, [{ version: 'v1', rightPct: 73 }]);
+    await get(base, path, 'granted@example.invalid');
+    assert.equal(calls, 2, 'second success served from the 10-minute cache');
+  } finally { console.error = orig; server.close(); }
+});

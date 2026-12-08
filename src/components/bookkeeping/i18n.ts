@@ -568,6 +568,17 @@ const UI_IT: Record<string, string> = {
   'Cost of sales': 'Costo del venduto',
   'SG&A': 'SG&A',
   'Below EBITDA (not in EBITDA)': "Sotto l'EBITDA (non incluso)",
+  // Automatic classification (rule-book score)
+  'Automatic classification': 'Classificazione automatica',
+  '{pct} classified automatically': '{pct} classificato automaticamente',
+  'Right': 'Corretto',
+  'Has to ask': 'Deve chiedere',
+  'Wrong': 'Errato',
+  'On {months}, {amount} of invoices · right when it decides: {pct}': 'Su {months}, {amount} di fatture · corretto quando decide: {pct}',
+  'previous: {pct}': 'precedente: {pct}',
+  '{n} pts': '{n} punti',
+  'Measured on {date}': 'Misurato il {date}',
+  'partly tested on the same invoices used to write the rules': 'in parte verificato sulle stesse fatture usate per scrivere le regole',
   // Finance section (P&L, balance sheet, cash flow); line names come from the data and are not translated
   'Finance': 'Finanza',
   'P&L, balance sheet and cash flow, month by month and year to date against the budget.': 'Conto economico, stato patrimoniale e rendiconto finanziario, mese per mese e da inizio anno rispetto al budget.',

@@ -6,6 +6,7 @@ import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingSt
 import crypto from 'crypto';
 import { loadFinanceLedger } from './financeLedgerStore';
 import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
+import { loadRuleBookScore, type RuleBookScore } from './bookkeepingRuleBook';
 import {
   filterInvoices, invoiceMonths, loadInvoiceData, loadPreviewSource, parseInvoiceQuery, romeMonth, shapePreview,
   INV_PAGE_SIZE, type InvoiceData, type PreviewSource,
@@ -23,6 +24,7 @@ const REFRESH_MIN_AGE_MS = 30_000;
 interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
   loadWorkload: () => Promise<WorkloadResponse>;
+  loadRuleBook: () => Promise<RuleBookScore[]>;
   loadInvoices: () => Promise<InvoiceData>;
   loadPreview: () => Promise<PreviewSource>;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
@@ -34,7 +36,7 @@ interface Deps extends BookkeepingAccessDeps {
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
-  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
+  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadRuleBook: loadRuleBookScore, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
   clearLedgerCache: () => loadFinanceLedger.clear(),
 };
 
@@ -50,6 +52,7 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   let facetsCache: { at: number; value: unknown } | null = null;
   // Read-only calculated hours; identical for every permitted user, never written by the app.
   let workloadCache: { at: number; value: WorkloadResponse } | null = null;
+  let ruleBookCache: { at: number; value: RuleBookScore[] } | null = null;
   const published = makePublishedGuard(deps.store);
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
@@ -103,6 +106,18 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       const code = (error as any)?.code ?? (error as any)?.errors?.[0]?.reason ?? 'unknown';
       console.error(`[bookkeeping] workload failed (code: ${code})`);
       res.status(503).json({ success: false, code: 'workload_unavailable' });
+    }
+  }));
+
+  // Read-only rule-book score (automatic invoice classification); failures are not cached.
+  app.get('/api/bookkeeping/rule-book-score', guarded(async (_req, res) => {
+    try {
+      if (!ruleBookCache || deps.now() - ruleBookCache.at > WORKLOAD_TTL_MS) ruleBookCache = { at: deps.now(), value: await deps.loadRuleBook() };
+      res.json({ success: true, updatedAt: new Date(ruleBookCache.at).toISOString(), rows: ruleBookCache.value });
+    } catch (error) {
+      const code = (error as any)?.code ?? (error as any)?.errors?.[0]?.reason ?? 'unknown';
+      console.error(`[bookkeeping] rule-book-score failed (code: ${code})`);
+      res.status(503).json({ success: false, code: 'rule_book_unavailable' });
     }
   }));
 
