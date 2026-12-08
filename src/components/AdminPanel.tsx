@@ -17,16 +17,20 @@ const ALL_PAGES = [
   { id: 'bops', label: 'BOps', group: 'modules' },
   { id: 'sg', label: 'Varese Basketball', group: 'modules' },
   { id: 'bookkeeping', label: 'Bookkeeping', group: 'restricted' },
+  { id: 'finance', label: 'Finance', group: 'restricted' },
 ];
 
 // Bookkeeping is never implied by "Full Access" or any preset; it is granted only
 // through its own explicit toggle, and never to external users.
+// Finance (P&L, balance sheet, cash flow) follows the same explicit-only rule.
 const BOOKKEEPING = 'bookkeeping';
+const FINANCE = 'finance';
+const RESTRICTED = [BOOKKEEPING, FINANCE];
 const STANDARD_PAGE_IDS = ALL_PAGES.filter(p => p.group !== 'restricted').map(p => p.id);
-const withoutBookkeeping = (pages: string[]) => pages.filter(p => p !== BOOKKEEPING);
+const withoutBookkeeping = (pages: string[]) => pages.filter(p => !RESTRICTED.includes(p));
 const pagesPayload = (accessLevel: 'full' | 'partial', pages: string[], allowBookkeeping = true) => {
   const base = accessLevel === 'full' ? STANDARD_PAGE_IDS : withoutBookkeeping(pages);
-  return allowBookkeeping && pages.includes(BOOKKEEPING) ? [...base, BOOKKEEPING] : base;
+  return allowBookkeeping ? [...base, ...RESTRICTED.filter(p => pages.includes(p))] : base;
 };
 
 const ACCESS_PRESETS = [
@@ -138,8 +142,8 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const applyPreset = (presetId: string, setPages: React.Dispatch<React.SetStateAction<string[]>>, currentPages?: string[]) => {
     const preset = ACCESS_PRESETS.find(p => p.id === presetId);
     if (preset && preset.id !== 'custom') {
-      // Switching preset never changes the explicit Bookkeeping grant.
-      setPages(current => [...preset.pages, ...(current.includes(BOOKKEEPING) ? [BOOKKEEPING] : [])]);
+      // Switching preset never changes the explicit Bookkeeping / Finance grants.
+      setPages(current => [...preset.pages, ...RESTRICTED.filter(p => current.includes(p))]);
     } else if (preset?.id === 'custom') {
       setPages(currentPages || []);
     }
@@ -409,6 +413,22 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </span>
         </label>
       )}
+      {allowRestricted && (
+        <label className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${isDark ? 'border-gray-700 bg-gray-800/30' : 'border-gray-200 bg-gray-50'}`}>
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={pages.includes(FINANCE)}
+            onChange={() => togglePage(FINANCE, pages, onPagesChange)}
+          />
+          <span className="text-xs">
+            <span className={`font-semibold flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-gray-900'}`}>
+              <Lock size={12} /> Finance <span className={`text-[10px] uppercase tracking-wider ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>Restricted</span>
+            </span>
+            <span className={`block mt-0.5 ${isDark ? 'text-gray-500' : 'text-gray-500'}`}>Never included in Full Access. P&L, balance sheet and cash flow.</span>
+          </span>
+        </label>
+      )}
     </div>
   );
 
@@ -559,6 +579,9 @@ export const AdminPanel: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                           )}
                           {(user.allowed_pages || []).includes(BOOKKEEPING) && (
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-amber-900/30 text-amber-400' : 'bg-amber-50 text-amber-700'}`}><Lock size={10} />BOOKKEEPING</span>
+                          )}
+                          {(user.allowed_pages || []).includes(FINANCE) && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${isDark ? 'bg-amber-900/30 text-amber-400' : 'bg-amber-50 text-amber-700'}`}><Lock size={10} />FINANCE</span>
                           )}
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             user.status === 'active'

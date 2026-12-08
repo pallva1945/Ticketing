@@ -11,16 +11,16 @@ import {
   getAccessRequestByToken, getAllAccessRequests, updateAccessRequestStatus,
   isExternalUser
 } from './db.js';
-import { BOOKKEEPING_PAGE, resolveGrantedPages } from './bookkeepingAccess.js';
+import { BOOKKEEPING_PAGE, EXPLICIT_PAGES, FINANCE_PAGE, resolveGrantedPages } from './bookkeepingAccess.js';
 
 const ADMIN_EMAIL = 'luisscola@pallacanestrovarese.it';
 
 const ALL_PAGES = [
   'hub', 'revenue', 'cost', 'pnl',
   'home', 'ticketing', 'gameday', 'sponsorship',
-  'merchandising', 'venue_ops', 'bops', 'sg', BOOKKEEPING_PAGE
+  'merchandising', 'venue_ops', 'bops', 'sg', BOOKKEEPING_PAGE, FINANCE_PAGE
 ];
-// "full" access implies every page except Bookkeeping, which must be granted explicitly.
+// "full" access implies every page except Bookkeeping and Finance, which must be granted explicitly.
 const grant = (accessLevel: string, pages: unknown, external: boolean) =>
   resolveGrantedPages(ALL_PAGES, accessLevel, pages, { external });
 
@@ -243,7 +243,7 @@ export function registerAdminRoutes(app: express.Application) {
         [passwordHash, invitation.access_level, invitation.is_temporary ? invitation.expires_at : null, user.id]
       );
 
-      const pages = (invitation.pages || []).filter((page: string) => page !== BOOKKEEPING_PAGE);
+      const pages = (invitation.pages || []).filter((page: string) => !EXPLICIT_PAGES.includes(page));
       if (pages.length > 0) {
         await setUserPermissions(user.id, pages);
       }

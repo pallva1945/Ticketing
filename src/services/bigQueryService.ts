@@ -56,6 +56,53 @@ export async function fetchFinanceSiteLines(): Promise<FinanceSiteLine[]> {
   });
 }
 
+// ---- Finance section (restricted): P&L, balance sheet, cash flow ----------------
+// Fixed, parameterless SELECTs on the EU finance dataset. Values are normalised here
+// (DATE → 'YYYY-MM-DD', NUMERIC → number) so callers never see BigQuery wrapper types.
+
+export interface FinPlRow { period: string; report_line: string; statement_section: string; kind: string; actual: number | null; budget: number | null; closed_month: boolean; }
+export interface FinBsRow { month_end: string; ord: number; side: string; block: string; line: string; amount: number; }
+export interface FinCfRow { period: string; ord: number; block: string; line: string; amount: number; }
+
+const finDate = (v: any): string => {
+  const d = typeof v === 'string' ? v : v?.value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) throw Object.assign(new Error('Invalid date in finance report'), { code: 'invalid_date' });
+  return d;
+};
+const finNum = (v: any): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(typeof v === 'object' ? String(v.value ?? v) : v);
+  if (!Number.isFinite(n)) throw Object.assign(new Error('Invalid amount in finance report'), { code: 'invalid_amount' });
+  return n;
+};
+const finQuery = async (query: string) => (await getBigQueryClient().query({ query, location: 'EU' }))[0] as any[];
+
+export async function fetchFinancePl(): Promise<FinPlRow[]> {
+  const rows = await finQuery(`SELECT period, report_line, statement_section, kind, actual, budget, closed_month
+    FROM \`ticketing-migration.finance.fin_pl_monthly\` ORDER BY period, statement_section, report_line`);
+  return rows.map(r => ({
+    period: finDate(r.period), report_line: String(r.report_line ?? ''), statement_section: String(r.statement_section ?? ''),
+    kind: String(r.kind ?? ''), actual: finNum(r.actual), budget: finNum(r.budget), closed_month: r.closed_month === true,
+  }));
+}
+
+export async function fetchFinanceBs(): Promise<FinBsRow[]> {
+  const rows = await finQuery(`SELECT month_end, ord, side, block, line, amount
+    FROM \`ticketing-migration.finance.fin_bs_monthly\` ORDER BY month_end, ord`);
+  return rows.map(r => ({
+    month_end: finDate(r.month_end), ord: finNum(r.ord) ?? 0, side: String(r.side ?? ''), block: String(r.block ?? ''),
+    line: String(r.line ?? ''), amount: finNum(r.amount) ?? 0,
+  }));
+}
+
+export async function fetchFinanceCf(): Promise<FinCfRow[]> {
+  const rows = await finQuery(`SELECT period, ord, block, line, amount
+    FROM \`ticketing-migration.finance.fin_cf_report\` ORDER BY period, ord`);
+  return rows.map(r => ({
+    period: finDate(r.period), ord: finNum(r.ord) ?? 0, block: String(r.block ?? ''), line: String(r.line ?? ''), amount: finNum(r.amount) ?? 0,
+  }));
+}
+
 export interface VBRawRow {
   timestamp: string;
   Practice_Load: number | null;

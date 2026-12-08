@@ -14,6 +14,7 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerBookkeepingRoutes } from "./bookkeepingRoutes.js";
+import { registerFinanceReportRoutes } from "./financeReports.js";
 import { registerFinanceLedgerRoutes } from "./financeLedgerRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
@@ -68,6 +69,7 @@ registerObjectStorageRoutes(app);
 registerAdminRoutes(app);
 registerBopsCostRoutes(app);
 registerBookkeepingRoutes(app);
+registerFinanceReportRoutes(app);
 registerXeroRoutes(app);
 app.use('/api/ai', aiRoutes);
 

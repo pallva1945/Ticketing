@@ -20,6 +20,8 @@ import { VBDashboard } from './components/VBDashboard';
 import { VBManualPage } from './components/VBManualPage';
 import { BookkeepingPage } from './components/bookkeeping/BookkeepingPage';
 import { useBookkeepingAccess } from './components/bookkeeping/useBookkeepingAccess';
+import { FinancePage } from './components/finance/FinancePage';
+import { useFinanceAccess } from './components/finance/useFinanceAccess';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -145,10 +147,20 @@ const Root: React.FC = () => {
     );
   }
 
+  if (currentView === 'finance' || currentView.startsWith('finance?')) {
+    return (
+      <FinanceRoute
+        onBack={handleBackToFinancial}
+        onHome={handleBackToWelcome}
+        fallback={<WelcomePage onEnterPV={() => handleNavigate('hub')} onEnterVB={() => handleNavigate('vb-hub')} onEnterProjects={() => handleNavigate('projects')} />}
+      />
+    );
+  }
+
   if (currentView === 'landing') {
     return <FinancialCenter onNavigate={(section) => {
-      // Bookkeeping is never implied by role/access level; its page checks the server itself.
-      if (section === 'bookkeeping' || canAccessPage(section)) handleNavigate(section);
+      // Bookkeeping and Finance are never implied by role/access level; their pages check the server themselves.
+      if (section === 'bookkeeping' || section === 'finance' || canAccessPage(section)) handleNavigate(section);
     }} onHome={handleBackToWelcome} />;
   }
 
@@ -195,6 +207,19 @@ const BookkeepingRoute: React.FC<{ onBack: () => void; onHome: () => void; fallb
   }
   if (access !== 'allowed') return <>{fallback}</>;
   return <BookkeepingPage onBack={onBack} onHome={onHome} />;
+};
+
+const FinanceRoute: React.FC<{ onBack: () => void; onHome: () => void; fallback: React.ReactNode }> = ({ onBack, onHome, fallback }) => {
+  const access = useFinanceAccess();
+  if (access === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a]">
+        <div className="w-8 h-8 border-2 border-red-800 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+  if (access !== 'allowed') return <>{fallback}</>;
+  return <FinancePage onBack={onBack} onHome={onHome} />;
 };
 
 const rootElement = document.getElementById('root');

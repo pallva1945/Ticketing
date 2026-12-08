@@ -1181,3 +1181,108 @@ test('hash: invoices and preview tabs round-trip', () => {
   assert.equal(parseHash('#bookkeeping?tab=preview').tab, 'preview');
   assert.equal(parseHash('#bookkeeping?tab=nonsense').tab, 'review');
 });
+
+// ---- Finance section (explicit `finance` permission) -----------------------------------
+import { shapePl, shapeBs, shapeCf, registerFinanceReportRoutes, monthEndDate } from '../server/financeReports.ts';
+import { FINANCE_PAGE } from '../server/bookkeepingAccess.ts';
+
+const FIN_USERS = {
+  'admin@example.invalid': { id: 1, email: 'admin@example.invalid', role: 'admin', access_level: 'full', status: 'active', is_external: false, perms: ['hub', 'cost', 'pnl', 'bookkeeping'] },
+  'fin@example.invalid': { id: 7, email: 'fin@example.invalid', role: 'user', access_level: 'partial', status: 'active', is_external: false, perms: ['finance'] },
+  'finext@example.invalid': { id: 8, email: 'finext@example.invalid', role: 'user', access_level: 'partial', status: 'active', is_external: true, perms: ['finance'] },
+};
+const PLR = (period, report_line, statement_section, kind, actual, budget, closed_month) => ({ period, report_line, statement_section, kind, actual, budget, closed_month });
+const PL_ROWS = [
+  PLR('2026-07-01', 'GameDay Rev', 'Revenue', 'Revenue', 100, 90, true),
+  PLR('2026-08-01', 'GameDay Rev', 'Revenue', 'Revenue', 50, 80, true),
+  PLR('2026-09-01', 'GameDay Rev', 'Revenue', 'Revenue', null, 70, false),
+  PLR('2026-07-01', 'BOps', 'Cost of sales', 'Cost', -40, -50, true),
+  PLR('2026-08-01', 'BOps', 'Cost of sales', 'Cost', -60, -50, true),
+  PLR('2026-07-01', 'Office', 'SG&A', 'Cost', -10, -10, true),
+  PLR('2026-07-01', 'Financial', 'SG&A', 'Cost', -5, -2, true),
+  PLR('2026-08-01', 'Interest (below EBIT)', 'Below EBITDA', 'Cost', -1, -3, true),
+];
+
+test('finance P&L: fiscal year Jul–Jun, closed months only, below-EBITDA lines, YTD on closed months', () => {
+  const r = shapePl(PL_ROWS);
+  assert.equal(r.fiscalYear, '2026/27');
+  assert.equal(r.months.length, 12); assert.equal(r.months[0].month, '2026-07'); assert.equal(r.months[11].month, '2027-06');
+  assert.deepEqual(r.closedMonths, ['2026-07', '2026-08']);
+  assert.equal(r.revenue.subtotal.actual[2], null); // open month: budget only
+  assert.equal(r.revenue.subtotal.budget[2], 70);
+  assert.deepEqual(r.revenue.subtotal.ytd, { actual: 150, budget: 170, variance: -20, variancePct: -20 / 170 });
+  assert.deepEqual(r.costs.map(c => c.title), ['Cost of sales', 'SG&A']);
+  assert.ok(!r.costs[1].lines.some(l => l.label === 'Financial'));
+  assert.deepEqual(r.below.lines.map(l => l.label), ['Interest (below EBIT)', 'Financial']);
+  assert.equal(r.ebitda.ytd.actual, 150 - 100 - 10);
+  assert.equal(r.ebitda.ytd.variance, 40 - (170 - 100 - 10)); // cost-side variance positive = good
+  assert.equal(r.net.ytd.actual, 40 - 6);
+});
+
+test('finance balance sheet: opening + closed month ends, totals and change vs opening', () => {
+  const B = (month_end, ord, side, block, line, amount) => ({ month_end, ord, side, block, line, amount });
+  const rows = [
+    B('2026-06-01', 10, 'Assets', 'Fixed assets', 'Tangible', 100), B('2026-06-01', 40, 'Equity', 'Equity', 'Capital', 60), B('2026-06-01', 60, 'Liabilities', 'Current liabilities', 'Payables', 40),
+    B('2026-07-01', 10, 'Assets', 'Fixed assets', 'Tangible', 130), B('2026-07-01', 40, 'Equity', 'Equity', 'Capital', 60), B('2026-07-01', 60, 'Liabilities', 'Current liabilities', 'Payables', 65),
+    B('2026-09-01', 10, 'Assets', 'Fixed assets', 'Tangible', 999),
+  ];
+  const r = shapeBs(rows, ['2026-07', '2026-08']);
+  assert.deepEqual(r.columns.map(c => c.date), ['2026-06-30', '2026-07-31']); // September is not closed
+  assert.equal(r.sides[0].total[1], 130); assert.equal(r.sides[1].total[1], 125);
+  assert.deepEqual(r.difference, [0, 5]);
+  assert.equal(r.sides[0].change, 30);
+  assert.equal(monthEndDate('2027-02-01'), '2027-02-28');
+});
+
+test('finance cash flow: closed months, block subtotals, year to date', () => {
+  const C = (period, ord, block, line, amount) => ({ period, ord, block, line, amount });
+  const r = shapeCf([
+    C('2026-07-01', 1, 'Operating', 'Result', -10), C('2026-07-01', 2, 'Operating', 'Payables', 4), C('2026-08-01', 1, 'Operating', 'Result', -5),
+    C('2026-07-01', 4, 'Investing', 'Capex', -3), C('2026-07-01', 90, 'To reconcile', 'Unbalanced', 1), C('2026-07-01', 99, 'Net change in cash', 'Net change', -8),
+    C('2026-12-01', 1, 'Operating', 'Result', -999),
+  ], ['2026-07', '2026-08']);
+  assert.deepEqual(r.months, ['2026-07', '2026-08']);
+  assert.deepEqual(r.blocks.map(b => b.block), ['Operating', 'Investing']);
+  assert.deepEqual(r.blocks[0].subtotal, [-6, -5]); assert.equal(r.blocks[0].ytd, -11);
+  assert.equal(r.reconcile.ytd, 1); assert.equal(r.net.ytd, -8);
+});
+
+test('finance routes: explicit permission only (admin/full/external denied), no-store, code-only failures', async () => {
+  let fail = true;
+  const app = express();
+  registerFinanceReportRoutes(app, {
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['finance'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => FIN_USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(FIN_USERS).find(u => u.id === id)?.perms ?? [],
+    loadPl: async () => { if (fail) throw Object.assign(new Error('SYNTHETIC ROW TEXT'), { code: 'boom' }); return PL_ROWS; },
+    loadBs: async () => [], loadCf: async () => [], now: () => Date.now(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const errors = []; const orig = console.error; console.error = (...a) => errors.push(a.join(' '));
+  try {
+    for (const path of ['/api/finance/access', '/api/finance/pl', '/api/finance/bs', '/api/finance/cf']) {
+      assert.equal((await get(base, path)).status, 401);
+      assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+      assert.equal((await get(base, path, 'finext@example.invalid')).status, 403);
+    }
+    let res = await get(base, '/api/finance/pl', 'fin@example.invalid');
+    assert.equal(res.status, 503); assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await res.json(), { success: false, code: 'pl_unavailable' });
+    assert.ok(!errors.join('\n').includes('SYNTHETIC'));
+    fail = false;
+    res = await get(base, '/api/finance/pl', 'fin@example.invalid');
+    const body = await res.json();
+    assert.equal(res.status, 200); assert.deepEqual(body.closedMonths, ['2026-07', '2026-08']); assert.ok(body.updatedAt);
+    assert.equal((await get(base, '/api/finance/bs', 'fin@example.invalid')).status, 200);
+    assert.equal((await get(base, '/api/finance/cf', 'fin@example.invalid')).status, 200);
+  } finally { console.error = orig; server.close(); }
+});
+
+test('finance permission is explicit-only, like bookkeeping', () => {
+  const all = ['hub', 'cost', BOOKKEEPING_PAGE, FINANCE_PAGE];
+  assert.deepEqual(impliedPages(all), ['hub', 'cost']);
+  assert.deepEqual(resolveGrantedPages(all, 'full', ['hub'], { external: false }).sort(), ['cost', 'hub']);
+  assert.deepEqual(resolveGrantedPages(all, 'full', [FINANCE_PAGE], { external: false }).sort(), ['cost', 'finance', 'hub']);
+  assert.deepEqual(resolveGrantedPages(all, 'partial', [FINANCE_PAGE, BOOKKEEPING_PAGE], { external: true }), []);
+});

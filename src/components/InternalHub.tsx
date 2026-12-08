@@ -5,6 +5,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { prefetchBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
+import { prefetchFinanceAccess } from './finance/useFinanceAccess';
 import { PV_LOGO_URL } from '../constants';
 
 const TEAM_SLIDES = 8;
@@ -107,7 +108,7 @@ export const InternalHub: React.FC<InternalHubProps> = ({ onNavigate, onBackToWe
   const [phase, setPhase] = useState(0);
 
   // Warm the Bookkeeping access answer so Corp opens with its final set of cards.
-  useEffect(() => { prefetchBookkeepingAccess(userEmail); }, [userEmail]);
+  useEffect(() => { prefetchBookkeepingAccess(userEmail); prefetchFinanceAccess(userEmail); }, [userEmail]);
 
   useEffect(() => {
     const t1 = setTimeout(() => setPhase(1), 150);

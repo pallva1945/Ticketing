@@ -1,6 +1,7 @@
 import React from 'react';
-import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck } from 'lucide-react';
+import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck, Landmark } from 'lucide-react';
 import { useBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
+import { useFinanceAccess } from './finance/useFinanceAccess';
 import { useBk } from './bookkeeping/useBk';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -16,6 +17,8 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
   const { language, toggleLanguage, t } = useLanguage();
   const isDark = theme === 'dark';
   const bookkeeping = useBookkeepingAccess();
+  const finance = useFinanceAccess();
+  const accessLoading = bookkeeping === 'loading' || finance === 'loading';
   const bk = useBk();
 
   const sections: { id: string; title: string; description: string; icon: any; color: string; iconBg: string; iconColor: string; available: boolean; restricted?: boolean }[] = [
@@ -80,6 +83,17 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
       available: true,
       restricted: true,
     }] : []),
+    ...(finance === 'allowed' ? [{
+      id: 'finance',
+      title: bk.t('Finance'),
+      description: bk.t('P&L, balance sheet and cash flow, month by month and year to date against the budget.'),
+      icon: Landmark,
+      color: 'from-slate-500 to-slate-700',
+      iconBg: 'bg-slate-100 dark:bg-slate-800/60',
+      iconColor: 'text-slate-600 dark:text-slate-300',
+      available: true,
+      restricted: true,
+    }] : []),
   ];
 
   return (
@@ -128,7 +142,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
         </div>
 
         {/* Wait for the access answer so the grid appears once, already with its final number of cards. */}
-        <div aria-busy={bookkeeping === 'loading'} className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6 transition-opacity duration-300 ${bookkeeping === 'loading' ? 'invisible opacity-0' : 'opacity-100'}`}>
+        <div aria-busy={accessLoading} className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 6 ? 'lg:grid-cols-4' : sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6 transition-opacity duration-300 ${accessLoading ? 'invisible opacity-0' : 'opacity-100'}`}>
           {sections.map((section) => {
             const Icon = section.icon;
             return (

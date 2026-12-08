@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { BOOKKEEPING_PAGE, BOOKKEEPING_SEED_EMAILS } from './bookkeepingAccess.js';
+import { BOOKKEEPING_PAGE, BOOKKEEPING_SEED_EMAILS, FINANCE_PAGE, FINANCE_SEED_EMAILS } from './bookkeepingAccess.js';
 const { Pool } = pg;
 
 const pool = new Pool({
@@ -91,17 +91,19 @@ export async function initDatabase() {
 
     // Bookkeeping is explicit-only. Seed it once per named internal user (only if the
     // user exists); the marker stops a later revoke in the admin panel from being undone.
-    for (const email of BOOKKEEPING_SEED_EMAILS) {
+    // Finance follows the same rule with its own marker.
+    const seeds: [string, readonly string[]][] = [[BOOKKEEPING_PAGE, BOOKKEEPING_SEED_EMAILS], [FINANCE_PAGE, FINANCE_SEED_EMAILS]];
+    for (const [page, emails] of seeds) for (const email of emails) {
       const target = await client.query('SELECT id FROM users WHERE email = $1 AND is_external = false', [email]);
       if (!target.rows.length) continue;
       const marker = await client.query(
         `INSERT INTO portal_settings (key, value) VALUES ($1, 'granted') ON CONFLICT (key) DO NOTHING RETURNING key`,
-        [`bookkeeping_seed:${email}`]
+        [`${page}_seed:${email}`]
       );
       if (!marker.rows.length) continue;
       await client.query(
         `INSERT INTO user_permissions (user_id, page_id) VALUES ($1, $2) ON CONFLICT (user_id, page_id) DO NOTHING`,
-        [target.rows[0].id, BOOKKEEPING_PAGE]
+        [target.rows[0].id, page]
       );
     }
 
