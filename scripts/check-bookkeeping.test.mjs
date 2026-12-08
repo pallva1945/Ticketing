@@ -1066,3 +1066,118 @@ test('after taking movements out, the whole-case answer covers only the movement
     assert.equal(s.latestT('J-2').report_line, 'Marketing');
   });
 });
+
+// ---- Read-only Invoices and Preview -------------------------------------------------
+import { shapeInvoices, filterInvoices, parseInvoiceQuery, invoiceMonths, shapePreview, romeMonth } from '../server/bookkeepingInvoices.ts';
+
+const INV_DOCS = [
+  { doc_id: 'D1', supplier_name: 'Società Àlfa', doc_type: 'TD01', doc_number: 'A/1', doc_date: { value: '2026-11-05' }, net: 100, total: 122, match_status: 'matched' },
+  { doc_id: 'D2', supplier_name: 'Beta', doc_type: 'TD04', doc_number: 'NC-2', doc_date: { value: '2026-11-20' }, net: 50, total: 61, match_status: 'journal_not_exported_yet' },
+  { doc_id: 'D3', supplier_name: 'Gamma', doc_type: 'TD01', doc_number: 'G3', doc_date: { value: '2026-12-01' }, net: 30, total: 36.6, match_status: 'matched_amount_differs' },
+  { doc_id: 'D4', supplier_name: 'Delta', doc_type: 'TD01', doc_number: 'D4', doc_date: { value: '2026-12-02' }, net: 10, total: 12.2, match_status: 'not_in_journal' },
+];
+const INV_PROPOSED = [
+  { doc_id: 'D4', period: { value: '2026-12-01' }, report_line: 'Office', amount: 5, basis: 'synthetic', status: 'proposed' },
+  { doc_id: 'D4', period: { value: '2027-01-01' }, report_line: 'Office', amount: 5, basis: 'synthetic', status: 'question' },
+];
+
+test('invoices: credit notes negative, status groups, accent-insensitive search, month chips', () => {
+  const { invoices, proposed } = shapeInvoices(INV_DOCS, INV_PROPOSED);
+  const d2 = invoices.find(i => i.docId === 'D2');
+  assert.equal(d2.net, -50); assert.equal(d2.total, -61); assert.equal(d2.status, 'not_yet');
+  assert.equal(invoices.find(i => i.docId === 'D4').proposedRows, 2);
+  assert.equal(proposed.get('D4')[1].period, '2027-01');
+  assert.deepEqual(filterInvoices(invoices, parseInvoiceQuery({ status: 'not_yet' })).rows.map(r => r.docId), ['D4', 'D2']);
+  assert.deepEqual(filterInvoices(invoices, parseInvoiceQuery({ q: 'societa alfa' })).rows.map(r => r.docId), ['D1']);
+  assert.deepEqual(filterInvoices(invoices, parseInvoiceQuery({ q: 'nc-2' })).rows.map(r => r.docId), ['D2']);
+  assert.deepEqual(filterInvoices(invoices, parseInvoiceQuery({ sort: 'net_asc', month: '2026-11' })).rows.map(r => r.docId), ['D2', 'D1']);
+  // Unknown sort/status values fall back to safe defaults.
+  const q = parseInvoiceQuery({ sort: 'net; DROP', status: 'x', month: 'bad' });
+  assert.equal(q.sort, 'date_desc'); assert.equal(q.status, null); assert.equal(q.month, null);
+  assert.deepEqual(invoiceMonths(invoices), [
+    { month: '2026-11', count: 2, net: 50, journal: 1, notYet: 1, differs: 0 },
+    { month: '2026-12', count: 2, net: 40, journal: 0, notYet: 1, differs: 1 },
+  ]);
+});
+
+test('preview: club-direction amounts, VB excluded, month in progress left out of totals, estimates carry basis', () => {
+  const P = (period, report_line, statement_section, origin, amount) => ({ period: { value: period }, report_line, statement_section, origin, amount });
+  const preview = [
+    P('2026-11-01', 'GameDay Rev', 'Revenue', 'management ledger', -1000),
+    P('2026-11-01', 'Office', 'SG&A', 'management ledger', 300),
+    P('2026-11-01', 'Office', 'SG&A', 'estimate', 100),
+    P('2026-11-01', 'Interest (below EBIT)', 'Below EBITDA', 'management ledger', 50),
+    P('2026-11-01', 'Varese Basketball', 'Cost of sales', 'management ledger', 999),
+    P('2026-12-01', 'Office', 'SG&A', 'invoice not in the journal yet', 200),
+    P('2027-01-01', 'Office', 'SG&A', 'management ledger', 10),
+  ];
+  const budget = [
+    { period: { value: '2026-11-01' }, report_line: 'GameDay Rev', statement_section: 'Revenue', budget: 900 },
+    { period: { value: '2026-11-01' }, report_line: 'Office', statement_section: 'SG&A', budget: -500 },
+    { period: { value: '2026-11-01' }, report_line: 'Varese Basketball Rev', statement_section: 'Revenue', budget: 5000 },
+  ];
+  const estimates = [{ period: { value: '2026-11-01' }, report_line: 'Office', category: 'Rent', detail: 'syn', amount: 100, basis: 'taken equal to October' }];
+  const r = shapePreview(preview, estimates, budget, '2026-12');
+  assert.deepEqual(r.months.map(m => m.month), ['2026-11', '2026-12']);
+  const nov = r.months[0];
+  assert.equal(nov.revenue, 1000); assert.equal(nov.costs, 400); assert.equal(nov.ebitda, 600);
+  assert.equal(nov.budgetEbitda, 400); assert.equal(nov.difference, 200);
+  assert.equal(nov.costOrigins.estimate, 100);
+  const office = nov.lines.find(l => l.reportLine === 'Office');
+  assert.equal(office.difference, 100); // cost under budget is good for the club
+  assert.equal(office.estimates[0].basis, 'taken equal to October');
+  assert.equal(nov.lines.find(l => l.reportLine === 'GameDay Rev').difference, 100);
+  assert.equal(nov.lines.some(l => l.reportLine.startsWith('Varese Basketball')), false);
+  assert.equal(nov.lines.find(l => l.reportLine === 'Interest (below EBIT)').inEbitda, false);
+  assert.equal(r.months[1].inProgress, true);
+  assert.equal(r.totals.months, 1); assert.equal(r.totals.ebitda, 600);
+  assert.match(romeMonth(Date.UTC(2026, 11, 31, 23, 30)), /^2027-01$/);
+});
+
+test('invoices/preview routes: explicit permission, no-store, code-only failures that are not cached, no writes', async () => {
+  let calls = 0; let fail = true;
+  const app = express();
+  registerBookkeepingRoutes(app, {
+    store: makeStore(),
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['bookkeeping'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [],
+    getUserNamesByEmails: async () => ({}),
+    loadInvoices: async () => { calls += 1; if (fail) throw Object.assign(new Error('SYNTHETIC ROW TEXT'), { code: 'boom' }); return shapeInvoices(INV_DOCS, INV_PROPOSED); },
+    loadPreview: async () => ({ preview: [], estimates: [], budget: [] }),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const errors = []; const orig = console.error; console.error = (...a) => errors.push(a.join(' '));
+  try {
+    for (const path of ['/api/bookkeeping/invoices', '/api/bookkeeping/preview', '/api/bookkeeping/invoice?id=D4']) {
+      assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+      assert.equal((await get(base, path, 'full@example.invalid')).status, 403);
+    }
+    let res = await get(base, '/api/bookkeeping/invoices', G);
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await res.json(), { success: false, code: 'invoices_unavailable' });
+    assert.ok(!errors.join('\n').includes('SYNTHETIC'));
+    fail = false;
+    res = await get(base, '/api/bookkeeping/invoices?status=not_yet', G);
+    const body = await res.json();
+    assert.equal(res.status, 200); assert.equal(body.total, 2); assert.ok(body.updatedAt);
+    await get(base, '/api/bookkeeping/invoices', G);
+    assert.equal(calls, 2); // the failure was not cached; the success is
+    const detail = await (await get(base, `/api/bookkeeping/invoice?id=${encodeURIComponent('D4')}`, G)).json();
+    assert.equal(detail.proposed.length, 2);
+    assert.equal((await get(base, '/api/bookkeeping/invoice?id=nope', G)).status, 404);
+    const preview = await get(base, '/api/bookkeeping/preview', G);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers.get('cache-control'), 'private, no-store');
+  } finally { console.error = orig; server.close(); }
+});
+
+test('hash: invoices and preview tabs round-trip', () => {
+  const h = buildHash({ tab: 'invoices', filters: { bookedMonth: '2026-11', status: 'not_yet', q: 'alfa' } });
+  const p = parseHash(h);
+  assert.equal(p.tab, 'invoices'); assert.equal(p.filters.status, 'not_yet'); assert.equal(p.filters.bookedMonth, '2026-11');
+  assert.equal(parseHash('#bookkeeping?tab=preview').tab, 'preview');
+  assert.equal(parseHash('#bookkeeping?tab=nonsense').tab, 'review');
+});

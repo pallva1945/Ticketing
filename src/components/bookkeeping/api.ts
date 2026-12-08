@@ -250,3 +250,35 @@ export interface ReviewBatch {
 }
 export const decisionHistory = (target: { case?: string; movement?: string; decision?: string }) =>
   bkFetch<{ history: DecisionHistoryRow[] }>(`/decisions/history?${new URLSearchParams(target as Record<string, string>).toString()}`);
+
+// ---- Read-only Invoices and Preview ---------------------------------------------
+export type InvoiceStatus = 'journal' | 'differs' | 'not_yet' | 'other';
+export interface InvoiceRow {
+  docId: string; batch: string | null; supplierName: string | null; supplierVat: string | null; docType: string | null;
+  docNumber: string | null; docDate: string | null; month: string | null; net: number; total: number; creditNote: boolean;
+  competenceStart: string | null; competenceEnd: string | null; matchStatus: string | null; status: InvoiceStatus;
+  journalMonth: string | null; registrationNo: string | null; sourceFile: string | null; proposedRows: number;
+}
+export interface InvoiceMonthSummary { month: string; count: number; net: number; journal: number; notYet: number; differs: number }
+export interface InvoicesResponse {
+  updatedAt: string; page: number; pageSize: number; sort: string; months: InvoiceMonthSummary[]; total: number; net: number; rows: InvoiceRow[];
+}
+export interface ProposedRow {
+  period: string | null; reportLine: string | null; statementSection: string | null; businessUnit: string | null;
+  category: string | null; subcategory: string | null; accrualRule: string | null; amount: number; basis: string | null; status: string | null;
+}
+export interface InvoiceDetailResponse { updatedAt: string; invoice: InvoiceRow; proposed: ProposedRow[] }
+export interface OriginSplit { ledger: number; invoice: number; estimate: number }
+export interface EstimateNote { category: string | null; detail: string | null; amount: number; basis: string | null }
+export interface PreviewLine {
+  reportLine: string; section: string; inEbitda: boolean; actual: number; budget: number | null; difference: number | null;
+  origins: OriginSplit; estimates: EstimateNote[];
+}
+export interface PreviewMonth {
+  month: string; inProgress: boolean; revenue: number; costs: number; ebitda: number; budgetEbitda: number; difference: number;
+  revenueOrigins: OriginSplit; costOrigins: OriginSplit; lines: PreviewLine[];
+}
+export interface PreviewResponse {
+  updatedAt: string; currentMonth: string; months: PreviewMonth[];
+  totals: { revenue: number; costs: number; ebitda: number; budgetEbitda: number; difference: number; months: number };
+}

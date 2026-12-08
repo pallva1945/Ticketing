@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Download, Home, Inbox, Layers, Loader2, Lock, Search } from 'lucide-react';
+import { ArrowLeft, BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, Home, Inbox, Layers, LineChart, Loader2, Lock, Search } from 'lucide-react';
 import { CasesView, casesLeft } from './CasesView';
 import { DecisionsView } from './DecisionsView';
+import { InvoicesView } from './InvoicesView';
+import { PreviewView } from './PreviewView';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -43,6 +45,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
   const [tabFilters, setTabFilters] = useState<Record<Tab, FilterState>>({
     review: initial.tab === 'review' ? initial.filters : {},
     search: initial.tab === 'search' ? initial.filters : {},
+    invoices: initial.tab === 'invoices' ? initial.filters : {},
+    preview: {},
   });
   const [group, setGroup] = useState(initial.group);
   const [view, setView] = useState<ReviewView>(initial.view);
@@ -113,7 +117,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
     if (tab !== 'review') return;
     bkFetch<{ months: CaseMonth[] }>('/cases/months').then(r => setCaseMonths(r.months)).catch(() => setCaseMonths(null));
   }, [tab, refreshToken]);
-  const rowsVisible = tab === 'search' || view === 'rows';
+  const rowsVisible = tab === 'search' || (tab === 'review' && view === 'rows');
 
   const summaryScope = effective.inLedger === 'yes' ? 'yes' : 'all';
   useEffect(() => {
@@ -326,6 +330,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
           <nav role="tablist" className="flex gap-6 border-b border-gray-200 dark:border-gray-800">
             {tabButton('review', t('Review'), <BookOpenCheck size={16} />)}
             {tabButton('search', t('Search'), <Search size={16} />)}
+            {tabButton('invoices', t('Invoices'), <FileText size={16} />)}
+            {tabButton('preview', t('Preview'), <LineChart size={16} />)}
           </nav>
 
           {tab === 'review' && (
@@ -381,6 +387,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
             <DecisionsView bk={bk} refreshToken={refreshToken} focusDecision={focusDecision} onFocusDecision={setFocusDecision}
               reportLines={facets?.reportLines ?? []} onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }} />
           )}
+          {tab === 'invoices' && <InvoicesView bk={bk} filters={filters} onFilters={setFilters} />}
+          {tab === 'preview' && <PreviewView bk={bk} />}
           {rowsVisible && <>
           <div className="top-0 z-30 -mx-4 mt-4 border-b border-gray-200/80 bg-gray-50/95 px-4 pb-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6 md:sticky dark:border-gray-800/80 dark:bg-gray-950/95">
             <FilterBar

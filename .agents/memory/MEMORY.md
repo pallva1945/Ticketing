@@ -25,3 +25,4 @@
 - [Bookkeeping explicit-only access](bookkeeping-access.md) — never implied by admin/full; DB check per request; seeded once per user so revokes stick.
 - [Bookkeeping entries and AI opinion](bookkeeping-entries-and-ai.md) — group by entry (not reused registration no.); AI opinion, note and summary stay separate.
 - [Bookkeeping case decisions](bookkeeping-case-decisions.md) — structured decisions change the ledger at once via bk_treatments; reversible append-only; published months confirm.
+- [Bookkeeping PV preview semantics](bookkeeping-preview.md) — preview capped at current month; differences coloured good-for-club; budget/preview signs differ.

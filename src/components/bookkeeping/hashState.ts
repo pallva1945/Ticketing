@@ -3,8 +3,11 @@
  *   #bookkeeping?tab=search&q=…&status=…        list with filters
  *   #bookkeeping?movement=<key>                  full-page movement view
  *   #bookkeeping?tab=search&group=entry          search grouped by accountant entry
+ *   #bookkeeping?tab=invoices&bookedMonth=2026-11&status=not_yet   read-only invoices
+ *   #bookkeeping?tab=preview                     read-only PV monthly preview
  */
-export type Tab = 'review' | 'search';
+export type Tab = 'review' | 'search' | 'invoices' | 'preview';
+const TABS: Tab[] = ['review', 'search', 'invoices', 'preview'];
 /** Review tab views: cases (default), the row table, or the decisions log. */
 export type ReviewView = 'cases' | 'rows' | 'decisions';
 
@@ -59,7 +62,7 @@ export function parseHash(hash: string): HashState {
   }
   const explicit = Object.keys(filters).some(k => k !== 'sort' && k !== 'page') || params.has('all');
   return {
-    tab: params.get('tab') === 'search' ? 'search' : 'review',
+    tab: (TABS as string[]).includes(params.get('tab') ?? '') ? params.get('tab') as Tab : 'review',
     filters,
     movement: params.get('movement') || null,
     // 'registration' is the older name of the same toggle; old links keep working.

@@ -6,16 +6,25 @@ import { bigQueryBookkeepingStore, type BookkeepingStore } from './bookkeepingSt
 import crypto from 'crypto';
 import { loadFinanceLedger } from './financeLedgerStore';
 import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
+import {
+  filterInvoices, invoiceMonths, loadInvoiceData, loadPreviewSource, parseInvoiceQuery, romeMonth, shapePreview,
+  INV_PAGE_SIZE, type InvoiceData, type PreviewSource,
+} from './bookkeepingInvoices';
 import { makePublishedGuard, presentCase, registerCaseRoutes, withDecidedNamesFor } from './bookkeepingCaseRoutes';
 import { AI_VERDICTS, BK_BULK_LIMIT, BK_EXPLANATION_MAX, BK_EXPORT_LIMIT, BK_FEEDBACK_COMMENT_MAX, BK_PAGE_SIZE, parseFilters, toCsv, type AiVerdict } from './bookkeepingQuery';
 
 const SUMMARY_TTL_MS = 60_000;
 const FACETS_TTL_MS = 10 * 60_000;
 const WORKLOAD_TTL_MS = 10 * 60_000;
+const INVOICES_TTL_MS = 10 * 60_000;
+/** "Refresh" re-reads BigQuery only when the cached copy is older than this. */
+const REFRESH_MIN_AGE_MS = 30_000;
 
 interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
   loadWorkload: () => Promise<WorkloadResponse>;
+  loadInvoices: () => Promise<InvoiceData>;
+  loadPreview: () => Promise<PreviewSource>;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
   now: () => number;
   newId?: () => string;
@@ -25,7 +34,7 @@ interface Deps extends BookkeepingAccessDeps {
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
-  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, now: () => Date.now(),
+  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
   clearLedgerCache: () => loadFinanceLedger.clear(),
 };
 
@@ -95,6 +104,58 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       console.error(`[bookkeeping] workload failed (code: ${code})`);
       res.status(503).json({ success: false, code: 'workload_unavailable' });
     }
+  }));
+
+  // ---- Read-only Invoices and Preview (no writes; row contents never logged) ----
+  const readCache = <T>(load: () => Promise<T>) => {
+    let cached: { at: number; value: T } | null = null;
+    let inflight: Promise<{ at: number; value: T }> | null = null;
+    return async (refresh: boolean) => {
+      const age = cached ? deps.now() - cached.at : Infinity;
+      if (cached && age <= INVOICES_TTL_MS && !(refresh && age > REFRESH_MIN_AGE_MS)) return cached;
+      // Failures are not cached; concurrent requests share one read.
+      inflight ??= load().then(value => (cached = { at: deps.now(), value })).finally(() => { inflight = null; });
+      return inflight;
+    };
+  };
+  const invoicesCache = readCache(() => deps.loadInvoices());
+  const previewCache = readCache(() => deps.loadPreview());
+  const readFail = (res: express.Response, code: string, error: unknown) => {
+    const reason = (error as any)?.code ?? (error as any)?.errors?.[0]?.reason ?? 'unknown';
+    console.error(`[bookkeeping] ${code} (reason: ${reason})`);
+    res.status(503).json({ success: false, code });
+  };
+  const updatedAt = (at: number) => new Date(at).toISOString();
+
+  app.get('/api/bookkeeping/invoices', guarded(async (req, res) => {
+    const q = parseInvoiceQuery(req.query as Record<string, unknown>);
+    try {
+      const { at, value } = await invoicesCache(req.query.refresh === '1');
+      const result = filterInvoices(value.invoices, q);
+      res.json({
+        success: true, updatedAt: updatedAt(at), page: q.page, pageSize: INV_PAGE_SIZE, sort: q.sort,
+        months: invoiceMonths(value.invoices), total: result.total, net: result.net, rows: result.rows,
+      });
+    } catch (error) { readFail(res, 'invoices_unavailable', error); }
+  }));
+
+  app.get('/api/bookkeeping/invoice', guarded(async (req, res) => {
+    const id = typeof req.query.id === 'string' ? req.query.id.slice(0, 300) : '';
+    if (!id) { res.status(400).json({ success: false, code: 'invoice_missing' }); return; }
+    try {
+      const { at, value } = await invoicesCache(false);
+      const invoice = value.invoices.find(i => i.docId === id);
+      if (!invoice) { res.status(404).json({ success: false, code: 'invoice_not_found' }); return; }
+      res.json({ success: true, updatedAt: updatedAt(at), invoice, proposed: value.proposed.get(id) ?? [] });
+    } catch (error) { readFail(res, 'invoices_unavailable', error); }
+  }));
+
+  app.get('/api/bookkeeping/preview', guarded(async (req, res) => {
+    try {
+      const { at, value } = await previewCache(req.query.refresh === '1');
+      const shaped = shapePreview(value.preview, value.estimates, value.budget, romeMonth(deps.now()));
+      res.json({ success: true, updatedAt: updatedAt(at), ...shaped });
+    } catch (error) { readFail(res, 'preview_unavailable', error); }
   }));
 
   app.get('/api/bookkeeping/summary', guarded(async (req, res) => {
