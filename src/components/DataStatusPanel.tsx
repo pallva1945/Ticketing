@@ -42,12 +42,48 @@ export function useSectionDataStatus(base: '/api/bookkeeping' | '/api/finance') 
  * Sponsorship…): current source, cache status, data info and the blue sync button,
  * laid out in one row for pages without a sidebar.
  */
-export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDataStatus> }> = ({ status }) => {
+export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDataStatus>; variant?: 'row' | 'card' }> = ({ status, variant = 'row' }) => {
   const { t: tl } = useLanguage();
   const { t, month } = useBk();
   const { data, refreshing, failed, refresh } = status;
   const time = data ? new Date(data.updatedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }) : null;
   const published = data?.publishedThrough ? `${month(data.publishedThrough, true)} ${data.publishedThrough.slice(0, 4)}` : '—';
+
+  // Compact card for the Bookkeeping status row (same strings, colours and button as the row layout).
+  if (variant === 'card') {
+    return (
+      <div className="flex h-full flex-col rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><Database size={13} />{tl('Data Management')}</span>
+          <span className="flex items-center gap-1 text-[10px] text-gray-500 dark:text-gray-400">
+            {tl('Current Source')}: <strong className="flex items-center gap-1 text-blue-600 dark:text-blue-400"><Database size={10} />BIGQUERY</strong>
+          </span>
+        </div>
+        {failed ? (
+          <div role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300">{t('Data status not available.')}</div>
+        ) : !data || refreshing ? (
+          <div className="mt-2 h-9 w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" aria-busy="true" />
+        ) : (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
+              <Clock size={10} className="mr-1 inline" />{t('Updated {time}', { time: time ?? '—' })}
+            </span>
+            <span className="text-[11px] text-gray-500">
+              <Calendar size={10} className="mr-1 inline" />{t('Published through')} <strong className="text-gray-800 dark:text-gray-200">{published}</strong>
+            </span>
+          </div>
+        )}
+        <div className="mt-auto pt-2" />
+        <button
+          onClick={() => { void refresh(); }} disabled={refreshing}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-700 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-gray-700"
+        >
+          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+          {refreshing ? tl('Syncing...') : failed ? t('Retry') : t('Refresh')}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-100 bg-gray-50/50 p-3 dark:border-gray-800 dark:bg-gray-900/50">

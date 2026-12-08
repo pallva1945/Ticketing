@@ -213,7 +213,7 @@ const BookkeepingRoute: React.FC<{ onBack: () => void; onHome: () => void; fallb
 /** Data status + Refresh: a refresh drops the server caches, then remounts the page so every tab and widget reloads. */
 const BookkeepingWithStatus: React.FC<{ onBack: () => void; onHome: () => void }> = ({ onBack, onHome }) => {
   const status = useSectionDataStatus('/api/bookkeeping');
-  return <BookkeepingPage key={status.reloadKey} onBack={onBack} onHome={onHome} dataStatus={<DataStatusPanel status={status} />} />;
+  return <BookkeepingPage key={status.reloadKey} onBack={onBack} onHome={onHome} dataStatus={<DataStatusPanel status={status} variant="card" />} />;
 };
 
 const FinanceRoute: React.FC<{ onBack: () => void; onHome: () => void; fallback: React.ReactNode }> = ({ onBack, onHome, fallback }) => {

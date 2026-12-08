@@ -23,9 +23,8 @@ const Bar: React.FC<{ m: WorkloadMonth; className?: string }> = ({ m, className 
   );
 };
 
-/** Read-only calculated bookkeeping hours (needed / done / left) for the working month. */
-export const WorkloadStrip: React.FC<{ workingMonth: string | undefined }> = ({ workingMonth }) => {
-  const { t, month } = useBk();
+/** Workload state shared by the compact card (in the Bookkeeping status row) and its full-width detail. */
+export function useWorkload(workingMonth: string | undefined) {
   const [data, setData] = useState<WorkloadResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -41,40 +40,65 @@ export const WorkloadStrip: React.FC<{ workingMonth: string | undefined }> = ({ 
 
   const current = data ? pickWorkloadMonth(data.months, workingMonth) : undefined;
   const detail = data?.months.find(m => m.period === selected) ?? current;
-  const tone = (left: number) => (left === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400');
+  return { data, failed, open, setOpen, setSelected, current, detail };
+}
+type Workload = ReturnType<typeof useWorkload>;
 
+const tone = (left: number) => (left === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400');
+
+/** Compact card: calculated hours (needed / done / left) for the working month. Click opens the detail below the row. */
+export const WorkloadCard: React.FC<{ w: Workload }> = ({ w }) => {
+  const { t, month } = useBk();
+  const { data, failed, open, setOpen, current } = w;
+  const title = (suffix?: string) => (
+    <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500"><Timer size={13} />{t('Workload')}{suffix ? ` · ${suffix}` : ''}</span>
+  );
   const stat = (label: string, value: number, className = 'text-gray-900 dark:text-gray-100') => (
-    <div className="flex items-baseline gap-1.5">
-      <span className="text-xs text-gray-500">{label}</span>
-      <span className={`text-sm font-semibold tabular-nums ${className}`}>{h1(value)}</span>
+    <div className="min-w-0">
+      <div className="truncate text-[11px] text-gray-500">{label}</div>
+      <div className={`text-lg font-semibold tabular-nums leading-tight ${className}`}>{h1(value)}</div>
     </div>
   );
+  const card = 'flex h-full flex-col rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900';
 
+  if (failed || !data || !current) {
+    return (
+      <div className={card} aria-busy={!failed && !data}>
+        {title()}
+        {failed ? <p className="mt-2 text-sm text-gray-500">{t('Workload not available')}</p>
+          : !data ? <div className="mt-2 h-10 w-full animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
+          : <p className="mt-2 text-sm text-gray-500">{t('No workload data yet.')}</p>}
+      </div>
+    );
+  }
   return (
-    <div className="mb-4">
-      <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-        {failed ? (
-          <div className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-500"><Timer size={14} />{t('Workload not available')}</div>
-        ) : !data ? (
-          <div className="flex items-center gap-2 px-4 py-2.5"><Timer size={14} className="text-gray-400" /><div className="h-4 w-64 animate-pulse rounded bg-gray-100 dark:bg-gray-800" /></div>
-        ) : !current ? (
-          <div className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-500"><Timer size={14} />{t('No workload data yet.')}</div>
-        ) : (
-          <button
-            onClick={() => setOpen(o => !o)} aria-expanded={open}
-            className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 rounded-xl"
-          >
-            <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-gray-500"><Timer size={14} />{t('Workload')} · {month(toMonth(current.period), true)} {current.period.slice(0, 4)}</span>
-            {stat(t('Hours needed'), current.hoursNeeded)}
-            {stat(t('Hours done'), current.hoursDone)}
-            {stat(t('Hours left'), current.hoursLeft, tone(current.hoursLeft))}
-            <div className="min-w-[8rem] flex-1"><Bar m={current} /></div>
-            <ChevronDown size={16} className={`text-gray-400 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} aria-label={t(open ? 'Hide workload detail' : 'Show workload detail')} />
-          </button>
-        )}
+    <button
+      onClick={() => setOpen(o => !o)} aria-expanded={open} title={t('Calculated hours, not measured')}
+      className={`${card} text-left transition-colors duration-150 hover:border-gray-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:hover:border-gray-700`}
+    >
+      <div className="flex w-full items-center justify-between gap-2">
+        {title(`${month(toMonth(current.period), true)} ${current.period.slice(0, 4)}`)}
+        <ChevronDown size={16} className={`shrink-0 text-gray-400 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} aria-label={t(open ? 'Hide workload detail' : 'Show workload detail')} />
+      </div>
+      <div className="mt-2 grid w-full grid-cols-3 gap-3">
+        {stat(t('Hours needed'), current.hoursNeeded)}
+        {stat(t('Hours done'), current.hoursDone)}
+        {stat(t('Hours left'), current.hoursLeft, tone(current.hoursLeft))}
+      </div>
+      <div className="mt-auto w-full pt-2"><Bar m={current} /></div>
+      <p className="mt-1 text-[11px] text-gray-500">{t('Calculated hours, not measured')}</p>
+    </button>
+  );
+};
 
-        {open && data && detail && (
-          <div className="grid gap-6 border-t border-gray-200 px-4 py-4 dark:border-gray-800 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+/** Full-width table of all months + tasks of the selected month, shown under the status row when the card is open. */
+export const WorkloadDetail: React.FC<{ w: Workload }> = ({ w }) => {
+  const { t, month } = useBk();
+  const { data, open, setSelected, detail } = w;
+  if (!open || !data || !detail) return null;
+  return (
+    <div className="mt-3 rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+          <div className="grid gap-6 px-4 py-4 dark:border-gray-800 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-gray-500">
@@ -134,9 +158,6 @@ export const WorkloadStrip: React.FC<{ workingMonth: string | undefined }> = ({ 
               ) : <p className="text-sm text-gray-500">{t('No task detail for this month.')}</p>}
             </div>
           </div>
-        )}
-      </div>
-      <p className="mt-1 px-1 text-[11px] text-gray-500">{t('Calculated hours, not measured')}</p>
     </div>
   );
 };

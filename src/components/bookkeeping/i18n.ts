@@ -574,6 +574,7 @@ const UI_IT: Record<string, string> = {
   // Automatic classification (rule-book score)
   'Automatic classification': 'Classificazione automatica',
   '{pct} classified automatically': '{pct} classificato automaticamente',
+  'classified automatically': 'classificato automaticamente',
   'Right': 'Corretto',
   'Has to ask': 'Deve chiedere',
   'Wrong': 'Errato',

@@ -17,7 +17,7 @@ import { EntryGroups } from './EntryGroups';
 import { MovementDrawer } from './MovementDrawer';
 import { MovementDetailView } from './MovementDetail';
 import { ReviewProgress, workingMonth } from './ReviewProgress';
-import { WorkloadStrip } from './WorkloadStrip';
+import { WorkloadCard, WorkloadDetail, useWorkload } from './WorkloadStrip';
 import { RuleBookScore } from './RuleBookScore';
 import { displayAmount, formatAmount } from '../../utils/bookkeepingFormat';
 import { useBk } from './useBk';
@@ -238,6 +238,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
   const selectedTotal = [...selected.values()].reduce((a, b) => a + b, 0);
 
   const wm = workingMonth(summary);
+  const workload = useWorkload(wm);
   const casesMonth = filters.bookedMonth && /^\d{4}-\d{2}$/.test(filters.bookedMonth) ? filters.bookedMonth : wm;
   const casesInfo = casesLeft(caseMonths, casesMonth);
   const leftToDo = tab === 'review' && filters.status === 'unreviewed' && (filters.bookedMonth ?? undefined) === wm && !showAll;
@@ -325,10 +326,15 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
       <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
           {header}
-          {dataStatus}
-
-          <RuleBookScore />
-          <WorkloadStrip workingMonth={wm} />
+          {/* Status row: data status, workload, automatic classification — 3 equal cards, stacked below 900 px. */}
+          <div className="mb-4">
+            <div className="grid grid-cols-1 items-stretch gap-3 min-[900px]:grid-cols-3">
+              {dataStatus}
+              <WorkloadCard w={workload} />
+              <RuleBookScore />
+            </div>
+            <WorkloadDetail w={workload} />
+          </div>
 
           <nav role="tablist" className="flex gap-6 border-b border-gray-200 dark:border-gray-800">
             {tabButton('review', t('Review'), <BookOpenCheck size={16} />)}
