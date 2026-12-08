@@ -99,7 +99,19 @@ export const CasesView: React.FC<Props> = ({ bk, month, focusCase, reportLines, 
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const done = useCallback((msg: string) => { setCommand(null); onChanged(msg); }, [onChanged]);
+  /** Optimistic case status: approved → done, answered → decided; the reload from the server then confirms it. */
+  const patchCases = useCallback((keys: Set<string>, to: 'done' | 'decided') => setCases(prev => prev && prev.map(c => {
+    if (!keys.has(c.case_key)) return c;
+    const n = left(c);
+    return to === 'done'
+      ? { ...c, n_left: 0, n_open: 0, n_reviewed: Number(c.n_reviewed ?? 0) + n }
+      : { ...c, n_left: 0, n_open: 0, n_decided: Number(c.n_decided ?? 0) + n, last_decision_status: 'pending_apply' };
+  })), []);
+  const done = useCallback((msg: string, outcome?: 'decided', caseKey?: string) => {
+    setCommand(null);
+    if (outcome && caseKey) patchCases(new Set([caseKey]), 'decided');
+    onChanged(msg);
+  }, [onChanged, patchCases]);
 
   const selectedCases = (cases ?? []).filter(c => checked.has(c.case_key));
   const closingOpen = sections.closing.filter(c => caseState(c) === 'open' && left(c) > 0);
@@ -111,7 +123,11 @@ export const CasesView: React.FC<Props> = ({ bk, month, focusCase, reportLines, 
     if (!confirm || busy) return;
     setBusy(true);
     try {
-      const r = await approveCases(confirm.kind === 'closing' ? { closingMonth: month! } : { caseKeys: [...checked] });
+      const keys = new Set(confirm.kind === 'closing' ? closingOpen.map(c => c.case_key) : [...checked]);
+      const before = cases;
+      patchCases(keys, 'done');
+      const r = await approveCases(confirm.kind === 'closing' ? { closingMonth: month! } : { caseKeys: [...keys] })
+        .catch(e => { setCases(before); throw e; });
       setConfirm(null); setChecked(new Set());
       onChanged(t('{c} cases approved · {n} movements reviewed', { c: r.cases, n: r.count.toLocaleString('it-IT') }));
     } catch (e: any) {
@@ -203,7 +219,7 @@ export const CasesView: React.FC<Props> = ({ bk, month, focusCase, reportLines, 
                 </div>
                 {isOpen && (
                   <CaseCard bare bk={bk} c={c} focused={false} reportLines={reportLines} command={null}
-                    onFocus={() => undefined} onOpenMovement={onOpenMovement} onDone={done} />
+                    onFocus={() => undefined} onOpenMovement={onOpenMovement} onDone={(msg, o) => done(msg, o, c.case_key)} />
                 )}
               </div>
             );
@@ -225,7 +241,7 @@ export const CasesView: React.FC<Props> = ({ bk, month, focusCase, reportLines, 
           return (
             <CaseCard key={c.case_key} ref={el => { cardRefs.current.set(c.case_key, el); }} bk={bk} c={c}
               focused={qi >= 0 && qi === focused} reportLines={reportLines} command={qi === focused ? command : null}
-              onFocus={() => { if (qi >= 0) setFocused(qi); }} onOpenMovement={onOpenMovement} onDone={done} />
+              onFocus={() => { if (qi >= 0) setFocused(qi); }} onOpenMovement={onOpenMovement} onDone={(msg, o) => done(msg, o, c.case_key)} />
           );
         })}
         {!open(sections.decide).length && (

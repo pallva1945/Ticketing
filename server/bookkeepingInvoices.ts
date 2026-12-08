@@ -1,4 +1,5 @@
 import { getBigQueryClient } from '../src/services/bigQueryService';
+import { queryFast } from '../src/services/financeFastTables';
 import { plain } from './bookkeepingStore';
 
 /**
@@ -286,8 +287,8 @@ export function shapePreview(preview: Row[], estimates: Row[], budget: Row[], cu
 export interface PreviewSource { preview: Row[]; estimates: Row[]; budget: Row[] }
 export async function loadPreviewSource(): Promise<PreviewSource> {
   const bq = getBigQueryClient();
-  const [[preview], [estimates], [budget]] = await Promise.all([
-    bq.query({ query: PREVIEW_QUERY, location: INVOICES_LOCATION }),
+  const [preview, [estimates], [budget]] = await Promise.all([
+    queryFast(bq, { query: PREVIEW_QUERY, location: INVOICES_LOCATION }),
     bq.query({ query: ESTIMATES_QUERY, location: INVOICES_LOCATION }),
     bq.query({ query: BUDGET_QUERY, location: INVOICES_LOCATION }),
   ]);

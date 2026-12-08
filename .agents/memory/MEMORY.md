@@ -27,3 +27,4 @@
 - [Bookkeeping case decisions](bookkeeping-case-decisions.md) — structured decisions change the ledger at once via bk_treatments; reversible append-only; published months confirm.
 - [Bookkeeping PV preview semantics](bookkeeping-preview.md) — preview capped at current month; differences coloured good-for-club; budget/preview signs differ.
 - [Finance explicit-only access](finance-access.md) — Finance permission works like Bookkeeping: explicit grant only, admins excluded, never sent to AI.
+- [Finance stored copies](finance-fast-copies.md) — reads use `_t` copies plus a live overlay of recent writes; reads inside writes stay on the views.

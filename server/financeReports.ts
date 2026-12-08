@@ -1,7 +1,9 @@
 import type express from 'express';
 import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions } from './db.js';
-import { createReadCache, loadPublishedThroughSetting, registerDataStatusRoute } from './sectionDataStatus';
+import { createReadCache, loadSiteStatus, registerDataStatusRoute, registerTimingLog, type SiteStatus } from './sectionDataStatus';
+import { financeFastRefresher, type FastRefresher } from './financeFastRefresh';
+import { loadFinanceLedger } from './financeLedgerStore';
 import { checkExplicitPageAccess, FINANCE_PAGE, type BookkeepingAccessDeps } from './bookkeepingAccess';
 import {
   fetchFinanceBs, fetchFinanceCf, fetchFinancePl, type FinBsRow, type FinCfRow, type FinPlRow,
@@ -235,16 +237,19 @@ interface Deps extends BookkeepingAccessDeps {
   loadPl: () => Promise<FinPlRow[]>;
   loadBs: () => Promise<FinBsRow[]>;
   loadCf: () => Promise<FinCfRow[]>;
-  loadPublishedThrough: () => Promise<string | null>;
+  loadSiteStatus: () => Promise<SiteStatus>;
+  fastRefresh: Pick<FastRefresher, 'rebuildNow' | 'onRefreshed'>;
+  clearLedgerCache?: () => void;
   now: () => number;
 }
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions,
-  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, loadPublishedThrough: loadPublishedThroughSetting, now: () => Date.now(),
+  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, loadSiteStatus, fastRefresh: financeFastRefresher, clearLedgerCache: () => loadFinanceLedger.clear(), now: () => Date.now(),
 };
 
 export function registerFinanceReportRoutes(app: express.Application, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...defaultDeps, ...overrides };
+  registerTimingLog(app, '/api/finance', 'finance');
 
   const guarded = (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler =>
     async (req, res) => {
@@ -272,10 +277,14 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
   const refresh = (req: express.Request) => req.query.refresh === '1';
 
   // Data status + Refresh: refresh=1 drops the three report caches so the reloaded tabs read BigQuery.
+  const siteStatus = createReadCache(() => deps.loadSiteStatus(), deps.now, 60_000, 0);
+  const clearAll = () => { plCache.clear(); bsCache.clear(); cfCache.clear(); siteStatus.clear(); deps.clearLedgerCache?.(); };
+  deps.fastRefresh.onRefreshed(clearAll);
   registerDataStatusRoute(app, '/api/finance/data-status', guarded, {
-    clearAll: () => { plCache.clear(); bsCache.clear(); cfCache.clear(); },
+    clearAll,
+    rebuild: () => deps.fastRefresh.rebuildNow(),
     cachedTimes: () => [plCache.cachedAt(), bsCache.cachedAt(), cfCache.cachedAt()],
-    published: createReadCache(() => deps.loadPublishedThrough(), deps.now, TTL_MS, 0),
+    published: siteStatus,
     now: deps.now, logPrefix: 'finance',
   });
 

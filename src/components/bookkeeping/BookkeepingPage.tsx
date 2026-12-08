@@ -8,7 +8,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   bkFetch, postReview, toQuery,
-  type CaseMonth, type Facets, type FilterState, type GroupsResponse, type MovementRow, type MovementsResponse, type SummaryResponse, type Tab,
+  type CaseMonth, type Facets, type FilterState, type GroupsResponse, type MovementRow, type MovementsResponse, type ReviewStatus, type SummaryResponse, type Tab,
 } from './api';
 import { buildHash, isBookkeepingHash, parseHash, type HashState, type ReviewView } from './hashState';
 import { FilterBar } from './FilterBar';
@@ -32,6 +32,23 @@ function apiFilters(tab: Tab, filters: FilterState): FilterState {
   if (tab !== 'review') return filters;
   const inLedger = filters.inLedger === 'all' ? undefined : 'yes';
   return { ...filters, inLedger };
+}
+
+/** Summary counters after an optimistic review change ('decided' and 'reviewed' both count as done per month). */
+export function patchSummary(sm: SummaryResponse, moved: { month: string | null; from: ReviewStatus }[], to: ReviewStatus): SummaryResponse {
+  const counters = { ...sm.counters };
+  const months = sm.months.map(m => ({ ...m }));
+  const done = (st: ReviewStatus) => st === 'reviewed' || st === 'decided';
+  for (const { month, from } of moved) {
+    if (from === to) continue;
+    counters[from] -= 1; counters[to] += 1;
+    const m = months.find(x => x.month === month);
+    if (!m) continue;
+    m.reviewed += (done(to) ? 1 : 0) - (done(from) ? 1 : 0);
+    if (from === 'decided') m.decided -= 1;
+    if (from === 'changed_since_review') m.changed -= 1;
+  }
+  return { ...sm, counters, months };
 }
 
 export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void; dataStatus?: React.ReactNode }> = ({ onBack, onHome, dataStatus }) => {
@@ -79,6 +96,8 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [opened, setOpened] = useState<Set<string>>(() => new Set([initial.tab]));
+  useEffect(() => { setOpened(prev => (prev.has(tab) ? prev : new Set(prev).add(tab))); }, [tab]);
 
   const setFilters = useCallback((next: FilterState) => {
     setTabFilters(prev => ({ ...prev, [tab]: next }));
@@ -171,6 +190,12 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
   const review = useCallback(async (keys: string[], action: 'review' | 'unreview', comment = '') => {
     if (!keys.length || busy) return false;
     setBusy(true);
+    // Optimistic: rows and counters change at once; the server answer (or a failure) reloads them.
+    const known = new Map(rows.filter(r => keys.includes(r.movement_key)).map(r => [r.movement_key, r]));
+    const next: ReviewStatus = action === 'review' ? 'reviewed' : 'unreviewed';
+    const nowIso = new Date().toISOString();
+    setData(d => (d && !d.grouped ? { ...d, rows: d.rows.map(r => known.has(r.movement_key) ? { ...r, review_status: next, reviewed_at: action === 'review' ? nowIso : r.reviewed_at } : r) } : d));
+    setSummary(sm => sm ? patchSummary(sm, [...known.values()].map(r => ({ month: r.booked_month, from: r.review_status })), next) : sm);
     try {
       const result = await postReview(keys, action, comment);
       setToast(action === 'review'
@@ -179,13 +204,14 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
       setRefreshToken(x => x + 1);
       return true;
     } catch (e: any) {
+      setRefreshToken(x => x + 1); // undo the optimistic change
       if (e instanceof PublishedCancelled) return false;
       setToast(t(e.message || 'Could not save the review'));
       return false;
     } finally {
       setBusy(false);
     }
-  }, [busy, t]);
+  }, [busy, t, rows]);
 
   // Keyboard: ↑/↓ move, Enter opens, R marks reviewed, Esc closes.
   const stateRef = useRef({ rows, focused, openKey, review, confirmBulk, pageMovement, rowsVisible });
@@ -396,8 +422,9 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void;
             <DecisionsView bk={bk} refreshToken={refreshToken} focusDecision={focusDecision} onFocusDecision={setFocusDecision}
               reportLines={facets?.reportLines ?? []} onChanged={msg => { setToast(msg); setRefreshToken(x => x + 1); }} />
           )}
-          {tab === 'invoices' && <InvoicesView bk={bk} filters={filters} onFilters={setFilters} />}
-          {tab === 'preview' && <PreviewView bk={bk} />}
+          {/* Loaded the first time the tab is opened, then kept mounted (hidden) while the page is open. */}
+          {(opened.has('invoices') || tab === 'invoices') && <div hidden={tab !== 'invoices'}><InvoicesView bk={bk} filters={tabFilters.invoices} onFilters={setFilters} /></div>}
+          {(opened.has('preview') || tab === 'preview') && <div hidden={tab !== 'preview'}><PreviewView bk={bk} /></div>}
           {rowsVisible && <>
           <div className="top-0 z-30 -mx-4 mt-4 border-b border-gray-200/80 bg-gray-50/95 px-4 pb-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6 md:sticky dark:border-gray-800/80 dark:bg-gray-950/95">
             <FilterBar

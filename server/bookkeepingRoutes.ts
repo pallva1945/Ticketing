@@ -7,7 +7,8 @@ import crypto from 'crypto';
 import { loadFinanceLedger } from './financeLedgerStore';
 import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
 import { loadRuleBookScore, type RuleBookScore } from './bookkeepingRuleBook';
-import { createReadCache, loadPublishedThroughSetting, registerDataStatusRoute } from './sectionDataStatus';
+import { createReadCache, loadSiteStatus, registerDataStatusRoute, registerTimingLog, type SiteStatus } from './sectionDataStatus';
+import { financeFastRefresher, type FastRefresher } from './financeFastRefresh';
 import {
   filterInvoices, invoiceMonths, loadInvoiceData, loadPreviewSource, parseInvoiceQuery, romeMonth, shapePreview,
   INV_PAGE_SIZE, type InvoiceData, type PreviewSource,
@@ -26,8 +27,10 @@ interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
   loadWorkload: () => Promise<WorkloadResponse>;
   loadRuleBook: () => Promise<RuleBookScore[]>;
-  /** finance.site_settings `published_through` ('YYYY-MM'), for the data-status panel. */
-  loadPublishedThrough: () => Promise<string | null>;
+  /** finance.site_settings `published_through` + `fast_refreshed_at`, for the data-status panel. */
+  loadSiteStatus: () => Promise<SiteStatus>;
+  /** Rebuild of the stored copies (`_t` tables): after writes (background) and on Refresh (waited for). */
+  fastRefresh: Pick<FastRefresher, 'noteWrite' | 'rebuildNow' | 'onRefreshed'>;
   loadInvoices: () => Promise<InvoiceData>;
   loadPreview: () => Promise<PreviewSource>;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
@@ -39,7 +42,7 @@ interface Deps extends BookkeepingAccessDeps {
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
-  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadRuleBook: loadRuleBookScore, loadPublishedThrough: loadPublishedThroughSetting, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
+  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadRuleBook: loadRuleBookScore, loadSiteStatus, fastRefresh: financeFastRefresher, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
   clearLedgerCache: () => loadFinanceLedger.clear(),
 };
 
@@ -49,6 +52,7 @@ const defaultDeps: Deps = {
  */
 export function registerBookkeepingRoutes(app: express.Application, overrides: Partial<Deps> = {}) {
   const deps: Deps = { ...defaultDeps, ...overrides };
+  registerTimingLog(app, '/api/bookkeeping', 'bookkeeping');
   // Counts are identical for every permitted user; they are server-side only and are
   // invalidated on every write. Responses themselves are never cached (no-store).
   const summaryCache = new Map<string, { at: number; value: unknown }>();
@@ -137,13 +141,19 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
 
   // Data status + Refresh: refresh=1 drops every Bookkeeping server cache, so the
   // reloaded page (counters, cases, rule-book score, workload, invoices, preview) reads BigQuery.
+  // Refresh rebuilds the stored copies first, then drops every cache (incl. category suggestions and the shared ledger).
+  let clearCaseCaches = () => {};
+  const siteStatus = createReadCache(() => deps.loadSiteStatus(), deps.now, SUMMARY_TTL_MS, 0);
+  /** Caches built on the stored copies: dropped after each rebuild. */
+  const clearLedgerDerived = () => {
+    summaryCache.clear(); facetsCache = null; previewCache.clear(); clearCaseCaches(); siteStatus.clear(); deps.clearLedgerCache?.();
+  };
+  deps.fastRefresh.onRefreshed(clearLedgerDerived);
   registerDataStatusRoute(app, '/api/bookkeeping/data-status', guarded, {
-    clearAll: () => {
-      summaryCache.clear(); facetsCache = null; workloadCache = null; ruleBookCache = null;
-      invoicesCache.clear(); previewCache.clear();
-    },
+    clearAll: () => { clearLedgerDerived(); workloadCache = null; ruleBookCache = null; invoicesCache.clear(); },
+    rebuild: () => deps.fastRefresh.rebuildNow(),
     cachedTimes: () => [facetsCache?.at ?? null, workloadCache?.at ?? null, ruleBookCache?.at ?? null, invoicesCache.cachedAt(), previewCache.cachedAt()],
-    published: createReadCache(() => deps.loadPublishedThrough(), deps.now, WORKLOAD_TTL_MS, 0),
+    published: siteStatus,
     now: deps.now, logPrefix: 'bookkeeping',
   });
 
@@ -281,6 +291,7 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       // Treatment hash is resolved inside the INSERT from the status view; any client value is ignored.
       const inserted = await deps.store.insertReviews(keys, action, user.email, stored);
       summaryCache.clear();
+      deps.fastRefresh.noteWrite();
       res.json({ success: true, status: action, count: inserted, batchId });
     } catch (error) { fail(res, 'review insert', error); }
   }));
@@ -297,6 +308,7 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
       // Author comes from the database user; author_kind is always 'person' for this route.
       const inserted = await deps.store.insertExplanation(key, explanation, language, user.email);
       if (!inserted) { res.status(404).json({ success: false, message: 'Movement not found' }); return; }
+      deps.fastRefresh.noteWrite();
       res.json({ success: true });
     } catch (error) { fail(res, 'explanation insert', error); }
   }));
@@ -317,11 +329,12 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
     } catch (error) { fail(res, 'ai feedback insert', error); }
   }));
 
-  registerCaseRoutes(app, {
+  ({ clearCaches: clearCaseCaches } = registerCaseRoutes(app, {
     store: deps.store, guarded, fail, names: deps.getUserNamesByEmails,
-    invalidate: () => { summaryCache.clear(); facetsCache = null; deps.clearLedgerCache?.(); },
+    // Every decision/approval/undo: clear what reads see now, rebuild the stored copies in the background.
+    invalidate: () => { summaryCache.clear(); facetsCache = null; deps.clearLedgerCache?.(); deps.fastRefresh.noteWrite(); },
     newId: deps.newId, published,
-  });
+  }));
 
   app.get('/api/bookkeeping/export.csv', guarded(async (req, res) => {
     const { filters, sort } = parseFilters(req.query as Record<string, unknown>);

@@ -571,6 +571,10 @@ const UI_IT: Record<string, string> = {
   // Data status + Refresh (Bookkeeping and Finance)
   'Published through': 'Pubblicato fino a',
   'Data status not available.': 'Stato dei dati non disponibile.',
+  'Data as of {time}': 'Dati aggiornati alle {time}',
+  'Rebuilding the ledger…': 'Ricostruzione del libro contabile…',
+  'The stored copy is more than 30 minutes old; Refresh rebuilds it.': 'La copia salvata ha più di 30 minuti; Aggiorna la ricostruisce.',
+  'Could not rebuild the ledger. Try again.': 'Impossibile ricostruire il libro contabile. Riprova.',
   // Automatic classification (rule-book score)
   'Automatic classification': 'Classificazione automatica',
   '{pct} classified automatically': '{pct} classificato automaticamente',

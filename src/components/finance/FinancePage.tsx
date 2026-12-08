@@ -39,10 +39,12 @@ export const FinancePage: React.FC<{ onBack: () => void; onHome: () => void; dat
     if (window.location.hash !== next) window.history.replaceState(null, '', next);
   };
 
-  // All three load together, so switching tabs is instant; each keeps its data while reloading.
-  const pl = useFinanceReport<PlResponse>('/pl');
-  const bs = useFinanceReport<BsResponse>('/bs');
-  const cf = useFinanceReport<CfResponse>('/cf');
+  // Each report loads the first time its tab is opened, then stays in memory while the page is open.
+  const [opened, setOpened] = useState<Set<FinanceTab>>(() => new Set([tab]));
+  useEffect(() => { setOpened(prev => (prev.has(tab) ? prev : new Set(prev).add(tab))); }, [tab]);
+  const pl = useFinanceReport<PlResponse>('/pl', opened.has('pl') || tab === 'pl');
+  const bs = useFinanceReport<BsResponse>('/bs', opened.has('bs') || tab === 'bs');
+  const cf = useFinanceReport<CfResponse>('/cf', opened.has('cf') || tab === 'cf');
 
   const headerBtn = 'rounded-lg border border-gray-200 bg-white p-2 text-gray-600 transition-colors duration-150 hover:bg-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800';
   return (

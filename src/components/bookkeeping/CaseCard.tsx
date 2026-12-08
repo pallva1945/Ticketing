@@ -152,7 +152,9 @@ const CaseMovements: React.FC<{ bk: Bk; c: CaseRow; reportLines: string[]; refre
 
 interface CardProps {
   bk: Bk; c: CaseRow; focused: boolean; reportLines: string[]; command: KeyCommand | null;
-  onFocus: () => void; onOpenMovement: (key: string) => void; onDone: (msg: string) => void;
+  onFocus: () => void; onOpenMovement: (key: string) => void;
+  /** `decided` = the whole case was just answered (lets the list update it at once). */
+  onDone: (msg: string, outcome?: 'decided') => void;
   /** Routine/closing: body only (header is the list row). */
   bare?: boolean;
 }
@@ -210,7 +212,7 @@ export const CaseCard = React.forwardRef<HTMLDivElement, CardProps>(({ bk, c, fo
 
       {showQuestion && (
         <div className={`mt-5 rounded-xl ${decide ? 'bg-gray-50 p-4 dark:bg-gray-900/60' : 'border border-gray-200 p-4 dark:border-gray-800'}`}>
-          <QuestionBlock bk={bk} c={c} reportLines={reportLines} command={focused ? command : null} onDone={onDone} onCancel={decide ? undefined : () => setAnswering(false)} />
+          <QuestionBlock bk={bk} c={c} reportLines={reportLines} command={focused ? command : null} onDone={msg => onDone(msg, 'decided')} onCancel={decide ? undefined : () => setAnswering(false)} />
         </div>
       )}
 

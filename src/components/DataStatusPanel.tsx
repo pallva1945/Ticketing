@@ -3,7 +3,10 @@ import { Calendar, Clock, Database, RefreshCw } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBk } from './bookkeeping/useBk';
 
-export interface SectionDataStatus { source: string; updatedAt: string; publishedThrough: string | null }
+export interface SectionDataStatus { source: string; updatedAt: string; publishedThrough: string | null; dataAsOf: string | null }
+
+/** Older than this, "Data as of" turns amber. */
+const STALE_MS = 30 * 60_000;
 
 /**
  * Data status of a restricted section (`/api/bookkeeping` or `/api/finance`).
@@ -13,7 +16,7 @@ export interface SectionDataStatus { source: string; updatedAt: string; publishe
 export function useSectionDataStatus(base: '/api/bookkeeping' | '/api/finance') {
   const [data, setData] = useState<SectionDataStatus | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'status' | 'rebuild'>(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(async (refresh: boolean) => {
@@ -23,10 +26,10 @@ export function useSectionDataStatus(base: '/api/bookkeeping' | '/api/finance') 
       const res = await fetch(`${base}/data-status${refresh ? '?refresh=1' : ''}`, { credentials: 'include', cache: 'no-store' });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || body.success === false) throw new Error(body.code || 'status_unavailable');
-      setData({ source: body.source, updatedAt: body.updatedAt, publishedThrough: body.publishedThrough ?? null });
+      setData({ source: body.source, updatedAt: body.updatedAt, publishedThrough: body.publishedThrough ?? null, dataAsOf: body.dataAsOf ?? null });
       if (refresh) setReloadKey(k => k + 1);
-    } catch {
-      setFailed(true);
+    } catch (e: any) {
+      setFailed(e?.message === 'rebuild_failed' ? 'rebuild' : 'status');
     } finally {
       if (refresh) setRefreshing(false);
     }
@@ -46,7 +49,15 @@ export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDat
   const { t: tl } = useLanguage();
   const { t, month } = useBk();
   const { data, refreshing, failed, refresh } = status;
-  const time = data ? new Date(data.updatedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }) : null;
+  // "Data as of" = when the stored copies were last rebuilt (local time); amber when older than 30 min.
+  const asOf = data?.dataAsOf ?? data?.updatedAt ?? null;
+  const time = asOf ? new Date(asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const stale = !!data?.dataAsOf && Date.now() - Date.parse(data.dataAsOf) > STALE_MS;
+  const chip = stale
+    ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-400'
+    : 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400';
+  const chipTitle = stale ? t('The stored copy is more than 30 minutes old; Refresh rebuilds it.') : undefined;
+  const failText = failed === 'rebuild' ? t('Could not rebuild the ledger. Try again.') : t('Data status not available.');
   const published = data?.publishedThrough ? `${month(data.publishedThrough, true)} ${data.publishedThrough.slice(0, 4)}` : '—';
 
   // Compact card for the Bookkeeping status row (same strings, colours and button as the row layout).
@@ -60,13 +71,13 @@ export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDat
           </span>
         </div>
         {failed ? (
-          <div role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300">{t('Data status not available.')}</div>
+          <div role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[11px] text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300">{failText}</div>
         ) : !data || refreshing ? (
           <div className="mt-2 h-9 w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" aria-busy="true" />
         ) : (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
-              <Clock size={10} className="mr-1 inline" />{t('Updated {time}', { time: time ?? '—' })}
+            <span title={chipTitle} className={`rounded-lg border px-2 py-1 text-[11px] ${chip}`}>
+              <Clock size={10} className="mr-1 inline" />{t('Data as of {time}', { time: time ?? '—' })}
             </span>
             <span className="text-[11px] text-gray-500">
               <Calendar size={10} className="mr-1 inline" />{t('Published through')} <strong className="text-gray-800 dark:text-gray-200">{published}</strong>
@@ -79,7 +90,7 @@ export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDat
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-700 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-gray-700"
         >
           <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-          {refreshing ? tl('Syncing...') : failed ? t('Retry') : t('Refresh')}
+          <span aria-live="polite">{refreshing ? t('Rebuilding the ledger…') : failed ? t('Retry') : t('Refresh')}</span>
         </button>
       </div>
     );
@@ -98,15 +109,15 @@ export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDat
 
       {failed ? (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-[10px] text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300">
-          {t('Data status not available.')}
+          {failText}
         </div>
       ) : !data || refreshing ? (
         <div className="h-7 w-40 animate-pulse rounded-lg bg-gray-200 dark:bg-gray-800" aria-busy="true" />
       ) : (
         <>
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-center text-[10px] text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400">
+          <div title={chipTitle} className={`rounded-lg border px-3 py-1.5 text-center text-[10px] ${chip}`}>
             <Clock size={10} className="mr-1 inline" />
-            {t('Updated {time}', { time: time ?? '—' })}
+            {t('Data as of {time}', { time: time ?? '—' })}
           </div>
           <div className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 dark:border-gray-700 dark:bg-gray-800">
             <span className="mr-1.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase text-gray-400 dark:text-gray-500"><Calendar size={10} />{t('Published through')}</span>
@@ -121,7 +132,7 @@ export const DataStatusPanel: React.FC<{ status: ReturnType<typeof useSectionDat
         className="ml-auto flex items-center justify-center gap-2 rounded-lg border border-blue-300 bg-white px-4 py-2 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-700 dark:bg-gray-800 dark:text-blue-400 dark:hover:bg-gray-700"
       >
         <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-        {refreshing ? tl('Syncing...') : failed ? t('Retry') : t('Refresh')}
+        <span aria-live="polite">{refreshing ? t('Rebuilding the ledger…') : failed ? t('Retry') : t('Refresh')}</span>
       </button>
     </div>
   );

@@ -1,5 +1,6 @@
 import { BigQuery } from '@google-cloud/bigquery';
 import { readCompleteCRMQuery, CompleteCRMResult } from './crmPagination';
+import { queryFast } from './financeFastTables';
 
 const PROJECT_ID = process.env.BIGQUERY_PROJECT_ID || 'ticketing-migration';
 const DATASET_ID = process.env.BIGQUERY_DATASET_ID || 'ticketing_migration';
@@ -39,7 +40,7 @@ export interface FinanceSiteLine {
 
 /** Finance has its own dataset/location; never redirect the other BigQuery readers. */
 export async function fetchFinanceSiteLines(): Promise<FinanceSiteLine[]> {
-  const [rows] = await getBigQueryClient().query({
+  const rows = await queryFast(getBigQueryClient(), {
     query: `SELECT site_tab, site_section, site_line, period, amount
       FROM \`ticketing-migration.finance.site_lines_monthly\`
       WHERE site_tab IN ('sga', 'vb', 'venue_rev', 'bops_rev', 'vertical_rev')
@@ -75,7 +76,8 @@ const finNum = (v: any): number | null => {
   if (!Number.isFinite(n)) throw Object.assign(new Error('Invalid amount in finance report'), { code: 'invalid_amount' });
   return n;
 };
-const finQuery = async (query: string) => (await getBigQueryClient().query({ query, location: 'EU' }))[0] as any[];
+/** Stored copies (`_t`) first, the views if that fails. */
+const finQuery = async (query: string) => (await queryFast(getBigQueryClient(), { query, location: 'EU' })) as any[];
 
 export async function fetchFinancePl(): Promise<FinPlRow[]> {
   const rows = await finQuery(`SELECT period, report_line, statement_section, kind, actual, budget, closed_month

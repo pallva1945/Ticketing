@@ -1334,10 +1334,14 @@ test('rule-book score route: explicit bookkeeping permission, no-store, cached, 
 });
 
 // ---- Data status + Refresh (Bookkeeping and Finance) --------------------------------------
-import { parsePublishedThrough, PUBLISHED_THROUGH_QUERY, createReadCache } from '../server/sectionDataStatus.ts';
+import { parsePublishedThrough, parseIsoTime, SITE_STATUS_QUERY, createReadCache } from '../server/sectionDataStatus.ts';
+import { createFastRefresher, REFRESH_FAST_CALL, DEBOUNCE_MS, SAFETY_EVERY_MS } from '../server/financeFastRefresh.ts';
+import { toFastSql, FAST_TABLES } from '../src/services/financeFastTables.ts';
 
 test('data status: published_through comes from finance.site_settings, parsed to YYYY-MM', () => {
-  assert.match(PUBLISHED_THROUGH_QUERY, /FROM `ticketing-migration\.finance\.site_settings` WHERE key = 'published_through'/);
+  assert.match(SITE_STATUS_QUERY, /FROM `ticketing-migration\.finance\.site_settings` WHERE key IN \('published_through', 'fast_refreshed_at'\)/);
+  assert.equal(parseIsoTime('2026-12-08T16:51:34Z'), '2026-12-08T16:51:34.000Z');
+  assert.equal(parseIsoTime(''), null);
   assert.equal(parsePublishedThrough('2026-11-01'), '2026-11');
   assert.equal(parsePublishedThrough({ value: '2026-11' }), '2026-11');
   assert.equal(parsePublishedThrough(null), null);
@@ -1358,7 +1362,7 @@ test('read cache: clear() drops the copy and ignores a read already running', as
 });
 
 test('bookkeeping data-status: explicit permission, refresh drops the server caches', async () => {
-  let ruleBookReads = 0; let workloadReads = 0; let publishedReads = 0;
+  let ruleBookReads = 0; let workloadReads = 0; let publishedReads = 0; let rebuilds = 0;
   const app = express();
   registerBookkeepingRoutes(app, {
     store: makeStore(),
@@ -1368,7 +1372,8 @@ test('bookkeeping data-status: explicit permission, refresh drops the server cac
     getUserNamesByEmails: async () => ({}),
     loadRuleBook: async () => { ruleBookReads++; return []; },
     loadWorkload: async () => { workloadReads++; return { months: [] }; },
-    loadPublishedThrough: async () => { publishedReads++; return '2026-11'; },
+    loadSiteStatus: async () => { publishedReads++; return { publishedThrough: '2026-11', dataAsOf: '2026-12-08T16:51:34.000Z' }; },
+    fastRefresh: { noteWrite: () => {}, rebuildNow: async () => { rebuilds++; }, onRefreshed: () => () => {} },
   });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -1382,24 +1387,28 @@ test('bookkeeping data-status: explicit permission, refresh drops the server cac
     assert.equal(res.status, 200); assert.match(res.headers.get('cache-control'), /no-store/);
     const body = await res.json();
     assert.equal(body.source, 'BigQuery'); assert.equal(body.publishedThrough, '2026-11'); assert.ok(body.updatedAt);
+    assert.equal(body.dataAsOf, '2026-12-08T16:51:34.000Z');
     await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G);
     await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G); await get(base, path, G);
     assert.deepEqual([ruleBookReads, workloadReads, publishedReads], [1, 1, 1], 'cached for 10 minutes');
     assert.equal((await get(base, `${path}?refresh=1`, G)).status, 200);
     await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G);
     assert.deepEqual([ruleBookReads, workloadReads, publishedReads], [2, 2, 2], 'refresh bypasses the caches');
+    assert.equal(rebuilds, 1, 'refresh waits for one rebuild of the stored copies');
   } finally { server.close(); }
 });
 
 test('finance data-status: explicit finance permission, refresh re-reads the reports, code-only failure', async () => {
-  let plReads = 0; let failPublished = false;
+  let plReads = 0; let failPublished = false; let failRebuild = false; let ledgerClears = 0;
   const app = express();
   registerFinanceReportRoutes(app, {
     authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['finance'], accessLevel: 'full' } : null),
     getUserByEmail: async email => FIN_USERS[email] ?? null,
     getUserPermissions: async id => Object.values(FIN_USERS).find(u => u.id === id)?.perms ?? [],
     loadPl: async () => { plReads++; return PL_ROWS; }, loadBs: async () => [], loadCf: async () => [],
-    loadPublishedThrough: async () => { if (failPublished) throw Object.assign(new Error('SYNTHETIC'), { code: 'x' }); return '2026-11'; },
+    loadSiteStatus: async () => { if (failPublished) throw Object.assign(new Error('SYNTHETIC'), { code: 'x' }); return { publishedThrough: '2026-11', dataAsOf: null }; },
+    fastRefresh: { rebuildNow: async () => { if (failRebuild) throw Object.assign(new Error('SYNTHETIC'), { code: 'y' }); }, onRefreshed: () => () => {} },
+    clearLedgerCache: () => { ledgerClears++; },
     now: () => Date.now(),
   });
   const server = app.listen(0);
@@ -1419,5 +1428,101 @@ test('finance data-status: explicit finance permission, refresh re-reads the rep
     assert.equal(res.status, 503); assert.deepEqual(await res.json(), { success: false, code: 'status_unavailable' });
     await get(base, '/api/finance/pl', F);
     assert.equal(plReads, 2, 'caches were dropped even though the status read failed');
+    assert.ok(ledgerClears >= 1, 'shared finance ledger cache dropped too');
+    failPublished = false; failRebuild = true;
+    const rb = await get(base, `${path}?refresh=1`, F);
+    assert.equal(rb.status, 503); assert.deepEqual(await rb.json(), { success: false, code: 'rebuild_failed' });
   } finally { console.error = orig; server.close(); }
+});
+
+// ---- Stored copies (`_t` tables) and refresh_fast scheduling ----------------------------
+test('fast SQL: listed views become their `_t` copies; base tables and *_base names are untouched', () => {
+  const sql = 'SELECT * FROM `ticketing-migration.finance.fin_pl_monthly` a JOIN `ticketing-migration.finance.bk_movement_lines_base` b JOIN `ticketing-migration.finance.bk_movement_lines` c JOIN `ticketing-migration.finance.bk_reviews` r';
+  const out = toFastSql(sql);
+  assert.match(out, /`ticketing-migration\.finance\.fin_pl_monthly_t` a/);
+  assert.match(out, /`ticketing-migration\.finance\.bk_movement_lines_base` b/);
+  assert.match(out, /`ticketing-migration\.finance\.bk_movement_lines_t` c/);
+  assert.match(out, /`ticketing-migration\.finance\.bk_reviews` r/);
+  assert.equal(Object.keys(FAST_TABLES).length, 10);
+  const status = toFastSql('SELECT * FROM `ticketing-migration.finance.bk_movements_status` s');
+  assert.match(status, /bk_movements_status_t/); assert.match(status, /fast_refreshed_at/, 'recent reviews overlaid live');
+  assert.doesNotMatch(status, /`ticketing-migration\.finance\.bk_movements_status`/);
+  assert.equal(toFastSql('SELECT 1 FROM `ticketing-migration.finance.bk_reviews`'), 'SELECT 1 FROM `ticketing-migration.finance.bk_reviews`');
+  assert.equal(REFRESH_FAST_CALL, 'CALL `ticketing-migration.finance.refresh_fast`()');
+});
+
+function fakeClock() {
+  let t = 0; const timers = [];
+  return {
+    now: () => t,
+    setTimer: (fn, ms) => { const h = { at: t + ms, fn }; timers.push(h); return h; },
+    clearTimer: h => { const i = timers.indexOf(h); if (i >= 0) timers.splice(i, 1); },
+    async advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers[0];
+        if (!next || next.at > end) break;
+        timers.shift(); t = next.at; next.fn();
+        await new Promise(r => setImmediate(r));
+      }
+      t = end;
+      await new Promise(r => setImmediate(r));
+    },
+    pending: () => timers.length,
+  };
+}
+
+test('refresh_fast: writes never wait, at most one run per 60 s, never two at once, one queued run', async () => {
+  const clock = fakeClock();
+  let calls = 0; let concurrent = 0; let maxConcurrent = 0; const finish = [];
+  let cleared = 0;
+  const r = createFastRefresher({
+    ...clock, log: () => {},
+    call: () => { calls++; concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent); return new Promise(res => finish.push(() => { concurrent--; res(); })); },
+    state: async () => ({ refreshedAt: 0, lastWriteAt: null }),
+  });
+  r.onRefreshed(() => { cleared++; });
+  r.start(); await clock.advance(0);
+  assert.equal(calls, 0, 'fresh copies and no writes: safety net does nothing');
+  r.noteWrite(); r.noteWrite();
+  assert.equal(calls, 0, 'the write returns before any rebuild');
+  await clock.advance(0);
+  assert.equal(calls, 1, 'first write after a long quiet period runs at once');
+  r.noteWrite(); r.noteWrite(); r.noteWrite();
+  await clock.advance(120_000);
+  assert.equal(calls, 1, 'never two at once');
+  finish.shift()(); await clock.advance(0);
+  assert.equal(cleared, 1, 'caches cleared when a run finishes');
+  await clock.advance(0);
+  assert.equal(calls, 2, 'exactly one queued run after writes during the run');
+  finish.shift()(); await clock.advance(0);
+  r.noteWrite(); await clock.advance(DEBOUNCE_MS - 1);
+  assert.equal(calls, 2, 'debounced to one start per 60 s');
+  r.noteWrite(); await clock.advance(1);
+  assert.equal(calls, 3);
+  finish.shift()(); await clock.advance(0);
+  assert.equal(maxConcurrent, 1);
+  r.stop();
+});
+
+test('refresh_fast: Refresh button waits; joins a running rebuild; safety net rules', async () => {
+  const clock = fakeClock();
+  let calls = 0; let state = { refreshedAt: 0, lastWriteAt: null };
+  const r = createFastRefresher({ ...clock, log: () => {}, call: async () => { calls++; }, state: async () => state });
+  await r.rebuildNow();
+  assert.equal(calls, 1, 'button runs and waits even when nothing changed');
+  // Safety net
+  await clock.advance(16 * 60_000);
+  await r.safetyCheck(); assert.equal(calls, 1, 'older than 15 min but no write since: no run');
+  state = { refreshedAt: 0, lastWriteAt: 1000 };
+  await r.safetyCheck(); assert.equal(calls, 2, 'older than 15 min with a write since: run');
+  state = { refreshedAt: clock.now(), lastWriteAt: clock.now() + 1 };
+  await r.safetyCheck(); assert.equal(calls, 2, 'fresh copies: no run');
+  state = { refreshedAt: clock.now() - 6 * 3_600_000 - 1, lastWriteAt: null };
+  await r.safetyCheck(); assert.equal(calls, 3, 'older than 6 h: run');
+  assert.ok(SAFETY_EVERY_MS === 15 * 60_000);
+  // A failed call surfaces to the button
+  const bad = createFastRefresher({ ...clock, log: () => {}, call: async () => { throw Object.assign(new Error('x'), { code: 'z' }); }, state: async () => state });
+  await assert.rejects(bad.rebuildNow());
 });

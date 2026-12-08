@@ -514,6 +514,9 @@ export function registerCaseRoutes(app: express.Application, ctx: CaseRouteConte
       res.json({ success: true, count });
     } catch (error) { fail(res, 'batch undo', error); }
   }));
+
+  /** Category suggestions cache: dropped by Refresh and after each rebuild of the stored copies. */
+  return { clearCaches: () => classCache.clear() };
 }
 
 export { withDecidedNamesFor };

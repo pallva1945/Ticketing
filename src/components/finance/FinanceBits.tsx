@@ -10,13 +10,15 @@ import type { Bk } from '../bookkeeping/useBk';
  */
 export interface FinanceReport<T> { data: T | null; loading: boolean; failed: boolean; retry: () => void; refresh: () => void; }
 
-export function useFinanceReport<T extends { updatedAt: string }>(path: string): FinanceReport<T> {
+/** `enabled` = load only once the tab has been opened; after that the data stays in memory. */
+export function useFinanceReport<T extends { updatedAt: string }>(path: string, enabled = true): FinanceReport<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [token, setToken] = useState(0);
   const refreshRef = useRef(false);
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     const refresh = refreshRef.current;
     refreshRef.current = false;
@@ -27,7 +29,7 @@ export function useFinanceReport<T extends { updatedAt: string }>(path: string):
       .catch(() => { if (!cancelled) { setFailed(true); setData(null); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [path, token]);
+  }, [path, token, enabled]);
   const retry = useCallback(() => setToken(x => x + 1), []);
   const refresh = useCallback(() => { refreshRef.current = true; setToken(x => x + 1); }, []);
   return { data, loading, failed, retry, refresh };

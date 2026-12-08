@@ -14,6 +14,7 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerBookkeepingRoutes } from "./bookkeepingRoutes.js";
+import { financeFastRefresher } from "./financeFastRefresh.js";
 import { registerFinanceReportRoutes } from "./financeReports.js";
 import { registerFinanceLedgerRoutes } from "./financeLedgerRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
@@ -1976,6 +1977,8 @@ initDatabase().catch(err => {
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server running on port ${PORT} (${isProduction ? 'production' : 'development'})`);
+  // Bookkeeping/Finance stored copies: background rebuilds after writes + safety net (start, then every 15 min).
+  financeFastRefresher.start();
   
   // Pre-warm CRM cache in background for faster first load
   console.log('Pre-warming CRM cache in background...');

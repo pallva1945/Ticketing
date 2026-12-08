@@ -1,4 +1,5 @@
 import { getBigQueryClient } from '../src/services/bigQueryService';
+import { queryFast } from '../src/services/financeFastTables';
 import {
   BK_LINES_VIEW, BK_LOCATION, BK_REVIEWS_TABLE, BK_STATUS_VIEW, buildListQuery, buildReviewInsert, buildSummaryQuery,
   buildTotalsQuery, BK_EXPORT_LIMIT, DETAIL_COLUMNS, buildGroupQuery, buildGroupCountQuery, buildSameEntryQuery,
@@ -34,7 +35,12 @@ export function plain(value: unknown): unknown {
 }
 const plainRow = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, plain(v)]));
 
+/** Reads go to the stored copies (`_t` tables, live overlay for recent writes), falling back to the views. */
 async function run(query: string, params: Record<string, unknown> = {}) {
+  return (await queryFast(getBigQueryClient(), { query, params, location: BK_LOCATION })).map(plainRow);
+}
+/** Reads that are part of a write (before/after of a decision) must see the live views. */
+async function runLive(query: string, params: Record<string, unknown> = {}) {
   const [rows] = await getBigQueryClient().query({ query, params, location: BK_LOCATION });
   return (rows as Record<string, unknown>[]).map(plainRow);
 }
@@ -332,7 +338,7 @@ export const bigQueryBookkeepingStore: BookkeepingStore = {
   async ledgerLines(keys) {
     if (!keys.length) return [];
     const { query, params } = buildLedgerLinesQuery(keys);
-    return run(query, params);
+    return runLive(query, params);
   },
   async baseLines(keys) {
     if (!keys.length) return [];
