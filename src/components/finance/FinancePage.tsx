@@ -21,7 +21,7 @@ export const parseFinanceTab = (hash: string): FinanceTab => {
 };
 
 /** Restricted Finance section: P&L, balance sheet and cash flow, read-only. */
-export const FinancePage: React.FC<{ onBack: () => void; onHome: () => void }> = ({ onBack, onHome }) => {
+export const FinancePage: React.FC<{ onBack: () => void; onHome: () => void; dataStatus?: React.ReactNode }> = ({ onBack, onHome, dataStatus }) => {
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage } = useLanguage();
   const isDark = theme === 'dark';
@@ -69,6 +69,7 @@ export const FinancePage: React.FC<{ onBack: () => void; onHome: () => void }> =
               <button onClick={onHome} aria-label={t('Home')} className={headerBtn}><Home size={16} /></button>
             </div>
           </header>
+          {dataStatus}
 
           <nav role="tablist" className="flex gap-6 border-b border-gray-200 dark:border-gray-800">
             {TABS.map(({ id, label }) => (

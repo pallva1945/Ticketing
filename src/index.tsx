@@ -21,6 +21,7 @@ import { VBManualPage } from './components/VBManualPage';
 import { BookkeepingPage } from './components/bookkeeping/BookkeepingPage';
 import { useBookkeepingAccess } from './components/bookkeeping/useBookkeepingAccess';
 import { FinancePage } from './components/finance/FinancePage';
+import { DataStatusPanel, useSectionDataStatus } from './components/DataStatusPanel';
 import { useFinanceAccess } from './components/finance/useFinanceAccess';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LanguageProvider } from './contexts/LanguageContext';
@@ -206,7 +207,13 @@ const BookkeepingRoute: React.FC<{ onBack: () => void; onHome: () => void; fallb
     );
   }
   if (access !== 'allowed') return <>{fallback}</>;
-  return <BookkeepingPage onBack={onBack} onHome={onHome} />;
+  return <BookkeepingWithStatus onBack={onBack} onHome={onHome} />;
+};
+
+/** Data status + Refresh: a refresh drops the server caches, then remounts the page so every tab and widget reloads. */
+const BookkeepingWithStatus: React.FC<{ onBack: () => void; onHome: () => void }> = ({ onBack, onHome }) => {
+  const status = useSectionDataStatus('/api/bookkeeping');
+  return <BookkeepingPage key={status.reloadKey} onBack={onBack} onHome={onHome} dataStatus={<DataStatusPanel status={status} />} />;
 };
 
 const FinanceRoute: React.FC<{ onBack: () => void; onHome: () => void; fallback: React.ReactNode }> = ({ onBack, onHome, fallback }) => {
@@ -219,7 +226,12 @@ const FinanceRoute: React.FC<{ onBack: () => void; onHome: () => void; fallback:
     );
   }
   if (access !== 'allowed') return <>{fallback}</>;
-  return <FinancePage onBack={onBack} onHome={onHome} />;
+  return <FinanceWithStatus onBack={onBack} onHome={onHome} />;
+};
+
+const FinanceWithStatus: React.FC<{ onBack: () => void; onHome: () => void }> = ({ onBack, onHome }) => {
+  const status = useSectionDataStatus('/api/finance');
+  return <FinancePage key={status.reloadKey} onBack={onBack} onHome={onHome} dataStatus={<DataStatusPanel status={status} />} />;
 };
 
 const rootElement = document.getElementById('root');

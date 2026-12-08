@@ -34,7 +34,7 @@ function apiFilters(tab: Tab, filters: FilterState): FilterState {
   return { ...filters, inLedger };
 }
 
-export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void }> = ({ onBack, onHome }) => {
+export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void; dataStatus?: React.ReactNode }> = ({ onBack, onHome, dataStatus }) => {
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage } = useLanguage();
   const bk = useBk();
@@ -325,6 +325,7 @@ export const BookkeepingPage: React.FC<{ onBack: () => void; onHome: () => void 
       <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6">
           {header}
+          {dataStatus}
 
           <RuleBookScore />
           <WorkloadStrip workingMonth={wm} />

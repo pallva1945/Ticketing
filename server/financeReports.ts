@@ -1,6 +1,7 @@
 import type express from 'express';
 import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions } from './db.js';
+import { createReadCache, loadPublishedThroughSetting, registerDataStatusRoute } from './sectionDataStatus';
 import { checkExplicitPageAccess, FINANCE_PAGE, type BookkeepingAccessDeps } from './bookkeepingAccess';
 import {
   fetchFinanceBs, fetchFinanceCf, fetchFinancePl, type FinBsRow, type FinCfRow, type FinPlRow,
@@ -234,11 +235,12 @@ interface Deps extends BookkeepingAccessDeps {
   loadPl: () => Promise<FinPlRow[]>;
   loadBs: () => Promise<FinBsRow[]>;
   loadCf: () => Promise<FinCfRow[]>;
+  loadPublishedThrough: () => Promise<string | null>;
   now: () => number;
 }
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions,
-  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, now: () => Date.now(),
+  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, loadPublishedThrough: loadPublishedThroughSetting, now: () => Date.now(),
 };
 
 export function registerFinanceReportRoutes(app: express.Application, overrides: Partial<Deps> = {}) {
@@ -255,17 +257,7 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
       await handler(req, res);
     };
 
-  const readCache = <T>(load: () => Promise<T>) => {
-    let cached: { at: number; value: T } | null = null;
-    let inflight: Promise<{ at: number; value: T }> | null = null;
-    return async (refresh: boolean) => {
-      const age = cached ? deps.now() - cached.at : Infinity;
-      if (cached && age <= TTL_MS && !(refresh && age > REFRESH_MIN_AGE_MS)) return cached;
-      // Failures are not cached; concurrent requests share one read.
-      inflight ??= load().then(value => (cached = { at: deps.now(), value })).finally(() => { inflight = null; });
-      return inflight;
-    };
-  };
+  const readCache = <T>(load: () => Promise<T>) => createReadCache(load, deps.now, TTL_MS, REFRESH_MIN_AGE_MS);
   const plCache = readCache(deps.loadPl);
   const bsCache = readCache(deps.loadBs);
   const cfCache = readCache(deps.loadCf);
@@ -278,6 +270,14 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
   };
   const stamp = (at: number) => new Date(at).toISOString();
   const refresh = (req: express.Request) => req.query.refresh === '1';
+
+  // Data status + Refresh: refresh=1 drops the three report caches so the reloaded tabs read BigQuery.
+  registerDataStatusRoute(app, '/api/finance/data-status', guarded, {
+    clearAll: () => { plCache.clear(); bsCache.clear(); cfCache.clear(); },
+    cachedTimes: () => [plCache.cachedAt(), bsCache.cachedAt(), cfCache.cachedAt()],
+    published: createReadCache(() => deps.loadPublishedThrough(), deps.now, TTL_MS, 0),
+    now: deps.now, logPrefix: 'finance',
+  });
 
   app.get('/api/finance/access', guarded(async (_req, res) => { res.json({ success: true, allowed: true }); }));
 

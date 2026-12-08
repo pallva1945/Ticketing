@@ -1332,3 +1332,92 @@ test('rule-book score route: explicit bookkeeping permission, no-store, cached, 
     assert.equal(calls, 2, 'second success served from the 10-minute cache');
   } finally { console.error = orig; server.close(); }
 });
+
+// ---- Data status + Refresh (Bookkeeping and Finance) --------------------------------------
+import { parsePublishedThrough, PUBLISHED_THROUGH_QUERY, createReadCache } from '../server/sectionDataStatus.ts';
+
+test('data status: published_through comes from finance.site_settings, parsed to YYYY-MM', () => {
+  assert.match(PUBLISHED_THROUGH_QUERY, /FROM `ticketing-migration\.finance\.site_settings` WHERE key = 'published_through'/);
+  assert.equal(parsePublishedThrough('2026-11-01'), '2026-11');
+  assert.equal(parsePublishedThrough({ value: '2026-11' }), '2026-11');
+  assert.equal(parsePublishedThrough(null), null);
+  assert.equal(parsePublishedThrough('soon'), null);
+});
+
+test('read cache: clear() drops the copy and ignores a read already running', async () => {
+  let n = 0; let release;
+  const cache = createReadCache(() => (++n === 1 ? new Promise(r => { release = r; }) : Promise.resolve(n)), () => 1000, 600_000, 30_000);
+  const first = cache(false);
+  cache.clear();
+  release(1); await first;
+  assert.equal(cache.cachedAt(), null, 'stale read not stored after clear');
+  assert.equal((await cache(false)).value, 2);
+  assert.equal((await cache(false)).value, 2, 'served from cache');
+  cache.clear();
+  assert.equal((await cache(false)).value, 3);
+});
+
+test('bookkeeping data-status: explicit permission, refresh drops the server caches', async () => {
+  let ruleBookReads = 0; let workloadReads = 0; let publishedReads = 0;
+  const app = express();
+  registerBookkeepingRoutes(app, {
+    store: makeStore(),
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['bookkeeping'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(USERS).find(u => u.id === id)?.perms ?? [],
+    getUserNamesByEmails: async () => ({}),
+    loadRuleBook: async () => { ruleBookReads++; return []; },
+    loadWorkload: async () => { workloadReads++; return { months: [] }; },
+    loadPublishedThrough: async () => { publishedReads++; return '2026-11'; },
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const path = '/api/bookkeeping/data-status';
+    assert.equal((await get(base, path)).status, 401);
+    assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+    assert.equal((await get(base, `${path}?refresh=1`, 'full@example.invalid')).status, 403);
+    const G = 'granted@example.invalid';
+    let res = await get(base, path, G);
+    assert.equal(res.status, 200); assert.match(res.headers.get('cache-control'), /no-store/);
+    const body = await res.json();
+    assert.equal(body.source, 'BigQuery'); assert.equal(body.publishedThrough, '2026-11'); assert.ok(body.updatedAt);
+    await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G);
+    await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G); await get(base, path, G);
+    assert.deepEqual([ruleBookReads, workloadReads, publishedReads], [1, 1, 1], 'cached for 10 minutes');
+    assert.equal((await get(base, `${path}?refresh=1`, G)).status, 200);
+    await get(base, '/api/bookkeeping/rule-book-score', G); await get(base, '/api/bookkeeping/workload', G);
+    assert.deepEqual([ruleBookReads, workloadReads, publishedReads], [2, 2, 2], 'refresh bypasses the caches');
+  } finally { server.close(); }
+});
+
+test('finance data-status: explicit finance permission, refresh re-reads the reports, code-only failure', async () => {
+  let plReads = 0; let failPublished = false;
+  const app = express();
+  registerFinanceReportRoutes(app, {
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['finance'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => FIN_USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(FIN_USERS).find(u => u.id === id)?.perms ?? [],
+    loadPl: async () => { plReads++; return PL_ROWS; }, loadBs: async () => [], loadCf: async () => [],
+    loadPublishedThrough: async () => { if (failPublished) throw Object.assign(new Error('SYNTHETIC'), { code: 'x' }); return '2026-11'; },
+    now: () => Date.now(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const orig = console.error; console.error = () => {};
+  try {
+    const path = '/api/finance/data-status';
+    assert.equal((await get(base, path)).status, 401);
+    assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+    assert.equal((await get(base, path, 'finext@example.invalid')).status, 403);
+    const F = 'fin@example.invalid';
+    assert.equal((await (await get(base, path, F)).json()).publishedThrough, '2026-11');
+    await get(base, '/api/finance/pl', F); await get(base, '/api/finance/pl', F);
+    assert.equal(plReads, 1);
+    failPublished = true;
+    const res = await get(base, `${path}?refresh=1`, F);
+    assert.equal(res.status, 503); assert.deepEqual(await res.json(), { success: false, code: 'status_unavailable' });
+    await get(base, '/api/finance/pl', F);
+    assert.equal(plReads, 2, 'caches were dropped even though the status read failed');
+  } finally { console.error = orig; server.close(); }
+});

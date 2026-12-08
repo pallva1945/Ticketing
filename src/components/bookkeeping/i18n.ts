@@ -568,6 +568,9 @@ const UI_IT: Record<string, string> = {
   'Cost of sales': 'Costo del venduto',
   'SG&A': 'SG&A',
   'Below EBITDA (not in EBITDA)': "Sotto l'EBITDA (non incluso)",
+  // Data status + Refresh (Bookkeeping and Finance)
+  'Published through': 'Pubblicato fino a',
+  'Data status not available.': 'Stato dei dati non disponibile.',
   // Automatic classification (rule-book score)
   'Automatic classification': 'Classificazione automatica',
   '{pct} classified automatically': '{pct} classificato automaticamente',

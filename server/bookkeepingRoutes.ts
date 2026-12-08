@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { loadFinanceLedger } from './financeLedgerStore';
 import { loadBookkeepingWorkload, type WorkloadResponse } from './bookkeepingWorkload';
 import { loadRuleBookScore, type RuleBookScore } from './bookkeepingRuleBook';
+import { createReadCache, loadPublishedThroughSetting, registerDataStatusRoute } from './sectionDataStatus';
 import {
   filterInvoices, invoiceMonths, loadInvoiceData, loadPreviewSource, parseInvoiceQuery, romeMonth, shapePreview,
   INV_PAGE_SIZE, type InvoiceData, type PreviewSource,
@@ -25,6 +26,8 @@ interface Deps extends BookkeepingAccessDeps {
   store: BookkeepingStore;
   loadWorkload: () => Promise<WorkloadResponse>;
   loadRuleBook: () => Promise<RuleBookScore[]>;
+  /** finance.site_settings `published_through` ('YYYY-MM'), for the data-status panel. */
+  loadPublishedThrough: () => Promise<string | null>;
   loadInvoices: () => Promise<InvoiceData>;
   loadPreview: () => Promise<PreviewSource>;
   getUserNamesByEmails: (emails: string[]) => Promise<Record<string, string>>;
@@ -36,7 +39,7 @@ interface Deps extends BookkeepingAccessDeps {
 
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions, getUserNamesByEmails,
-  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadRuleBook: loadRuleBookScore, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
+  store: bigQueryBookkeepingStore, loadWorkload: loadBookkeepingWorkload, loadRuleBook: loadRuleBookScore, loadPublishedThrough: loadPublishedThroughSetting, loadInvoices: loadInvoiceData, loadPreview: loadPreviewSource, now: () => Date.now(),
   clearLedgerCache: () => loadFinanceLedger.clear(),
 };
 
@@ -122,17 +125,7 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
   }));
 
   // ---- Read-only Invoices and Preview (no writes; row contents never logged) ----
-  const readCache = <T>(load: () => Promise<T>) => {
-    let cached: { at: number; value: T } | null = null;
-    let inflight: Promise<{ at: number; value: T }> | null = null;
-    return async (refresh: boolean) => {
-      const age = cached ? deps.now() - cached.at : Infinity;
-      if (cached && age <= INVOICES_TTL_MS && !(refresh && age > REFRESH_MIN_AGE_MS)) return cached;
-      // Failures are not cached; concurrent requests share one read.
-      inflight ??= load().then(value => (cached = { at: deps.now(), value })).finally(() => { inflight = null; });
-      return inflight;
-    };
-  };
+  const readCache = <T>(load: () => Promise<T>) => createReadCache(load, deps.now, INVOICES_TTL_MS, REFRESH_MIN_AGE_MS);
   const invoicesCache = readCache(() => deps.loadInvoices());
   const previewCache = readCache(() => deps.loadPreview());
   const readFail = (res: express.Response, code: string, error: unknown) => {
@@ -141,6 +134,18 @@ export function registerBookkeepingRoutes(app: express.Application, overrides: P
     res.status(503).json({ success: false, code });
   };
   const updatedAt = (at: number) => new Date(at).toISOString();
+
+  // Data status + Refresh: refresh=1 drops every Bookkeeping server cache, so the
+  // reloaded page (counters, cases, rule-book score, workload, invoices, preview) reads BigQuery.
+  registerDataStatusRoute(app, '/api/bookkeeping/data-status', guarded, {
+    clearAll: () => {
+      summaryCache.clear(); facetsCache = null; workloadCache = null; ruleBookCache = null;
+      invoicesCache.clear(); previewCache.clear();
+    },
+    cachedTimes: () => [facetsCache?.at ?? null, workloadCache?.at ?? null, ruleBookCache?.at ?? null, invoicesCache.cachedAt(), previewCache.cachedAt()],
+    published: createReadCache(() => deps.loadPublishedThrough(), deps.now, WORKLOAD_TTL_MS, 0),
+    now: deps.now, logPrefix: 'bookkeeping',
+  });
 
   app.get('/api/bookkeeping/invoices', guarded(async (req, res) => {
     const q = parseInvoiceQuery(req.query as Record<string, unknown>);
