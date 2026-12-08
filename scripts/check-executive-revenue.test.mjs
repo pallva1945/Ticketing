@@ -175,13 +175,46 @@ test('books earned is the sponsorship actual, independent of the competition sel
   }
 });
 
-test('home cards tick totals that match the books and flag those that differ by more than one euro', () => {
+const cardOf = (html, id) => {
+  const start = html.indexOf(`data-testid="vertical-card-${id}"`);
+  assert.ok(start > 0, `${id} card rendered`);
+  const next = html.indexOf('data-testid="vertical-card-', start + 10);
+  return html.slice(start, next > 0 ? next : undefined);
+};
+
+test('home cards: green tick under €5 difference, amber marker with the detail in a tooltip otherwise; no extra lines', () => {
   const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
-  const corp = corpState({ closedPeriods, earned: { Ticketing: 688839, GameDay: 647908 } });
-  const { html } = renderExecutive({ corp, pageClosedTotals: { ticketing: 688839.05, gameday: 579355, merchandising: null } });
+  const corp = corpState({ closedPeriods, earned: { Ticketing: 688839, GameDay: 647908, Merchandising: 18575 } });
+  // GameDay €2 apart (source rounding) → tick; Merchandising €10,538.26 apart → amber marker.
+  const { html } = renderExecutive({ corp, merch: 60000, pageClosedTotals: { ticketing: 688839.05, gameday: 647906, merchandising: 29113.26 } });
   assert.match(html, /Earned \(books\)/);
-  assert.match(html, /Matches the management books · closed months through Nov 2026/);
-  assert.match(html, /differs from the books by € 68\.553,00/);
+  for (const id of ['ticketing', 'gameday']) {
+    assert.match(cardOf(html, id), /data-testid="books-tick"/, `${id}: tick`);
+    assert.doesNotMatch(cardOf(html, id), /books-differs/, `${id}: no marker`);
+  }
+  const merch = cardOf(html, 'merchandising');
+  assert.doesNotMatch(merch, /books-tick/);
+  assert.match(merch, /data-testid="books-differs" title="Page € 29\.113,26 vs books € 18\.575,00, differs by € 10\.538,26"/);
+  // The old pill and "Page: €…" line are gone from every card body.
+  assert.doesNotMatch(html, /differs from the books by|rounded-full bg-amber-50|>Page<!-- -->: /);
+});
+
+test('all 7 home cards share the same structure; no phase lines on the home page', () => {
+  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const { html } = renderExecutive({ corp: corpState({ closedPeriods, homeGames: 7, phases: corpRoute.phases }), tix: 688839, tixGames: 7, gd: 647908, gdGames: 7,
+    sponsorship: 2300000, sponsorData: true, merch: 60000, sheetState: [true, 90000, 110000, 210000, true, 5],
+    pageClosedTotals: { ticketing: 688839.05, gameday: 579355, merchandising: 29113.26 } });
+  assert.doesNotMatch(html, /phase-goals|In play|If we qualify|Goal by phase/);
+  const shape = card => (card.match(/<(p|div|span|button)\b/g) || []).filter(tag => tag !== '<button').length
+    - (card.match(/data-testid="books-tick"/g) || []).length;
+  const ids = ['sponsorship', 'ticketing', 'gameday', 'sg', 'bops', 'venue_ops', 'merchandising'];
+  const shapes = ids.map(id => shape(cardOf(html, id).split('absolute bottom-full')[0]));
+  assert.ok(shapes.every(n => n === shapes[0]), `same elements per card body: ${shapes.join(', ')}`);
+  for (const id of ids) {
+    const body = cardOf(html, id).split('absolute bottom-full')[0];
+    assert.match(body, /flex h-full min-w-0 flex-col overflow-hidden/, `${id}: body clips overflow`);
+    assert.match(body, /Earned \(books\) · through November 2026/, `${id}: caption`);
+  }
 });
 
 test('unreadable books show goals as unavailable instead of old constants', () => {
@@ -234,23 +267,24 @@ test('same period: every prorated goal on the home page equals the books goal_to
   assert.doesNotMatch(html, /December 2026/);
 });
 
-test('Ticketing and GameDay cards show the goal by phase at 51.064% / 48.936%; contingent phases as "If we qualify"', () => {
+test('detail pages: goal by phase as one row per phase (name · home games, amount right-aligned), "If we qualify" muted', () => {
   const phases = corpRoute.phases;
   assert.ok(Array.isArray(phases) && phases.length > 0, 'phases from the route');
-  const closedPeriods = ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
-  const { html } = renderExecutive({ corp: corpState({ only: ['Ticketing', 'GameDay'], closedPeriods, homeGames: 7, phases }) });
   for (const [share, label] of [[PHASE_GOAL_SHARE.ticketing, 'Ticketing'], [PHASE_GOAL_SHARE.gameday, 'GameDay']]) {
-    phases.forEach((p, i) => {
-      const first = !p.contingent ? phases.find(q => !q.contingent) === p : phases.find(q => q.contingent) === p;
-      const text = `${p.phase}: ${p.home_games}${first && !p.contingent ? ' home games' : ''} · ${formatPhaseEuro(p.goal * share)}`;
-      assert.ok(html.includes(text), `${label}: ${text}`);
-    });
+    const html = renderToStaticMarkup(React.createElement(CorpPhaseGoals, { phases, share, tone: 'dark' }));
+    assert.match(html, /overflow-hidden/);
+    for (const p of phases) {
+      const row = html.match(new RegExp(`<li data-phase="${p.phase}"[^>]*>(.*?)</li>`));
+      assert.ok(row, `${label}: ${p.phase} row`);
+      assert.match(row[0], p.contingent ? /text-slate-500/ : /text-slate-200/, `${label}: ${p.phase} tone`);
+      assert.ok(row[1].includes(`${p.phase} · ${p.home_games} home game`), `${label}: ${p.phase} name and games`);
+      assert.ok(row[1].includes(`whitespace-nowrap text-right tabular-nums">${formatPhaseEuro(p.goal * share)}</span>`), `${label}: ${p.phase} amount`);
+    }
+    assert.equal((html.match(/<li /g) || []).length, phases.length);
   }
-  assert.equal(html.match(/If we qualify/g)?.length, phases.some(p => p.contingent) ? 2 : undefined);
   assert.equal(formatPhaseEuro(3059659.71), '€ 3,059,660');
   // Missing phase table: a visible note, never invented phases.
-  const { html: missing } = renderExecutive({ corp: corpState({ only: ['Ticketing', 'GameDay'], closedPeriods, homeGames: 7, phases: null }) });
-  assert.match(missing, /Goal by phase unavailable/);
+  assert.match(renderToStaticMarkup(React.createElement(CorpPhaseGoals, { phases: null, share: 1, tone: 'dark' })), /Goal by phase unavailable/);
 });
 
 // No double counting on the revenue home: each euro sits in exactly one vertical, as in the books.

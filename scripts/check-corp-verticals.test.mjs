@@ -100,8 +100,10 @@ test('summaries add goals for every month and earned only for closed months, in 
   const { verticals, closedThrough } = summariseCorpRows(rows);
   assert.deepEqual([verticals.X.goal_full_year, verticals.X.goal_to_date, verticals.X.earned_to_date], [5.3, 0.3, 0.3]);
   assert.equal(closedThrough, '2026-08-01');
-  assert.deepEqual(compareWithBooks(100, 101), { matches: true, difference: 1 });
-  assert.deepEqual(compareWithBooks(100, 101.01), { matches: false, difference: 1.01 });
+  // Less than €5 apart counts as a match (source rounding, e.g. GameDay's €2).
+  assert.deepEqual(compareWithBooks(100, 102), { matches: true, difference: 2 });
+  assert.deepEqual(compareWithBooks(100, 95.01), { matches: true, difference: -4.99 });
+  assert.deepEqual(compareWithBooks(100, 105), { matches: false, difference: 5 });
   assert.equal(periodOf('22/11/2026'), '2026-11-01');
   assert.equal(periodOf('2026-11-30T23:30:00Z'), '2026-12-01'); // Rome time
 });

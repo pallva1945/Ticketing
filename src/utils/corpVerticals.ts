@@ -161,11 +161,14 @@ export function periodOf(date: string): string | null {
   return iso ? `${iso[1]}-${iso[2]}-01` : null;
 }
 
-/** Books vs page comparison: tick when within €1, amber chip otherwise. */
+/** Page totals within this many euros of the books count as a match (source rounding). */
+export const BOOKS_MATCH_TOLERANCE = 5;
+
+/** Books vs page comparison: green tick when less than €5 apart, amber marker otherwise. */
 export function compareWithBooks(books: number, page: number | null) {
   if (page === null || !Number.isFinite(page)) return { matches: false, difference: null as number | null };
   const difference = Math.round((page - books) * 100) / 100;
-  return { matches: Math.abs(difference) <= 1, difference };
+  return { matches: Math.abs(difference) < BOOKS_MATCH_TOLERANCE, difference };
 }
 
 /** "€ 1.234,56" — exact euros with Italian separators (grouping from four digits). */

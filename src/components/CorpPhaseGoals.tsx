@@ -20,20 +20,34 @@ export const formatPhaseEuro = (value: number) => `€ ${Math.round(value).toLoc
 export const CorpPhaseGoals: React.FC<CorpPhaseGoalsProps> = ({ phases, share, tone = 'light' }) => {
   const { t } = useLanguage();
   const dark = tone === 'dark';
+  const heading = dark ? 'text-slate-400' : 'text-gray-500 dark:text-gray-400';
+  const strong = dark ? 'text-slate-200' : 'text-gray-700 dark:text-gray-200';
   const muted = dark ? 'text-slate-500' : 'text-gray-400 dark:text-gray-500';
-  const strong = dark ? 'text-slate-300' : 'text-gray-600 dark:text-gray-300';
   if (phases === null) return <p data-testid="phase-goals" className={`mt-2 text-[10px] ${dark ? 'text-amber-300' : 'text-amber-700 dark:text-amber-300'}`} role="alert">{t('Goal by phase unavailable')}</p>;
   if (!phases?.length) return null;
-  const group = (contingent: boolean) => phases.filter(p => p.contingent === contingent);
-  const line = (p: CorpPhaseSummary, first: boolean) => (
-    <span key={p.phase} className="whitespace-nowrap">
-      {first ? '' : ' · '}{t(p.phase)}: {p.home_games}{first && !p.contingent ? ` ${t('home games')}` : ''} · {formatPhaseEuro(p.goal * share)}
-    </span>
-  );
+  // One phase per row: name · home games on the left (wraps), amount right-aligned (never wraps).
+  const group = (contingent: boolean, label: string) => {
+    const rows = phases.filter(p => p.contingent === contingent);
+    if (!rows.length) return null;
+    const tone = contingent ? muted : strong;
+    return (
+      <div className="min-w-0">
+        <p className={`text-[9px] font-semibold uppercase tracking-wide ${contingent ? muted : heading}`}>{t(label)}</p>
+        <ul className="mt-0.5 space-y-0.5">
+          {rows.map(p => (
+            <li key={p.phase} data-phase={p.phase} className={`flex min-w-0 items-baseline justify-between gap-3 text-[10px] leading-tight ${tone}`}>
+              <span className="min-w-0 break-words">{t(p.phase)} · {p.home_games} {t(p.home_games === 1 ? 'home game' : 'home games')}</span>
+              <span className="shrink-0 whitespace-nowrap text-right tabular-nums">{formatPhaseEuro(p.goal * share)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
   return (
-    <div data-testid="phase-goals" className="mt-2 space-y-0.5 text-[10px] leading-tight">
-      {group(false).length > 0 && <p className={strong}><span className="font-semibold">{t('In play')}:</span> {group(false).map((p, i) => line(p, i === 0))}</p>}
-      {group(true).length > 0 && <p className={muted}><span className="font-semibold">{t('If we qualify')}:</span> {group(true).map((p, i) => line(p, i === 0))}</p>}
+    <div data-testid="phase-goals" className="mt-3 w-full min-w-0 space-y-1.5 overflow-hidden">
+      {group(false, 'In play')}
+      {group(true, 'If we qualify')}
     </div>
   );
 };

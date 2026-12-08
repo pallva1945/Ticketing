@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Calculator, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Calculator, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
 import { useTheme } from './contexts/ThemeContext';
 import { useLanguage } from './contexts/LanguageContext';
 import { useAuth } from './contexts/AuthContext';
@@ -197,6 +197,8 @@ const RevenueHome = ({
     const [vbRevenueYTD, setVbRevenueYTD] = useState(0);
     const [vbHasSheetData, setVbHasSheetData] = useState(false);
     const [sheetDataMonths, setSheetDataMonths] = useState(7);
+    // Home card whose books marker was tapped (touch has no hover tooltip).
+    const [openBooksDetail, setOpenBooksDetail] = useState<string | null>(null);
     // July-first monthly ledger totals, to compare the closed months with the books.
     const [bopsMonthly, setBopsMonthly] = useState<number[] | null>(null);
     const [venueOpsMonthly, setVenueOpsMonthly] = useState<number[] | null>(null);
@@ -737,40 +739,60 @@ const RevenueHome = ({
                         const progressPct = v.hasData && v.target > 0 ? Math.min((v.current / v.target) * 100, 100) : 0;
                         const isOnTrack = v.forecast.onTarget;
                         
+                        // Every card has the same rows at the same heights: icon; figure (+ tick/marker);
+                        // caption; goal; bar; name + %; forecast. Nothing else, and nothing overflows.
+                        const cardShell = 'relative h-full rounded-xl border p-4 shadow-sm';
+                        const cardBody = 'flex h-full min-w-0 flex-col overflow-hidden';
+                        const lineCaption = 'h-6 line-clamp-2 break-words text-[9px] leading-3';
+                        const lineGoal = 'mb-2 h-4 truncate text-[10px] leading-4';
+
                         // Card for verticals WITHOUT data - Coming Soon
                         if (!v.hasData) {
                             return (
-                                <div key={v.id} className="bg-gray-50 dark:bg-gray-950 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 p-4 shadow-sm relative">
-                                    <div className="flex items-center gap-2 mb-3">
-                                        <div className={`w-8 h-8 bg-gray-100 dark:bg-gray-800 rounded-lg flex items-center justify-center`}>
-                                            <v.icon size={16} className="text-gray-400 dark:text-gray-500" />
+                                <div key={v.id} data-testid={`vertical-card-${v.id}`} className={`${cardShell} bg-gray-50 dark:bg-gray-950 border-dashed border-gray-300 dark:border-gray-700`}>
+                                    <div className={cardBody}>
+                                        <div className="flex h-8 items-center gap-2 mb-3">
+                                            <div className={`w-8 h-8 bg-gray-100 dark:bg-gray-800 rounded-lg flex items-center justify-center`}>
+                                                <v.icon size={16} className="text-gray-400 dark:text-gray-500" />
+                                            </div>
                                         </div>
-                                    </div>
-                                    <p className="text-sm font-medium text-gray-400 dark:text-gray-500 leading-tight">{t('Coming Soon')}</p>
-                                    <p className="text-[10px] text-gray-300 dark:text-gray-600 mb-2">{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
-                                    <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full mb-1" />
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-[10px] text-gray-400 dark:text-gray-500">{t(v.name)}</span>
-                                        <span className="text-[10px] font-medium text-gray-400 dark:text-gray-500">—</span>
-                                    </div>
-                                    <div className="mt-2 text-right">
-                                        <p className="text-[9px] text-gray-400 dark:text-gray-500">{t('Forecast vs Target')}</p>
-                                        <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('Projected Revenue')}</p>
-                                        <p className="text-sm font-semibold text-gray-400 dark:text-gray-500">—</p>
+                                        <p className="h-6 truncate text-sm font-medium leading-6 text-gray-400 dark:text-gray-500">{t('Coming Soon')}</p>
+                                        <p className={`${lineCaption} text-gray-300 dark:text-gray-600`}>&nbsp;</p>
+                                        <p className={`${lineGoal} text-gray-300 dark:text-gray-600`}>{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
+                                        <div className="h-1.5 bg-gray-200 dark:bg-gray-700 rounded-full mb-1" />
+                                        <div className="flex min-w-0 items-center justify-between gap-1">
+                                            <span className="truncate text-[10px] text-gray-400 dark:text-gray-500">{t(v.name)}</span>
+                                            <span className="shrink-0 text-[10px] font-medium text-gray-400 dark:text-gray-500">—</span>
+                                        </div>
+                                        <div className="mt-auto pt-2 text-right">
+                                            <p className="truncate text-[9px] text-gray-400 dark:text-gray-500">{t('Forecast vs Target')}</p>
+                                            <p className="truncate text-[10px] text-gray-400 dark:text-gray-500">{t('Projected Revenue')}</p>
+                                            <p className="truncate text-sm font-semibold text-gray-400 dark:text-gray-500">—</p>
+                                        </div>
                                     </div>
                                 </div>
                             );
                         }
-                        
+
+                        // Page total vs the books: tick when they match, amber marker otherwise (detail in the tooltip).
+                        const booksDetail = v.books && !v.books.matches
+                            ? (v.books.pageValue === null
+                                ? `${t('Page total not available')} · ${t('books')} ${formatBooksEuro(v.books.earned)}`
+                                : `${t('Page')} ${formatBooksEuro(v.books.pageValue)} ${t('vs books')} ${formatBooksEuro(v.books.earned)}, ${t('differs by')} ${formatBooksEuro(Math.abs(v.books.difference ?? 0))}`)
+                            : null;
+                        const showBooksDetail = booksDetail !== null && openBooksDetail === v.id;
+
                         // Card for verticals WITH data
                         return (
                             <div 
                                 key={v.id} 
-                                className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4 shadow-sm relative group hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 transition-all cursor-pointer"
+                                data-testid={`vertical-card-${v.id}`}
+                                className={`${cardShell} bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 group hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 transition-all cursor-pointer`}
                                 onClick={() => onNavigate(v.id as RevenueModule)}
                             >
-                                {/* Icon & Name */}
-                                <div className="flex items-center gap-2 mb-3">
+                              <div className={cardBody}>
+                                {/* Icon */}
+                                <div className="flex h-8 items-center gap-2 mb-3">
                                     <div className={`w-8 h-8 ${v.bgClass} rounded-lg flex items-center justify-center`}>
                                         <v.icon size={16} className={v.colorClass} />
                                     </div>
@@ -779,40 +801,32 @@ const RevenueHome = ({
                                     </span>
                                 </div>
                                 
-                                {/* Values */}
-                                <p className="text-lg font-bold text-gray-900 dark:text-white leading-tight flex items-center gap-1">
-                                    {formatCompact(v.current)}
+                                {/* Earned figure with the books tick or marker */}
+                                <p className="flex h-6 min-w-0 items-center gap-1 text-lg font-bold leading-6 text-gray-900 dark:text-white">
+                                    <span className="truncate">{formatCompact(v.current)}</span>
                                     {v.books?.matches && (
-                                        <span title={`${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}`} aria-label={t('Matches the management books')}>
+                                        <span data-testid="books-tick" className="shrink-0" title={`${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}`} aria-label={t('Matches the management books')}>
                                             <CheckCircle2 size={12} className="text-green-600" />
                                         </span>
                                     )}
+                                    {booksDetail && (
+                                        <button type="button" data-testid="books-differs" title={booksDetail} aria-label={booksDetail}
+                                            className="shrink-0 rounded-full text-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                                            onClick={(e) => { e.stopPropagation(); setOpenBooksDetail(openBooksDetail === v.id ? null : v.id); }}>
+                                            <AlertCircle size={12} />
+                                        </button>
+                                    )}
                                 </p>
-                                {v.books && <p className="text-[9px] text-gray-500 dark:text-gray-400 leading-tight">{t('Earned (books)')} · {throughCaption}</p>}
-                                {v.books && !v.books.matches && (
-                                    <p className="mt-0.5 inline-block rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
-                                       title={`${t('Earned (books)')}: ${formatBooksEuro(v.books.earned)} · ${t('Page')}: ${v.books.pageValue === null ? '—' : formatBooksEuro(v.books.pageValue)}`}>
-                                        {v.books.difference === null
-                                            ? t('page total not available')
-                                            : `${t('differs from the books by')} ${formatBooksEuro(Math.abs(v.books.difference))}`}
-                                    </p>
-                                )}
-                                {v.books && !v.books.matches && v.books.pageValue !== null && (
-                                    <p className="text-[9px] text-gray-500 dark:text-gray-400">{t('Page')}: {formatCompact(v.books.pageValue)}</p>
-                                )}
+                                <p className={`${lineCaption} text-gray-500 dark:text-gray-400`}>{v.books ? `${t('Earned (books)')} · ${throughCaption}` : '\u00a0'}</p>
                                 {v.goalUnavailable ? (
-                                    <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2 flex items-center gap-1" role="alert">
-                                        <AlertTriangle size={10} /> {t('Goal unavailable')}
+                                    <p className={`${lineGoal} flex items-center gap-1 text-amber-700 dark:text-amber-300`} role="alert">
+                                        <AlertTriangle size={10} className="shrink-0" /> <span className="truncate">{t('Goal unavailable')}</span>
                                     </p>
                                 ) : (
-                                    <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-2">/ {formatCompact(v.target)}</p>
-                                )}
-                                {/* 2026/27: goal by competition phase (this vertical's share of the combined goal). */}
-                                {booksOk && corpVerticals?.status === 'ok' && (v.id === 'ticketing' || v.id === 'gameday') && (
-                                    <div className="mb-2"><CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE[v.id]} /></div>
+                                    <p className={`${lineGoal} text-gray-400 dark:text-gray-500`}>/ {formatCompact(v.target)}</p>
                                 )}
                                 
-                                {/* Progress Bar with Tooltip */}
+                                {/* Progress Bar */}
                                 <div className="relative h-1.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden mb-1">
                                     <div 
                                         className={`h-full ${v.barClass} transition-all duration-500`}
@@ -826,26 +840,35 @@ const RevenueHome = ({
                                 </div>
                                 
                                 {/* Full-season forecast compared with the full-season target */}
-                                <div className="flex items-center justify-between">
-                                    <span className="text-[10px] text-gray-500 dark:text-gray-400">{t(v.name)}</span>
-                                    <span className={`text-[10px] font-bold ${!v.forecast.available ? 'text-gray-400' : isOnTrack ? 'text-green-600' : 'text-red-600'}`}>
+                                <div className="flex min-w-0 items-center justify-between gap-1">
+                                    <span className="truncate text-[10px] text-gray-500 dark:text-gray-400">{t(v.name)}</span>
+                                    <span className={`shrink-0 text-[10px] font-bold ${!v.forecast.available ? 'text-gray-400' : isOnTrack ? 'text-green-600' : 'text-red-600'}`}>
                                         {v.forecast.percent === null ? '—' : `${v.forecast.percent >= 0 ? '+' : ''}${v.forecast.percent.toFixed(1)}%`}
                                     </span>
                                 </div>
-                                <div className="mt-2 text-right">
-                                    <p className="text-[9px] text-gray-500 dark:text-gray-400">{t('Forecast vs Target')}</p>
-                                    <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('Projected Revenue')}</p>
-                                    <p className="text-sm font-semibold text-gray-900 dark:text-white">{v.forecast.available ? formatCompact(v.projectedFinish) : '—'}</p>
+                                <div className="mt-auto pt-2 text-right">
+                                    <p className="truncate text-[9px] text-gray-500 dark:text-gray-400">{t('Forecast vs Target')}</p>
+                                    <p className="truncate text-[10px] text-gray-500 dark:text-gray-400">{t('Projected Revenue')}</p>
+                                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">{v.forecast.available ? formatCompact(v.projectedFinish) : '—'}</p>
                                 </div>
+                              </div>
+
+                                {/* Tapped amber marker: the books detail floats over the card (no extra lines in the body). */}
+                                {showBooksDetail && (
+                                    <div role="tooltip" className="absolute left-2 right-2 top-[4.25rem] z-40 rounded-lg bg-slate-900 p-2 text-[10px] leading-snug text-amber-200 shadow-xl break-words"
+                                        onClick={(e) => { e.stopPropagation(); setOpenBooksDetail(null); }}>
+                                        {booksDetail}
+                                    </div>
+                                )}
 
                                 {/* Hover Tooltip */}
-                                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-900 text-white text-[10px] rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-all duration-200 z-50 min-w-[140px] pointer-events-none p-2">
+                                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 bg-slate-900 text-white text-[10px] rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-all duration-200 z-50 min-w-[140px] max-w-[220px] break-words pointer-events-none p-2">
                                     <p className="font-bold mb-1">{t(v.name)}</p>
                                     {v.isProrated && 'signedValue' in v && (
                                         <p className="text-cyan-400">{t('Signed')}: {formatCompact(v.signedValue as number)}</p>
                                     )}
                                     <p>{v.books ? t('Earned (books)') : v.isProrated ? t('Recognized') : t('Collected')}: {formatCompact(v.current)}</p>
-                                    {v.books && <p className={v.books.matches ? 'text-green-400' : 'text-amber-300'}>{v.books.matches ? `${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}` : `${t('Page')}: ${v.books.pageValue === null ? '—' : formatCompact(v.books.pageValue)}`}</p>}
+                                    {v.books && <p className={v.books.matches ? 'text-green-400' : 'text-amber-300'}>{v.books.matches ? `${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}` : booksDetail}</p>}
                                     <p>{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
                                     <p>{t('Progress')}: {v.target > 0 ? `${((v.current / v.target) * 100).toFixed(1)}%` : '—'}</p>
                                     <p className="text-cyan-400">

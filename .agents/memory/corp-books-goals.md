@@ -4,7 +4,7 @@ description: 2026/27 goals and "earned (books)" come from finance.corp_screen_mo
 ---
 2026/27 goals come only from the books view (via /api/corp/verticals). If it fails, show "goal unavailable" with a warning; never fall back to old constants. Older seasons keep their constants.
 **Why:** user wants one source for the corporate numbers; silent fallbacks hid disagreements.
-**How to apply:** any new 26/27 goal or YTD figure should read the books; competition subsets take goal × fixtures/19. Page totals that differ from the books by > €1 must be shown, not hidden. Checks use a €1 tolerance (view goals carry cents of rounding).
+**How to apply:** any new 26/27 goal or YTD figure should read the books; competition subsets take goal × fixtures/19. Page totals that differ from the books by > €1 must be shown, not hidden. Page-vs-books match tolerance is under €5 (user, Dec 2026: GameDay's €2 is source rounding). Home cards stay uniform: no extra lines; phase lines only on detail pages.
 
 
 ## Same-period rule (user, Dec 2026)
