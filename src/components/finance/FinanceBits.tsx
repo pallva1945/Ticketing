@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { formatEuro } from '../../utils/currency';
 import { financeFetch } from './financeApi';
 import type { Bk } from '../bookkeeping/useBk';
@@ -52,27 +52,35 @@ export const dayLabel = (bk: Bk, date: string) => {
   return `${Number(d)} ${bk.month(`${y}-${m}`).split(' ')[0]} ${y}`;
 };
 
-// ---- CSV --------------------------------------------------------------------------
-const cell = (v: unknown) => {
-  if (v === null || v === undefined) return '';
-  let s = typeof v === 'number' ? String(Math.round(v)) : String(v);
-  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; // never let a label run as a formula
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+// ---- Board report (PDF) ----------------------------------------------------------------
+/** Downloads the three-page board report (P&L, balance sheet, cash flow) built on the server. */
+export const ReportButton: React.FC<{ bk: Bk }> = ({ bk }) => {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const download = async () => {
+    setBusy(true); setFailed(false);
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      const res = await fetch(`/api/finance/report.pdf?tz=${encodeURIComponent(tz)}`, { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'PV_Management_Accounts.pdf';
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { setFailed(true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex items-center gap-2">
+      {failed && <span role="alert" className="text-xs text-red-700 dark:text-red-400">{bk.t('Could not create the report. Try again.')}</span>}
+      <button onClick={download} disabled={busy}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition-colors duration-150 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800">
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}{bk.t(busy ? 'Preparing report…' : 'Download report')}
+      </button>
+    </div>
+  );
 };
-export function downloadCsv(filename: string, rows: unknown[][]) {
-  const text = `\uFEFF${rows.map(r => r.map(cell).join(',')).join('\r\n')}\r\n`;
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-export const CsvButton: React.FC<{ bk: Bk; onClick: () => void; disabled?: boolean }> = ({ bk, onClick, disabled }) => (
-  <button onClick={onClick} disabled={disabled}
-    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors duration-150 hover:bg-gray-100 disabled:opacity-40 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800">
-    <Download size={13} />{bk.t('Download CSV')}
-  </button>
-);
 
 // ---- Table pieces -------------------------------------------------------------------
 /** Scroll container: sticky header row(s) and first column, horizontal scroll on small screens. */

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { CfBlock, CfResponse } from './financeApi';
-import { type FinanceReport, CsvButton, downloadCsv, money, MutedNote, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
+import { type FinanceReport, money, MutedNote, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
 import { LoadFailed, UpdatedStamp } from '../bookkeeping/ReadOnlyBits';
 import type { Bk } from '../bookkeeping/useBk';
 
@@ -10,17 +10,6 @@ export const CfTab: React.FC<{ bk: Bk; report: FinanceReport<CfResponse> }> = ({
   const { data, loading, failed, retry, refresh } = report;
   const months = data?.months ?? [];
   const cols = 1 + (months.length || 5) + 1;
-
-  const exportCsv = () => {
-    if (!data) return;
-    const rows: unknown[][] = [['Line', ...data.months, 'Year to date']];
-    for (const b of data.blocks) {
-      for (const l of b.lines) rows.push([l.line, ...l.values, l.ytd]);
-      rows.push([t('Net cash from {block}', { block: t(b.block).toLowerCase() }), ...b.subtotal, b.ytd]);
-    }
-    for (const b of [data.reconcile, data.net]) if (b) for (const l of b.lines) rows.push([l.line, ...l.values, l.ytd]);
-    downloadCsv('cash-flow.csv', rows);
-  };
 
   const numCells = (values: number[], ytd: number) => (
     <>
@@ -53,10 +42,7 @@ export const CfTab: React.FC<{ bk: Bk; report: FinanceReport<CfResponse> }> = ({
     <div className="space-y-3 pb-10 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MutedNote>{t('Cash flow budget not loaded yet')}</MutedNote>
-        <div className="flex items-center gap-3">
-          <UpdatedStamp updatedAt={data?.updatedAt} loading={loading} onRefresh={refresh} />
-          <CsvButton bk={bk} onClick={exportCsv} disabled={!data} />
-        </div>
+        <UpdatedStamp updatedAt={data?.updatedAt} loading={loading} onRefresh={refresh} />
       </div>
       {failed ? <LoadFailed message={t('Could not load the cash flow.')} onRetry={retry} /> : (
         <ReportFrame stale={loading && !!data} busy={loading}>

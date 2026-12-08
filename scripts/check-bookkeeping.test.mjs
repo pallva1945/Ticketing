@@ -1279,6 +1279,48 @@ test('finance routes: explicit permission only (admin/full/external denied), no-
   } finally { console.error = orig; server.close(); }
 });
 
+test('finance board report: 3-page PDF for an authorised user, 401/403 otherwise, code-only failures', async () => {
+  let fail = false;
+  const BSR = [
+    { month_end: '2026-06-01', ord: 10, side: 'Assets', block: 'Fixed assets', line: 'Tangible', amount: 100 },
+    { month_end: '2026-07-01', ord: 10, side: 'Assets', block: 'Fixed assets', line: 'Tangible', amount: 130 },
+  ];
+  const CFR = [{ period: '2026-07-01', ord: 1, block: 'Operating', line: 'Result', amount: -10 }];
+  const app = express();
+  registerFinanceReportRoutes(app, {
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['finance'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => FIN_USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(FIN_USERS).find(u => u.id === id)?.perms ?? [],
+    loadPl: async () => { if (fail) throw Object.assign(new Error('SYNTHETIC ROW TEXT'), { code: 'boom' }); return PL_ROWS; },
+    loadBs: async () => BSR, loadCf: async () => CFR,
+    loadSiteStatus: async () => ({ publishedThrough: '2026-08', dataAsOf: '2026-12-08T10:00:00.000Z' }),
+    fastRefresh: { rebuildNow: async () => {}, onRefreshed: () => {} },
+    now: () => Date.now(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const errors = []; const orig = console.error; console.error = (...a) => errors.push(a.join(' '));
+  try {
+    assert.equal((await get(base, '/api/finance/report.pdf')).status, 401);
+    assert.equal((await get(base, '/api/finance/report.pdf', 'admin@example.invalid')).status, 403);
+    assert.equal((await get(base, '/api/finance/report.pdf', 'finext@example.invalid')).status, 403);
+    const res = await get(base, '/api/finance/report.pdf?tz=Europe/Rome', 'fin@example.invalid');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/pdf');
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.match(res.headers.get('content-disposition'), /filename="PV_Management_Accounts_2026-08\.pdf"/);
+    const pdf = Buffer.from(await res.arrayBuffer()).toString('latin1');
+    assert.ok(pdf.startsWith('%PDF-'));
+    assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 3);
+    assert.match(pdf, /\/Count 3\b/);
+    fail = true;
+    await get(base, '/api/finance/data-status?refresh=1', 'fin@example.invalid'); // drops the cached reports
+    const bad = await get(base, '/api/finance/report.pdf', 'fin@example.invalid');
+    assert.equal(bad.status, 503); assert.deepEqual(await bad.json(), { success: false, code: 'report_unavailable' });
+    assert.ok(!errors.join('\n').includes('SYNTHETIC'));
+  } finally { console.error = orig; server.close(); }
+});
+
 test('finance permission is explicit-only, like bookkeeping', () => {
   const all = ['hub', 'cost', BOOKKEEPING_PAGE, FINANCE_PAGE];
   assert.deepEqual(impliedPages(all), ['hub', 'cost']);

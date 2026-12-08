@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { BsResponse, BsSide } from './financeApi';
-import { type FinanceReport, CsvButton, dayLabel, downloadCsv, money, MutedNote, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
+import { type FinanceReport, dayLabel, money, MutedNote, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
 import { LoadFailed, UpdatedStamp } from '../bookkeeping/ReadOnlyBits';
 import type { Bk } from '../bookkeeping/useBk';
 
@@ -11,19 +11,6 @@ export const BsTab: React.FC<{ bk: Bk; report: FinanceReport<BsResponse> }> = ({
   const { data, loading, failed, retry, refresh } = report;
   const columns = data?.columns ?? [];
   const cols = 1 + (columns.length || 6) + 1;
-
-  const exportCsv = () => {
-    if (!data) return;
-    const rows: unknown[][] = [['Line', ...data.columns.map(c => c.date), 'Change vs opening']];
-    for (const side of data.sides) {
-      for (const b of side.blocks) {
-        for (const l of b.lines) rows.push([l.line, ...l.values, l.change]);
-        rows.push([`${t('Total')} ${b.block}`, ...b.subtotal, b.change]);
-      }
-      rows.push([t(side.title), ...side.total, side.change]);
-    }
-    downloadCsv('balance-sheet.csv', rows);
-  };
 
   const numCells = (values: (number | null)[], change: number, cls = '') => (
     <>
@@ -62,10 +49,7 @@ export const BsTab: React.FC<{ bk: Bk; report: FinanceReport<BsResponse> }> = ({
     <div className="space-y-3 pb-10 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MutedNote>{t('Balance sheet budget not loaded yet')}</MutedNote>
-        <div className="flex items-center gap-3">
-          <UpdatedStamp updatedAt={data?.updatedAt} loading={loading} onRefresh={refresh} />
-          <CsvButton bk={bk} onClick={exportCsv} disabled={!data} />
-        </div>
+        <UpdatedStamp updatedAt={data?.updatedAt} loading={loading} onRefresh={refresh} />
       </div>
       {failed ? <LoadFailed message={t('Could not load the balance sheet.')} onRetry={retry} /> : (
         <ReportFrame stale={loading && !!data} busy={loading}>

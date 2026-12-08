@@ -4,6 +4,7 @@ import { getUserByEmail, getUserPermissions } from './db.js';
 import { createReadCache, loadSiteStatus, registerDataStatusRoute, registerTimingLog, type SiteStatus } from './sectionDataStatus';
 import { financeFastRefresher, type FastRefresher } from './financeFastRefresh';
 import { loadFinanceLedger } from './financeLedgerStore';
+import { renderFinancePdf, reportFileName, safeTimeZone } from './financePdf';
 import { checkExplicitPageAccess, FINANCE_PAGE, type BookkeepingAccessDeps } from './bookkeepingAccess';
 import {
   fetchFinanceBs, fetchFinanceCf, fetchFinancePl, type FinBsRow, type FinCfRow, type FinPlRow,
@@ -302,6 +303,23 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
       const { at, value } = await bsCache(refresh(req));
       res.json({ success: true, updatedAt: stamp(at), ...shapeBs(value, await closedMonths()) });
     } catch (error) { fail(res, 'bs_unavailable', error); }
+  }));
+
+  // Board report: one PDF, three pages (P&L, balance sheet, cash flow), from the same caches as the tabs.
+  app.get('/api/finance/report.pdf', guarded(async (req, res) => {
+    try {
+      const [pl, bs, cf, status] = await Promise.all([plCache(false), bsCache(false), cfCache(false), siteStatus(false)]);
+      const plReport = shapePl(pl.value);
+      const last = plReport.closedMonths.at(-1);
+      if (!last) { res.status(409).json({ success: false, code: 'no_closed_months' }); return; }
+      const pdf = await renderFinancePdf({
+        pl: plReport, bs: shapeBs(bs.value, plReport.closedMonths), cf: shapeCf(cf.value, plReport.closedMonths),
+        dataAsOf: status.value.dataAsOf, now: new Date(deps.now()), timeZone: safeTimeZone(req.query.tz),
+      });
+      res.set('Content-Type', 'application/pdf');
+      res.set('Content-Disposition', `attachment; filename="${reportFileName(last)}"`);
+      res.send(pdf);
+    } catch (error) { fail(res, 'report_unavailable', error); }
   }));
 
   app.get('/api/finance/cf', guarded(async (req, res) => {
