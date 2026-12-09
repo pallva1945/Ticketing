@@ -46,7 +46,7 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
   const t = {
     orders: `${prefix}raw_orders`, products: `${prefix}raw_products`, customers: `${prefix}raw_customers`,
     deliveries: `${prefix}webhook_deliveries`, state: `${prefix}sync_state`,
-    coupons: `${prefix}raw_coupons`, giftCards: `${prefix}raw_gift_cards`,
+    coupons: `${prefix}raw_coupons`, giftCards: `${prefix}raw_gift_cards`, notes: `${prefix}order_notes`,
   };
   /** Customers and coupons: latest `date_modified` wins, deletes are tombstones. */
   const entity = (table: string, idColumn: string) => ({
@@ -139,6 +139,11 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
     );
     CREATE INDEX IF NOT EXISTS ${t.deliveries}_delivery ON ${t.deliveries} (delivery_id);
     CREATE INDEX IF NOT EXISTS ${t.deliveries}_received ON ${t.deliveries} (received_at);
+    CREATE TABLE IF NOT EXISTS ${t.notes} (
+      order_id BIGINT PRIMARY KEY,
+      notes JSONB NOT NULL,
+      fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS ${t.state} (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,
@@ -328,6 +333,24 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       const { rows: [row] } = await pool.query(`SELECT order_id, payload->>'number' AS number, received_at, source FROM ${t.orders}
         WHERE NOT deleted ORDER BY received_at DESC, order_id DESC LIMIT 1`);
       return row ? { orderId: Number(row.order_id), number: String(row.number ?? row.order_id), receivedAt: new Date(row.received_at).toISOString(), source: row.source } : null;
+    },
+
+    // --- Staff order notes (giveaway AUT/MOT details; read from the API, not in the order payload) ---
+    async saveOrderNotes(orderId: number, notes: unknown[]): Promise<UpsertResult> {
+      await init();
+      const { rows: [existing] } = await pool.query(`SELECT notes FROM ${t.notes} WHERE order_id = $1`, [orderId]);
+      if (existing && sameJson(existing.notes, notes)) {
+        await pool.query(`UPDATE ${t.notes} SET fetched_at = now() WHERE order_id = $1`, [orderId]);
+        return 'unchanged';
+      }
+      await pool.query(`INSERT INTO ${t.notes} (order_id, notes, fetched_at) VALUES ($1, $2, now())
+        ON CONFLICT (order_id) DO UPDATE SET notes = EXCLUDED.notes, fetched_at = now()`, [orderId, JSON.stringify(notes)]);
+      return 'stored';
+    },
+    async loadOrderNotes(): Promise<Map<number, any[]>> {
+      await init();
+      const { rows } = await pool.query(`SELECT order_id, notes FROM ${t.notes}`);
+      return new Map(rows.map(row => [Number(row.order_id), row.notes]));
     },
 
     // --- Webhook delivery log ---

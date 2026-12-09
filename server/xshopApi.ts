@@ -47,6 +47,29 @@ export async function fetchXShopAPI(resource: string, params: Record<string, str
   }, undefined, signal);
 }
 
+/** An order's notes (not paginated, no total headers). Raw notes stay in memory: callers keep only staff notes. */
+export async function fetchXShopOrderNotes(orderId: number, signal?: AbortSignal): Promise<Row[]> {
+  const key = process.env.XSHOP_CONSUMER_KEY;
+  const secret = process.env.XSHOP_CONSUMER_SECRET;
+  if (!key || !secret) throw new XShopReadError('credentials');
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('Invalid XShop order id');
+  const url = new URL(`orders/${orderId}/notes`, ROOT);
+  url.searchParams.set('type', 'internal');
+  return withXShopRetries(async () => {
+    const response = await fetch(url, {
+      method: 'GET', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+      headers: { Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}`, Accept: 'application/json' },
+    });
+    const httpError = xshopHttpError(response.status, response.headers.get('content-type'));
+    if (httpError) throw new XShopReadError(httpError, xshopRetryDelay(response.headers.get('retry-after')));
+    if (!response.headers.get('content-type')?.includes('application/json')) throw new XShopReadError('response');
+    const data = await response.json().catch(() => null);
+    if (!Array.isArray(data)) throw new XShopReadError('response');
+    return data as Row[];
+  }, undefined, signal);
+}
+
 export async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const result = new Array<R>(items.length);
   let next = 0;

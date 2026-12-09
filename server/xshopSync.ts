@@ -1,6 +1,7 @@
 import type { MerchandisingData } from '../src/types/merchandising';
 import { isRecognizedOrder, isPendingPaymentOrder, mapPendingOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
-import { fetchAllXShop, fetchXShopAPI, mapConcurrent } from './xshopApi';
+import { fetchAllXShop, fetchXShopAPI, fetchXShopOrderNotes, mapConcurrent } from './xshopApi';
+import { parseGiveawayNotes, payloadNotes, staffNotes, wantsGiveawayNotes } from './xshopOrderNotes';
 import { API_SYNCED_THROUGH_KEY, STORE_COMPLETE_KEY, type StoredOrder, type XShopStore } from './xshopStore';
 
 type Row = Record<string, any>;
@@ -28,9 +29,15 @@ export function refundsFor(order: StoredOrder): Row[] {
  */
 export async function buildSnapshotFromStore(store: XShopStore): Promise<MerchandisingData> {
   const lastUpdated = new Date().toISOString();
-  const [stored, rawProducts, rawCustomers] = await Promise.all([store.loadOrders(), store.loadProducts(), store.loadCustomers()]);
+  const [stored, rawProducts, rawCustomers, notes] = await Promise.all([store.loadOrders(), store.loadProducts(), store.loadCustomers(), store.loadOrderNotes()]);
   const recognized = stored.filter(order => isRecognizedOrder(order.payload));
-  const orders = recognized.map(order => mapXShopOrder(order.payload, refundsFor(order)));
+  const orders = recognized.map(order => {
+    const mapped = mapXShopOrder(order.payload, refundsFor(order));
+    const staff = payloadNotes(order.payload) ?? notes.get(order.orderId);
+    if (!staff?.length) return mapped;
+    const { authorizedBy, reason } = parseGiveawayNotes(staff);
+    return { ...mapped, giveawayAuthorizedBy: authorizedBy, giveawayReason: reason };
+  });
   if (orders.some(order => order.currency !== 'EUR')) throw new Error('XShop contains non-EUR orders; currency conversion is required');
   return {
     orders,
@@ -98,6 +105,29 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
     await store.setState(STORE_COMPLETE_KEY, receivedAt);
   }
   await store.setState(API_SYNCED_THROUGH_KEY, receivedAt);
+  changed += await refreshGiveawayNotes(store, undefined, signal);
   console.log(`XShop ${since ? 'incremental' : 'full'} API refresh: ${rawOrders.length} orders, ${rawProducts.length} products, ${rawCustomers.length} customers and ${rawCoupons.length} coupons read, ${changed} changed`);
   return { full: !since, orders: rawOrders.length, products: rawProducts.length, changed };
+}
+
+/**
+ * Reads the staff notes (AUT/MOT…) of giveaway orders from the API and keeps them in the copy.
+ * Notes can be added after the order is saved, so every giveaway order is read again (they are few).
+ * A failed read (e.g. the API blocked from the published app) keeps the notes already stored.
+ * Returns how many orders got new notes.
+ */
+export async function refreshGiveawayNotes(store: XShopStore, orderIds?: number[], signal?: AbortSignal): Promise<number> {
+  const ids = orderIds ?? (await store.loadOrders()).filter(order => wantsGiveawayNotes(order.payload)).map(order => order.orderId);
+  let changed = 0, failed = 0;
+  await mapConcurrent(ids, 3, async id => {
+    try {
+      if (await store.saveOrderNotes(id, staffNotes(await fetchXShopOrderNotes(id, signal))) === 'stored') changed++;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      failed++;
+    }
+  });
+  // Never log note text (it can name people).
+  if (failed) console.warn(`XShop giveaway notes: ${failed} of ${ids.length} orders could not be read; stored notes kept`);
+  return changed;
 }

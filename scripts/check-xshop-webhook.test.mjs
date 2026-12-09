@@ -230,3 +230,22 @@ test('rate limit and size limit on the route', async () => {
   const response = await fetch(base, { method: 'POST', body: big, headers: { 'content-type': 'application/json', 'x-wc-webhook-topic': 'order.updated', 'x-wc-webhook-signature': sign(big) } });
   assert.equal(response.status, 413);
 });
+
+test('giveaway details come from staff order notes (AUT = who authorised, MOT/DET = why)', async () => {
+  const { parseGiveawayNotes, staffNotes, wantsGiveawayNotes } = await import('../server/xshopOrderNotes.ts');
+  const notes = staffNotes([
+    { id: 1, date_created_gmt: '2026-12-03T20:00:00', author: 'Staff', customer_note: false, note: 'AUT: MZ' },
+    { id: 2, date_created_gmt: '2026-12-03T20:01:00', author: 'Staff', customer_note: false, note: 'MOT: SP, ASSESSORE' },
+    { id: 3, date_created_gmt: '2026-12-03T20:02:00', author: 'Staff', customer_note: false, note: "Lo stato dell'ordine è cambiato da In attesa a Completato." },
+    { id: 4, date_created_gmt: '2026-12-03T20:03:00', author: 'XShop', customer_note: false, note: 'Livelli del magazzino ridotti' },
+    { id: 5, date_created_gmt: '2026-12-03T20:04:00', author: 'Staff', customer_note: true, note: 'Grazie!' },
+  ]);
+  assert.deepEqual(notes.map(n => n.text), ['AUT: MZ', 'MOT: SP, ASSESSORE']);
+  assert.deepEqual(parseGiveawayNotes(notes), { authorizedBy: 'MZ', reason: 'SP, ASSESSORE' });
+  const one = staffNotes([{ id: 1, note: 'Aut Marco Rossi det cena sponsor', customer_note: false }]);
+  assert.deepEqual(parseGiveawayNotes(one), { authorizedBy: 'Marco Rossi', reason: 'cena sponsor' });
+  assert.deepEqual(parseGiveawayNotes(staffNotes([{ id: 1, note: 'Birthday VS BC Roma' }])), { authorizedBy: null, reason: 'Birthday VS BC Roma' });
+  assert.equal(wantsGiveawayNotes({ total: '0.00', created_via: 'admin', line_items: [{}] }), true);
+  assert.equal(wantsGiveawayNotes({ total: '0.00', created_via: 'shopify-import', line_items: [{}] }), false);
+  assert.equal(wantsGiveawayNotes({ total: '10.00', created_via: 'admin', line_items: [{}] }), false);
+});

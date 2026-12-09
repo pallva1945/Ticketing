@@ -339,8 +339,9 @@ export const MerchandisingView: React.FC<{
     const giveawayByClient: Record<string, { recipient: string; items: { title: string; quantity: number; cost: number; date: string; orderId: string; orderNumber: string; authorizedBy: string | null; detail: string | null }[]; totalCost: number; totalItems: number; authorizedBy: string | null; detail: string | null }> = {};
     giveawayOrders.forEach(order => {
       const recipient = order.customerName.startsWith('PV') ? order.customerName.slice(2).trim() : (order.customerName || 'N/A');
-      const authorizedBy = parseTag(order.tags || '', 'AUT');
-      const detail = parseTag(order.tags || '', 'DET');
+      // XShop: staff order notes ("AUT …", "MOT …"/"DET …"); Shopify history: order tags.
+      const authorizedBy = order.giveawayAuthorizedBy || parseTag(order.tags || '', 'AUT');
+      const detail = order.giveawayReason || parseTag(order.tags || '', 'DET');
       if (!giveawayByClient[recipient]) {
         giveawayByClient[recipient] = { recipient, items: [], totalCost: 0, totalItems: 0, authorizedBy: null, detail: null };
       }
@@ -2118,7 +2119,7 @@ export const MerchandisingView: React.FC<{
                             <td className="px-2 py-2 text-right text-gray-800 dark:text-gray-100">{item.quantity}</td>
                             <td className="px-2 py-2 text-right text-orange-600">{formatCurrency(item.cost)}</td>
                             <td className="px-2 py-2 text-left text-gray-700 dark:text-gray-300 text-xs">{item.authorizedBy || '—'}</td>
-                            <td className="px-2 py-2 text-left text-gray-700 dark:text-gray-300 text-xs">{item.detail || '—'}</td>
+                            <td className="px-2 py-2 text-left text-gray-700 dark:text-gray-300 text-xs break-words max-w-xs">{item.detail || '—'}</td>
                             <td className="px-2 py-2 text-right text-gray-500 dark:text-gray-400 text-xs">{formatDate(item.date)}</td>
                           </tr>
                         ))}

@@ -23,6 +23,7 @@ export function xshopSignatureValid(rawBody: Buffer, signature: string | undefin
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+import { wantsGiveawayNotes } from './xshopOrderNotes';
 type Row = Record<string, any>;
 const header = (req: express.Request, name: string) => {
   const value = req.headers[name];
@@ -75,12 +76,17 @@ export async function applyXShopDelivery(store: XShopStore, topic: string, paylo
 }
 
 export function registerXShopWebhook(app: express.Application, store: XShopStore, onChange: () => void,
-  secret = () => process.env.XSHOP_WEBHOOK_SECRET) {
+  secret = () => process.env.XSHOP_WEBHOOK_SECRET,
+  /** Giveaway orders: read their staff notes (AUT/MOT); resolves true when new notes were stored. */
+  readGiveawayNotes: ((orderId: number) => Promise<boolean>) | null = null) {
   async function handleDelivery(id: number, topic: string, payload: Row, receivedAt: string) {
     try {
       const { result, detail, changed } = await applyXShopDelivery(store, topic, payload, receivedAt);
       await store.finishDelivery(id, result, detail);
       if (changed) onChange();
+      if (readGiveawayNotes && ORDER_TOPICS.has(topic) && topic !== 'order.deleted' && wantsGiveawayNotes(payload)) {
+        void readGiveawayNotes(Number(payload.id)).then(stored => { if (stored) onChange(); }).catch(() => {});
+      }
     } catch (error) {
       // Never log the payload (customer data) or raw errors with it.
       const detail = error instanceof Error ? error.message.slice(0, 200) : 'unknown error';

@@ -22,6 +22,7 @@ import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
 import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild } from "./xshopApi.js";
+import { refreshGiveawayNotes } from "./xshopSync.js";
 import { registerXShopWebhook } from "./xshopWebhook.js";
 import aiRoutes from "./aiRoutes.js";
 import crypto from "crypto";
@@ -66,7 +67,13 @@ app.use(compression());
 app.use(cors());
 app.use(cookieParser());
 // XShop webhooks need the raw body for the signature: registered before the JSON parser.
-const xshopWebhook = registerXShopWebhook(app, xshopStore, () => scheduleXShopRebuild());
+const xshopWebhook = registerXShopWebhook(app, xshopStore, () => scheduleXShopRebuild(), undefined,
+  async orderId => await refreshGiveawayNotes(xshopStore, [orderId]) > 0);
+// Giveaway notes (AUT/MOT) are not in webhooks: read them once at start-up (the API may be blocked; then stored notes stay).
+setTimeout(() => {
+  refreshGiveawayNotes(xshopStore).then(changed => { if (changed) scheduleXShopRebuild(); })
+    .catch(() => console.warn('XShop giveaway notes could not be read at start-up'));
+}, 30_000).unref?.();
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 

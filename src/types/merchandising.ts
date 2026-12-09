@@ -15,6 +15,9 @@ export interface MerchOrder {
   fulfillmentStatus: string;
   sourceName: string;
   tags: string;
+  /** Giveaways: who authorised it and why, from the staff order notes ("AUT …", "MOT …"/"DET …"). */
+  giveawayAuthorizedBy?: string | null;
+  giveawayReason?: string | null;
   shippingRevenue?: number;
   feeRevenue?: number;
   unallocatedRevenue?: number;
