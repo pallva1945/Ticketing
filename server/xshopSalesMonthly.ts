@@ -3,6 +3,7 @@ import { isMerchSale, merchLineNetRevenue } from '../src/types/merchandising';
 import { productFamily } from '../src/utils/merchandisingFamilies';
 import { periodOf } from '../src/utils/corpVerticals';
 import { getBigQueryClient } from '../src/services/bigQueryService';
+import { romeDay } from '../src/utils/fixtureEligibility';
 import { isArenaOrder } from '../src/utils/merchandisingGameDay';
 
 /**
@@ -60,9 +61,9 @@ export interface XShopMonthlyRow {
   pending_vat: number;
 }
 
-const MONEY_FIELDS = ['net_revenue', 'gameday_tagged_net', 'vat', 'shipping_net', 'sales_net', 'sales_vat', 'discount_net', 'discount_vat',
+export const MONEY_FIELDS = ['net_revenue', 'gameday_tagged_net', 'vat', 'shipping_net', 'sales_net', 'sales_vat', 'discount_net', 'discount_vat',
   'refunds_net', 'refunds_vat', 'gift_card_paid', 'pending_net', 'pending_vat'] as const;
-type MoneyField = typeof MONEY_FIELDS[number];
+export type MoneyField = typeof MONEY_FIELDS[number];
 
 const cents = (value: number) => Math.round(value * 100);
 
@@ -83,98 +84,153 @@ export function feedPeriods(now = new Date()): string[] {
 }
 
 /**
- * One row per month × product (id + SKU) × channel, plus a shipping row and a gift-card-payment row
- * per month × channel. Line net revenue already excludes VAT, shipping and fees. An order whose
- * header could not be split by product goes to one Unclassified row. XShop has no game-day tag:
- * an arena sale is a till (POS) order on a home game date (Rome).
+ * One order's contributions to the feed, in the order the feed meets them (refunds, then sales).
+ * Each one is a line of `finance.xshop_order_lines`; the feed is their sum per month × row key.
+ * No period filter here: every month is kept, the feed picks its months when it sums.
  */
-export function summariseXShopMonthly(orders: MerchOrder[], products: MerchProduct[], homeGameDates: ReadonlySet<string>, now = new Date(),
-  pendingPayment: MerchPendingOrder[] = []): XShopMonthlyRow[] {
-  const periods = new Set(feedPeriods(now));
-  const catalog = new Map(products.map(product => [product.id, product]));
-  type Acc = Omit<XShopMonthlyRow, MoneyField | 'gross_revenue'> & Record<MoneyField, number>;
-  const rows = new Map<string, Acc>();
-  const row = (period: string, channel: XShopChannel, kind: 'product' | 'unsplit' | 'shipping' | 'gift', item?: { productId: string; sku: string; title: string }) => {
-    // Lines of deleted products have no id or SKU: keep them apart by name, or one row would carry
-    // several products under the first name (and the BigQuery product mapping would mis-assign them).
-    const key = kind === 'product' ? `${period}|p|${item!.productId}|${item!.sku}|${item!.productId || item!.sku ? '' : item!.title}|${channel}` : `${period}|${kind}|${channel}`;
-    let found = rows.get(key);
-    if (!found) {
-      const product = item && catalog.get(item.productId);
-      const base = kind === 'product' ? { row_type: 'product' as const, product_family: productFamily(product), product_id: item!.productId, product_name: item!.title || product?.title || '', sku: item!.sku }
-        : kind === 'unsplit' ? { row_type: 'product' as const, product_family: 'Unclassified', product_id: '', product_name: UNSPLIT_PRODUCT_NAME, sku: '' }
-        : kind === 'shipping' ? { row_type: 'shipping' as const, product_family: SHIPPING_FAMILY, product_id: '', product_name: 'Shipping', sku: '' }
-        : { row_type: 'gift_card_payment' as const, product_family: GIFT_CARD_PAYMENT_FAMILY, product_id: '', product_name: GIFT_CARD_PAYMENT_NAME, sku: '' };
-      found = { period, channel, ...base, units: 0, gift_card_unknown_orders: 0, ...Object.fromEntries(MONEY_FIELDS.map(f => [f, 0])) as Record<MoneyField, number> };
-      rows.set(key, found);
-    }
-    return found;
+export type XShopContributionKind = 'product' | 'unsplit' | 'shipping' | 'gift';
+export type XShopLineType = 'product' | 'unsplit' | 'shipping' | 'gift_card' | 'refund' | 'pending';
+export interface XShopContribution extends Partial<Record<MoneyField, number>> {
+  order_id: string;
+  seq: number; // order of contributions within the order
+  pending: boolean; // pending-payment order (summed after the sales, as the feed always did)
+  kind: XShopContributionKind;
+  line_type: XShopLineType;
+  line_index: number | null; // index in the order's line items (null for shipping / gift / unsplit)
+  period: string; // YYYY-MM-01 (Rome): order month, refund month for refunds, creation month for pending
+  event_at: string; // ISO: paid date, refund date or creation date
+  order_day: string | null; // Rome day of the paid date: arena = POS sale on a home game day
+  channel: XShopChannel;
+  product_id: string;
+  sku: string;
+  name: string;
+  units: number;
+  gift_card_unknown_orders: number;
+  /** Family stored with the line (rebuild from BigQuery); otherwise taken from today's catalogue. */
+  product_family?: string;
+}
+
+export function orderContributions(order: MerchOrder): XShopContribution[] {
+  const out: XShopContribution[] = [];
+  if (order.sourceName === 'shopify_draft_order' && order.totalPrice === 0) return out; // draft giveaways never count
+  const sale = isMerchSale(order);
+  const channel = xshopChannel(order);
+  const acc = order.accounting;
+  const unsplit = order.revenueAllocation === 'unreconciled';
+  const orderPeriod = periodOf(order.processedAt);
+  const orderDay = romeDay(new Date(order.processedAt));
+  const emit = (kind: XShopContributionKind, line_type: XShopLineType, period: string, event_at: string, index: number | null,
+    values: Partial<Record<MoneyField, number>>, units = 0, gift_card_unknown_orders = 0) => {
+    const item = kind === 'product' && index !== null ? order.lineItems[index] : null;
+    out.push({ order_id: order.id, seq: out.length, pending: false, kind, line_type, line_index: kind === 'product' ? index : null,
+      period, event_at, order_day: orderDay, channel, product_id: item?.productId ?? '', sku: item?.sku ?? '', name: item?.title ?? '',
+      units, gift_card_unknown_orders, ...values });
   };
-  const add = (target: Acc, values: Partial<Record<MoneyField, number>>) => {
-    for (const [field, value] of Object.entries(values)) target[field as MoneyField] += cents(value || 0);
-  };
-  for (const order of orders) {
-    const draftGiveaway = order.sourceName === 'shopify_draft_order' && order.totalPrice === 0;
-    const sale = isMerchSale(order);
-    const channel = xshopChannel(order);
-    const acc = order.accounting;
-    const unsplit = order.revenueAllocation === 'unreconciled';
-    const target = (index: number) => unsplit ? row(periodOf(order.processedAt)!, channel, 'unsplit') : row(periodOf(order.processedAt)!, channel, 'product', order.lineItems[index]);
-    // Refunds count in the month of the refund, whatever the month of the order.
-    if (acc && !draftGiveaway) {
-      for (const refund of acc.refunds) {
-        const period = periodOf(refund.date);
-        if (!period || !periods.has(period)) continue;
-        refund.lines.forEach((part, index) => {
-          if (!part.net && !part.vat) return;
-          add(unsplit ? row(period, channel, 'unsplit') : row(period, channel, 'product', order.lineItems[index]), { refunds_net: part.net, refunds_vat: part.vat });
-        });
-        if (refund.shippingNet || refund.shippingVat) add(row(period, channel, unsplit ? 'unsplit' : 'shipping'), { refunds_net: refund.shippingNet, refunds_vat: refund.shippingVat });
+  // Refunds count in the month of the refund, whatever the month of the order.
+  if (acc) {
+    for (const refund of acc.refunds) {
+      const period = periodOf(refund.date);
+      if (!period) continue;
+      refund.lines.forEach((part, index) => {
+        if (!part.net && !part.vat) return;
+        emit(unsplit ? 'unsplit' : 'product', 'refund', period, refund.date, index, { refunds_net: part.net, refunds_vat: part.vat });
+      });
+      if (refund.shippingNet || refund.shippingVat) {
+        emit(unsplit ? 'unsplit' : 'shipping', 'refund', period, refund.date, null, { refunds_net: refund.shippingNet, refunds_vat: refund.shippingVat });
       }
     }
-    const period = periodOf(order.processedAt);
-    if (!period || !periods.has(period) || draftGiveaway) continue;
-    const gameday = sale && isArenaOrder(order, homeGameDates); // same rule as the Merchandising page's game-day view
-    if (acc) {
-      // Before refunds and discounts given, in the order's month (fully refunded orders included).
-      acc.lines.forEach((part, index) => add(target(index), { sales_net: part.net, sales_vat: part.vat, discount_net: part.discountNet, discount_vat: part.discountVat }));
-      add(row(period, channel, unsplit ? 'unsplit' : 'shipping'), { sales_net: acc.shippingNet, sales_vat: acc.shippingVat });
-      if (acc.giftCardPaid === null) row(period, channel, 'gift').gift_card_unknown_orders += 1;
-      else if (acc.giftCardPaid) add(row(period, channel, 'gift'), { gift_card_paid: acc.giftCardPaid });
-    }
-    if (!sale) continue;
-    const refundedVat = (index: number) => acc ? acc.refunds.reduce((sum, refund) => sum + (refund.lines[index]?.vat || 0), 0) : 0;
-    if (unsplit) {
-      const target = row(period, channel, 'unsplit');
-      target.units += order.lineItems.reduce((sum, item) => sum + item.quantity, 0);
-      add(target, { net_revenue: order.unallocatedRevenue || 0, gameday_tagged_net: gameday ? order.unallocatedRevenue || 0 : 0, vat: order.totalTax });
-      continue;
-    }
-    order.lineItems.forEach((item, index) => {
-      const net = merchLineNetRevenue(order, item);
-      if (!item.quantity && !net && !acc?.lines[index]?.net) return;
-      const target = row(period, channel, 'product', item);
-      target.units += item.quantity;
-      const vat = acc ? (acc.lines[index]?.vat || 0) - refundedVat(index) : item.price * item.quantity - net;
-      add(target, { net_revenue: net, gameday_tagged_net: gameday ? net : 0, vat: Math.max(0, vat) });
-    });
-    if (order.shippingRevenue || acc?.shippingNet) {
-      const shippingVat = acc ? acc.shippingVat - acc.refunds.reduce((sum, refund) => sum + refund.shippingVat, 0) : 0;
-      add(row(period, channel, 'shipping'), { shipping_net: order.shippingRevenue || 0, vat: Math.max(0, shippingVat) });
-    }
   }
-  // Orders waiting for payment: reported by month of creation, never as sales.
-  for (const pending of pendingPayment) {
-    const period = periodOf(pending.createdAt);
-    if (!period || !periods.has(period)) continue;
-    const channel = xshopChannel(pending);
-    for (const line of pending.lines) add(row(period, channel, 'product', line), { pending_net: line.net, pending_vat: line.vat });
-    if (pending.shippingNet || pending.shippingVat) add(row(period, channel, 'shipping'), { pending_net: pending.shippingNet, pending_vat: pending.shippingVat });
+  if (!orderPeriod) return out;
+  const at = order.processedAt;
+  if (acc) {
+    // Before refunds and discounts given, in the order's month (fully refunded orders included).
+    acc.lines.forEach((part, index) => emit(unsplit ? 'unsplit' : 'product', unsplit ? 'unsplit' : 'product', orderPeriod, at, index,
+      { sales_net: part.net, sales_vat: part.vat, discount_net: part.discountNet, discount_vat: part.discountVat }));
+    emit(unsplit ? 'unsplit' : 'shipping', unsplit ? 'unsplit' : 'shipping', orderPeriod, at, null, { sales_net: acc.shippingNet, sales_vat: acc.shippingVat });
+    if (acc.giftCardPaid === null) emit('gift', 'gift_card', orderPeriod, at, null, {}, 0, 1);
+    else if (acc.giftCardPaid) emit('gift', 'gift_card', orderPeriod, at, null, { gift_card_paid: acc.giftCardPaid });
+  }
+  if (!sale) return out;
+  const refundedVat = (index: number) => acc ? acc.refunds.reduce((sum, refund) => sum + (refund.lines[index]?.vat || 0), 0) : 0;
+  if (unsplit) {
+    emit('unsplit', 'unsplit', orderPeriod, at, null, { net_revenue: order.unallocatedRevenue || 0, vat: order.totalTax },
+      order.lineItems.reduce((sum, item) => sum + item.quantity, 0));
+    return out;
+  }
+  order.lineItems.forEach((item, index) => {
+    const net = merchLineNetRevenue(order, item);
+    if (!item.quantity && !net && !acc?.lines[index]?.net) return;
+    const vat = acc ? (acc.lines[index]?.vat || 0) - refundedVat(index) : item.price * item.quantity - net;
+    emit('product', 'product', orderPeriod, at, index, { net_revenue: net, vat: Math.max(0, vat) }, item.quantity);
+  });
+  if (order.shippingRevenue || acc?.shippingNet) {
+    const shippingVat = acc ? acc.shippingVat - acc.refunds.reduce((sum, refund) => sum + refund.shippingVat, 0) : 0;
+    emit('shipping', 'shipping', orderPeriod, at, null, { shipping_net: order.shippingRevenue || 0, vat: Math.max(0, shippingVat) });
+  }
+  return out;
+}
+
+/** Orders waiting for payment: reported by month of creation, never as sales. */
+export function pendingContributions(pending: MerchPendingOrder): XShopContribution[] {
+  const period = periodOf(pending.createdAt);
+  if (!period) return [];
+  const channel = xshopChannel(pending);
+  const base = { order_id: pending.id, pending: true, line_type: 'pending' as const, period, event_at: pending.createdAt, order_day: null,
+    channel, units: 0, gift_card_unknown_orders: 0 };
+  const out: XShopContribution[] = pending.lines.map((line, index) => ({ ...base, seq: index, kind: 'product' as const, line_index: index,
+    product_id: line.productId, sku: line.sku, name: line.title, pending_net: line.net, pending_vat: line.vat }));
+  if (pending.shippingNet || pending.shippingVat) {
+    out.push({ ...base, seq: out.length, kind: 'shipping', line_index: null, product_id: '', sku: '', name: '',
+      pending_net: pending.shippingNet, pending_vat: pending.shippingVat });
+  }
+  return out;
+}
+
+/**
+ * The feed: one row per month × product (id + SKU) × channel, plus a shipping row and a
+ * gift-card-payment row per month × channel. Contributions must come in feed order (orders by id,
+ * each order's own sequence, pending orders last): a row takes its name from the first one.
+ * The game-day share is applied here, from today's home game dates (XShop has no game-day tag:
+ * an arena sale is a till order on a home game date, Rome). `families` gives each product's
+ * family (the catalogue); products not in it are Unclassified.
+ */
+export function aggregateXShopMonthly(contributions: Iterable<XShopContribution>, periods: ReadonlySet<string>,
+  homeGameDates: ReadonlySet<string>, catalogue: (productId: string) => { family: string; title: string }): XShopMonthlyRow[] {
+  type Acc = Omit<XShopMonthlyRow, MoneyField | 'gross_revenue'> & Record<MoneyField, number>;
+  const rows = new Map<string, Acc>();
+  for (const c of contributions) {
+    if (!periods.has(c.period)) continue;
+    // Lines of deleted products have no id or SKU: keep them apart by name, or one row would carry
+    // several products under the first name (and the BigQuery product mapping would mis-assign them).
+    const key = c.kind === 'product' ? `${c.period}|p|${c.product_id}|${c.sku}|${c.product_id || c.sku ? '' : c.name}|${c.channel}` : `${c.period}|${c.kind}|${c.channel}`;
+    let found = rows.get(key);
+    if (!found) {
+      const base = c.kind === 'product' ? { row_type: 'product' as const, product_family: c.product_family ?? catalogue(c.product_id).family, product_id: c.product_id, product_name: c.name || catalogue(c.product_id).title, sku: c.sku }
+        : c.kind === 'unsplit' ? { row_type: 'product' as const, product_family: 'Unclassified', product_id: '', product_name: UNSPLIT_PRODUCT_NAME, sku: '' }
+        : c.kind === 'shipping' ? { row_type: 'shipping' as const, product_family: SHIPPING_FAMILY, product_id: '', product_name: 'Shipping', sku: '' }
+        : { row_type: 'gift_card_payment' as const, product_family: GIFT_CARD_PAYMENT_FAMILY, product_id: '', product_name: GIFT_CARD_PAYMENT_NAME, sku: '' };
+      found = { period: c.period, channel: c.channel, ...base, units: 0, gift_card_unknown_orders: 0, ...Object.fromEntries(MONEY_FIELDS.map(f => [f, 0])) as Record<MoneyField, number> };
+      rows.set(key, found);
+    }
+    found.units += c.units;
+    found.gift_card_unknown_orders += c.gift_card_unknown_orders;
+    for (const field of MONEY_FIELDS) if (field !== 'gameday_tagged_net') found[field] += cents(c[field] || 0);
+    // Same rule as the Merchandising page's game-day view: till (POS) sale on a home game date.
+    if (c.net_revenue && isArenaOrder({ sourceName: c.channel === 'POS' ? 'xshop-pos' : c.channel, processedAt: c.event_at } as MerchOrder, homeGameDates)) {
+      found.gameday_tagged_net += cents(c.net_revenue);
+    }
   }
   return [...rows.values()].map(acc => {
     const money = Object.fromEntries(MONEY_FIELDS.map(f => [f, acc[f] / 100])) as Record<MoneyField, number>;
     return { ...acc, ...money, gross_revenue: (acc.net_revenue + acc.shipping_net + acc.vat) / 100 };
   }).sort((a, b) => a.period.localeCompare(b.period) || a.product_family.localeCompare(b.product_family) || b.net_revenue - a.net_revenue);
+}
+
+export function summariseXShopMonthly(orders: MerchOrder[], products: MerchProduct[], homeGameDates: ReadonlySet<string>, now = new Date(),
+  pendingPayment: MerchPendingOrder[] = []): XShopMonthlyRow[] {
+  const catalog = new Map(products.map(product => [product.id, product]));
+  return aggregateXShopMonthly([...orders.flatMap(orderContributions), ...pendingPayment.flatMap(pendingContributions)],
+    new Set(feedPeriods(now)), homeGameDates, productId => ({ family: productFamily(catalog.get(productId)), title: catalog.get(productId)?.title ?? '' }));
 }
 
 export async function readHomeGameDates(): Promise<Set<string>> {

@@ -21,7 +21,8 @@ import { registerCorpVerticalsRoutes } from "./corpVerticalsRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
-import { loadXShopData, clearXShopCache, getXShopCacheStatus } from "./xshopApi.js";
+import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild } from "./xshopApi.js";
+import { registerXShopWebhook } from "./xshopWebhook.js";
 import aiRoutes from "./aiRoutes.js";
 import crypto from "crypto";
 import { isRowFixedCapacity } from "../src/utils/crmCapacity";
@@ -64,6 +65,8 @@ app.use((req, res, next) => {
 app.use(compression());
 app.use(cors());
 app.use(cookieParser());
+// XShop webhooks need the raw body for the signature: registered before the JSON parser.
+const xshopWebhook = registerXShopWebhook(app, xshopStore, () => scheduleXShopRebuild());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
@@ -1990,8 +1993,8 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log('CRM pre-warm error:', err.message);
   });
 
-  if (process.env.XSHOP_CONSUMER_KEY && process.env.XSHOP_CONSUMER_SECRET) {
-    console.log('Pre-warming XShop merchandising snapshot in background...');
-    void loadXShopData().catch(err => console.log('XShop pre-warm error:', err.message));
-  }
+  console.log('Pre-warming XShop merchandising snapshot in background...');
+  void loadXShopData().catch(err => console.log('XShop pre-warm error:', err.message));
+  // Webhook deliveries accepted before a restart but not processed yet.
+  void xshopWebhook.catchUp().catch(() => console.warn('XShop webhook catch-up failed'));
 });

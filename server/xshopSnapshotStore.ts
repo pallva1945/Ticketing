@@ -33,10 +33,14 @@ type SnapshotFile = Pick<File, 'save' | 'download' | 'getMetadata'> & {
   name: string;
 };
 
+// Each environment builds its snapshot from its own database (webhooks reach only the published app):
+// the published app keeps the original file names, the workspace uses its own.
+const ENV_SUFFIX = process.env.REPLIT_DEPLOYMENT === '1' ? '' : '-dev';
+
 export function createXShopSnapshotStore(
-  resolveFile: () => SnapshotFile = () => privateFile(`xshop-v${XSHOP_SNAPSHOT_VERSION}.json`),
+  resolveFile: () => SnapshotFile = () => privateFile(`xshop-v${XSHOP_SNAPSHOT_VERSION}${ENV_SUFFIX}.json`),
   now = Date.now,
-  resolveHistoryFile: () => Pick<File, 'save' | 'download' | 'getMetadata'> = () => privateFile(`xshop-history-v${XSHOP_HISTORY_VERSION}.json`),
+  resolveHistoryFile: () => Pick<File, 'save' | 'download' | 'getMetadata'> = () => privateFile(`xshop-history-v${XSHOP_HISTORY_VERSION}${ENV_SUFFIX}.json`),
 ): XShopSnapshotStore {
   async function read() {
     const file = resolveFile();

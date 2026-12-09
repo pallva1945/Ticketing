@@ -36,7 +36,7 @@ test('discounted line revenue is after discounts, excluding exact line VAT', () 
 
 test('partial refunds reduce header revenue, item units and exact VAT once', () => {
   const mapped = mapXShopOrder(order({ refunds: [{ total: '-61.00' }] }), [{
-    line_items: [{ total: '-50.00', total_tax: '-11.00', quantity: -1, meta_data: [{ key: '_refunded_item_id', value: 10 }] }],
+    date_created_gmt: '2026-09-03T10:00:00', line_items: [{ total: '-50.00', total_tax: '-11.00', quantity: -1, meta_data: [{ key: '_refunded_item_id', value: 10 }] }],
     tax_lines: [{ tax_total: '-11.00', shipping_tax_total: '0' }],
   }]);
   assert.equal(mapped.totalPrice, 61);
@@ -48,7 +48,7 @@ test('partial refunds reduce header revenue, item units and exact VAT once', () 
 
 test('refunded shipping VAT is deducted without reducing unrelated product sales', () => {
   const mapped = mapXShopOrder(order({ total: '134.20', total_tax: '24.20', refunds: [{ total: '-12.20' }] }), [{
-    line_items: [], shipping_lines: [{ total: '-10', total_tax: '-2.20' }],
+    date_created_gmt: '2026-09-03T10:00:00', line_items: [], shipping_lines: [{ total: '-10', total_tax: '-2.20' }],
     tax_lines: [{ tax_total: '0', shipping_tax_total: '-2.20' }],
   }]);
   assert.equal(mapped.totalPrice, 122);

@@ -194,7 +194,7 @@ test('history permissions match merchandising; unauthenticated requests cannot r
     assert.equal(hasMerchandisingAccess(user), false);
   }
   const handlers = new Map();
-  registerXShopRoutes({ get: (path, handler) => handlers.set(path, handler) });
+  registerXShopRoutes({ get: (path, handler) => handlers.set(path, handler), post: (path, handler) => handlers.set(`POST ${path}`, handler) });
   let status, body, cacheControl;
   const res = {
     setHeader: (_, value) => { cacheControl = value; },

@@ -295,6 +295,11 @@ export function createXShopSnapshotCache(
       return response();
     },
     status,
+    /** Rebuilds now and waits for it (joins a rebuild already running). */
+    async refreshNow(force = true): Promise<MerchandisingData> {
+      await hydrate();
+      return refresh(force);
+    },
     async history(): Promise<MerchRefreshHistory> {
       await hydrate();
       let visible = sanitizeXShopHistory(attempts), unavailable = historyPersistenceError;

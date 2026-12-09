@@ -12,6 +12,7 @@ import { processGameDayData } from '../utils/dataProcessor';
 import { getMerchSeason, isMerchSale, isMerchGiveaway, merchLineNetRevenue } from '../types/merchandising';
 import type { MerchOrder, MerchProduct, MerchCustomer, MerchandisingData, MerchFamily } from '../types/merchandising';
 import { formatMerchDate } from '../utils/merchandisingDate';
+import { XShopDataStatus } from './XShopDataStatus';
 import { readMerchandisingResponse } from '../utils/merchandisingResponse';
 import { buildMerchCustomers, merchCustomerKey, normalizeMerchEmail } from '../utils/merchandisingCustomers';
 import { MERCH_FAMILIES, buildMerchFamilyRevenue, productFamily, scopeMerchOrders } from '../utils/merchandisingFamilies';
@@ -1097,6 +1098,8 @@ export const MerchandisingView: React.FC<{
         </button>
         <span className="text-xs text-gray-600 dark:text-gray-400">{t('Figures use matching items only. Shipping, fees and the aggregate GameDay deduction are excluded.')}</span>
       </div>}
+
+      <XShopDataStatus />
 
       <div className="flex items-center gap-2 flex-wrap">
         {(['overview', 'products', 'orders', 'customers', 'inventory', 'giveaways', 'community'] as const).map(tab => (

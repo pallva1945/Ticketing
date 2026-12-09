@@ -1,8 +1,10 @@
 import type { MerchandisingData } from '../src/types/merchandising';
-import { isRecognizedOrder, isPendingPaymentOrder, mapPendingOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
 import { createXShopSnapshotCache } from './xshopSnapshotCache';
+import { pool } from './db';
+import { createXShopStore, STORE_COMPLETE_KEY } from './xshopStore';
+import { buildSnapshotFromStore, syncFromXShopApi } from './xshopSync';
+import { syncXShopBigQuery } from './xshopBigQuery';
 import { xshopSnapshotStore } from './xshopSnapshotStore';
-import { syncXShopSalesMonthly } from './xshopSalesMonthly';
 import { XShopReadError, withXShopRetries, xshopRetryDelay, xshopHttpError } from './xshopRead';
 
 type Row = Record<string, any>;
@@ -67,9 +69,9 @@ export async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: 
   return result;
 }
 
-export async function fetchAllXShop(resource: string, request = fetchXShopAPI, signal?: AbortSignal): Promise<Row[]> {
+export async function fetchAllXShop(resource: string, request = fetchXShopAPI, signal?: AbortSignal, filters: Record<string, string> = {}): Promise<Row[]> {
   signal?.throwIfAborted();
-  const params = { per_page: '100', orderby: 'id', order: 'asc' };
+  const params = { per_page: '100', orderby: 'id', order: 'asc', ...filters };
   const first = await request(resource, { ...params, page: '1' }, signal);
   if (first.pages > 1000) throw new Error(`XShop ${resource} exceeds the safe pagination limit`);
   const remaining = await mapConcurrent(
@@ -85,38 +87,63 @@ export async function fetchAllXShop(resource: string, request = fetchXShopAPI, s
   return rows;
 }
 
+/**
+ * The snapshot is built from the app's own copy of XShop (webhooks + history import + API refresh).
+ * The XShop API is read only to fill an empty copy (full read) and when someone presses
+ * "Refresh XShop Data" (orders modified since the last successful refresh).
+ */
+let apiRefreshRequested = false;
 async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   const started = Date.now();
-  // Orders are the financial source; failure of any resource must not publish a partial snapshot.
-  const rawOrders = await fetchAllXShop('orders', fetchXShopAPI, signal);
-  const recognized = rawOrders.filter(isRecognizedOrder);
-  const rawProducts = await fetchAllXShop('products', fetchXShopAPI, signal);
-  const rawCustomers = await fetchAllXShop('customers', fetchXShopAPI, signal);
-  const refundedOrders = recognized.filter(o => o.refunds?.length);
-  const refundRows = await mapConcurrent(refundedOrders, 3, async order => ({
-    id: order.id, refunds: await fetchAllXShop(`orders/${order.id}/refunds`, fetchXShopAPI, signal),
-  }));
-  const refunds = new Map(refundRows.map(row => [row.id, row.refunds]));
-  const orders = recognized.map(order => mapXShopOrder(order, refunds.get(order.id)));
-  if (orders.some(order => order.currency !== 'EUR')) throw new Error('XShop contains non-EUR orders; currency conversion is required');
-  const products = await mapConcurrent(rawProducts, 3, async product => mapXShopProduct(
-    product, product.type === 'variable' ? await fetchAllXShop(`products/${product.id}/variations`, fetchXShopAPI, signal) : [],
-  ));
-  const snapshot: MerchandisingData = {
-    orders, products, customers: mapXShopCustomers(rawCustomers, orders),
-    pendingPayment: rawOrders.filter(isPendingPaymentOrder).map(mapPendingOrder),
-    lastUpdated: new Date().toISOString(), source: 'XShop', complete: true,
-    sourceOrderCount: rawOrders.length, excludedOrderCount: rawOrders.length - orders.length,
-  };
-  const dates = orders.map(order => order.processedAt).sort();
-  console.log(`XShop snapshot ready: ${orders.length}/${rawOrders.length} recognized orders, ${products.length} products, ${snapshot.customers.length} customers; ${dates[0]?.slice(0, 10)} to ${dates[dates.length - 1]?.slice(0, 10)}; ${Math.round((Date.now() - started) / 1000)}s`);
+  const useApi = apiRefreshRequested;
+  apiRefreshRequested = false;
+  if (!await xshopStore.getState(STORE_COMPLETE_KEY)) await syncFromXShopApi(xshopStore, signal, true);
+  else if (useApi) await syncFromXShopApi(xshopStore, signal);
+  signal?.throwIfAborted();
+  const snapshot = await buildSnapshotFromStore(xshopStore);
+  const dates = snapshot.orders.map(order => order.processedAt).sort();
+  console.log(`XShop snapshot ready: ${snapshot.orders.length}/${snapshot.sourceOrderCount} recognized orders, ${snapshot.products.length} products, ${snapshot.customers.length} customers; ${dates[0]?.slice(0, 10)} to ${dates[dates.length - 1]?.slice(0, 10)}; ${Math.round((Date.now() - started) / 1000)}s`);
   return snapshot;
 }
 
-// Every committed refresh also writes the monthly totals for the books (finance.xshop_sales_monthly).
+export const xshopStore = createXShopStore(pool);
+// Every committed snapshot also writes the changed orders to BigQuery and rebuilds the books feed.
 const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore, undefined, undefined, undefined, undefined,
-  snapshot => syncXShopSalesMonthly(snapshot.orders, snapshot.products, snapshot.pendingPayment));
-export const loadXShopData = snapshotCache.load;
+  snapshot => syncXShopBigQuery(xshopStore, snapshot));
+export function loadXShopData(forceRefresh = false, waitForRefresh = false) {
+  if (forceRefresh) apiRefreshRequested = true;
+  return snapshotCache.load(forceRefresh, waitForRefresh);
+}
 export const clearXShopCache = snapshotCache.clear;
 export const getXShopCacheStatus = snapshotCache.status;
 export const getXShopRefreshHistory = snapshotCache.history;
+
+/**
+ * Rebuild after webhooks or an import (debounced; no provider call). Waits for the store to hold a
+ * whole history first, so a partial copy never replaces the last complete snapshot.
+ */
+let rebuildRequestedAt = 0, rebuildTimer: ReturnType<typeof setTimeout> | null = null, rebuilding: Promise<void> | null = null;
+export function scheduleXShopRebuild(delayMs = 3000) {
+  rebuildRequestedAt = Date.now();
+  if (rebuildTimer) clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(() => { rebuildTimer = null; void rebuildXShopNow(); }, delayMs);
+  rebuildTimer.unref?.();
+}
+export function rebuildXShopNow(): Promise<void> {
+  return rebuilding ??= (async () => {
+    let builtAt = -Infinity, ok = false;
+    try {
+      if (!await xshopStore.getState(STORE_COMPLETE_KEY)) return;
+      // A rebuild already running may have read the copy before the latest delivery: go again.
+      for (let round = 0; round < 5 && builtAt < rebuildRequestedAt; round++) {
+        builtAt = Date.parse((await snapshotCache.refreshNow(true)).lastUpdated);
+      }
+      ok = true;
+    } catch {
+      console.warn('XShop rebuild after webhook/import failed; the next delivery or refresh retries it');
+    } finally {
+      rebuilding = null;
+      if (ok && builtAt < rebuildRequestedAt && !rebuildTimer) scheduleXShopRebuild();
+    }
+  })();
+}
