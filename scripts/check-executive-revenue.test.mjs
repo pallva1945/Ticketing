@@ -440,7 +440,10 @@ test('Merchandising banner: the big figure is the books earned; XShop is an info
   assert.match(merch, /data-testid="merch-current" className="text-2xl font-bold">\{formatCurrency\(bannerRevenue\)\}/);
   assert.match(merch, /bannerRevenue \/ adjustedSeasonGoal \* 100/);
   assert.match(merch, /adjustedSeasonGoal - bannerRevenue/);
-  assert.match(merch, /XShop, same months'\)\}: \{formatCurrency\(closedMerch\.forBooks\)\}, \{t\('differs from the books by'\)\}/);
+  // XShop merchandise products only (BigQuery mapping) minus the books' arena merchandise; tick within €5.
+  assert.match(merch, /XShop merchandise, same months, less arena'\)\}: \{closedMerch\.forBooks === null \? '—' : <>\{formatCurrency\(closedMerch\.forBooks\)\}\{compareWithBooks\(merchBooks\.earned_to_date, closedMerch\.forBooks\)\.matches/);
+  assert.match(merch, /differs from the books by/);
+  assert.match(merch, /const forBooks = arena !== null && productMap \? Math\.round\(\(net - arena\) \* 100\) \/ 100 : null/);
   assert.match(merch, /Live, includes/);
   const m = corpRoute.verticals.Merchandising;
   assert.ok(m.earned_to_date / m.goal_full_year * 100 > 0);

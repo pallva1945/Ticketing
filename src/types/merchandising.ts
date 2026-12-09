@@ -19,6 +19,29 @@ export interface MerchOrder {
   feeRevenue?: number;
   unallocatedRevenue?: number;
   revenueAllocation?: 'exact' | 'order-vat' | 'order-discount' | 'unreconciled';
+  /** Server only (stripped from page responses): amounts accounting needs for the books feed. */
+  accounting?: MerchOrderAccounting;
+}
+
+/**
+ * Before refunds, after discounts, ex VAT unless named vat. `lines` follow `lineItems` by index.
+ * Refunds are dated (Rome month of the refund) and already split over the lines and shipping.
+ */
+export interface MerchOrderAccounting {
+  lines: { net: number; vat: number; discountNet: number; discountVat: number }[];
+  shippingNet: number; shippingVat: number;
+  refunds: { date: string; lines: { net: number; vat: number }[]; shippingNet: number; shippingVat: number }[];
+  /** Paid with a gift card (incl. VAT); null when the order says gift card but the amount is not in the data. */
+  giftCardPaid: number | null;
+}
+
+/** Orders XShop holds as pending payment (not sales). No customer data. */
+export interface MerchPendingOrder {
+  id: string;
+  createdAt: string;
+  sourceName: string;
+  lines: { productId: string; sku: string; title: string; quantity: number; net: number; vat: number }[];
+  shippingNet: number; shippingVat: number;
 }
 
 export interface MerchLineItem {
@@ -74,6 +97,8 @@ export interface MerchandisingData {
   complete: true;
   sourceOrderCount: number;
   excludedOrderCount: number;
+  /** Server only (stripped from page responses). */
+  pendingPayment?: MerchPendingOrder[];
   snapshotStatus?: MerchSnapshotStatus;
 }
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useCorpVerticals } from '../hooks/useCorpVerticals';
 import { HISTORICAL_TARGET_MERCH } from '../constants';
-import { closedCutoffFrom, corpVertical, formatCutoffMonth, isSeason2627, openMonthName, withinClosed } from '../utils/corpVerticals';
+import { closedCutoffFrom, compareWithBooks, corpVertical, formatCutoffMonth, isSeason2627, openMonthName, withinClosed } from '../utils/corpVerticals';
 import { useLanguage } from '../contexts/LanguageContext';
 import { ShoppingBag, Package, Users, TrendingUp, DollarSign, BarChart3, RefreshCw, AlertCircle, ChevronDown, ChevronUp, Calendar, Tag, Layers, Search, Target, X, CreditCard, Eye, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Heart, Sparkles, AlertTriangle, Gift } from 'lucide-react';
 
@@ -15,6 +15,8 @@ import { formatMerchDate } from '../utils/merchandisingDate';
 import { readMerchandisingResponse } from '../utils/merchandisingResponse';
 import { buildMerchCustomers, merchCustomerKey, normalizeMerchEmail } from '../utils/merchandisingCustomers';
 import { MERCH_FAMILIES, buildMerchFamilyRevenue, productFamily, scopeMerchOrders } from '../utils/merchandisingFamilies';
+import { COUNTED_ELSEWHERE, compileProductMap, netByTreatment, scopeOrdersToTreatment, treatmentOf } from '../utils/xshopTreatments';
+import type { XShopProductMap } from '../utils/xshopTreatments';
 import { buildGameDayMerchTable, filterMerchGameDayView, homeGamesBySeason, MERCH_GAMEDAY_VIEWS } from '../utils/merchandisingGameDay';
 import type { MerchGameDayView } from '../utils/merchandisingGameDay';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend, LineChart, Line } from 'recharts';
@@ -42,15 +44,46 @@ export const MerchandisingView: React.FC<{
   const { t, language } = useLanguage();
   const dateLocale = language === 'it' ? 'it-IT' : 'en-GB';
   const formatDate = useCallback((dateStr: string) => formatMerchDate(dateStr, language), [language]);
-  const [data, setData] = useState<MerchandisingData | null>(null);
+  const [rawData, setData] = useState<MerchandisingData | null>(null);
   const [gameDayData, setGameDayData] = useState<GameDayData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { onSnapshotChange?.(data, error); }, [data, error, onSnapshotChange]);
+  useEffect(() => { onSnapshotChange?.(rawData, error); }, [rawData, error, onSnapshotChange]);
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'customers' | 'inventory' | 'giveaways' | 'community'>('overview');
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
   
   const [selectedSeason, setSelectedSeason] = useState<string>('26/27');
+  // Luis's product split from BigQuery: in 2026/27 only `merchandise` products count as Merchandising.
+  const [productMap, setProductMap] = useState<XShopProductMap | null>(null);
+  const [productMapError, setProductMapError] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/merch/product-map').then(async response => {
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !Array.isArray(result.rules)) throw new Error('mapping');
+      if (!cancelled) { setProductMap(compileProductMap(result.rules)); setProductMapError(false); }
+    }).catch(() => { if (!cancelled) setProductMapError(true); });
+    return () => { cancelled = true; };
+  }, []);
+  const mappedSeason = isSeason2627(selectedSeason);
+  // 2026/27 analytics see merchandise products only; earlier seasons stay as they were.
+  const data = useMemo<MerchandisingData | null>(() => {
+    if (!rawData || !mappedSeason || !productMap) return rawData;
+    const inSeason = (order: MerchOrder) => isSeason2627(getMerchSeason(order.processedAt));
+    return {
+      ...rawData,
+      orders: [...rawData.orders.filter(order => !inSeason(order)),
+        ...scopeOrdersToTreatment(rawData.orders.filter(inSeason), productMap, 'merchandise')],
+      products: rawData.products.filter(product => treatmentOf(product.title, productMap) === 'merchandise'),
+    };
+  }, [rawData, mappedSeason, productMap]);
+  const mappingUnavailable = mappedSeason && !productMap;
+  // "Sold on XShop, counted elsewhere": 2026/27 sales of non-merchandise products (never in Merchandising).
+  const countedElsewhere = useMemo(() => {
+    if (!rawData || !productMap || !mappedSeason) return null;
+    const totals = netByTreatment(rawData.orders.filter(order => isMerchSale(order) && isSeason2627(getMerchSeason(order.processedAt))), productMap);
+    return COUNTED_ELSEWHERE.map(row => ({ ...row, net: totals.get(row.treatment)?.net ?? 0, units: totals.get(row.treatment)?.units ?? 0 }));
+  }, [rawData, productMap, mappedSeason]);
   const [selectedFamily, setSelectedFamily] = useState<MerchFamily | 'all'>('all');
   const selectFamily = (family: MerchFamily) => {
     setSelectedFamily(current => current === family ? 'all' : family);
@@ -264,10 +297,13 @@ export const MerchandisingView: React.FC<{
     if (!cutoff) return null;
     const sales = goalScopeOrders.filter(order => isMerchSale(order) && withinClosed(order.processedAt, cutoff));
     const net = sales.reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
-    const gameDayClosed = cutoff.periods.reduce((sum, period) => sum + (gameDayMerchByMonth[period.slice(0, 7)] || 0), 0);
+    // Arena merchandise as booked (books), so XShop merchandise − arena compares like for like.
+    const arena = corpVerticals.status === 'ok' ? corpVerticals.data.arenaMerchandise?.earned_to_date ?? null : null;
+    const gameDayClosed = arena ?? cutoff.periods.reduce((sum, period) => sum + (gameDayMerchByMonth[period.slice(0, 7)] || 0), 0);
     const deduction = excludeGameDayMerch && selectedFamily === 'all' ? gameDayClosed : 0;
-    return { revenue: Math.max(0, net - deduction), forBooks: net - gameDayClosed };
-  }, [cutoff, goalScopeOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily]);
+    const forBooks = arena !== null && productMap ? Math.round((net - arena) * 100) / 100 : null;
+    return { revenue: Math.max(0, net - deduction), forBooks };
+  }, [cutoff, goalScopeOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily, corpVerticals, productMap]);
   // Live figure for the goal banner (includes the open month), independent of the game-day view.
   const bannerLive = useMemo(() => {
     const net = goalScopeOrders.filter(isMerchSale).reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
@@ -1030,6 +1066,9 @@ export const MerchandisingView: React.FC<{
         </div>
       </div>
 
+      {mappingUnavailable && <div role="alert" data-testid="merch-mapping-alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        {productMapError ? t('The XShop product mapping could not be read: figures below include every XShop product (birthdays, Coaches Club, experiences, gift cards, tickets) and are not compared with the books.') : t('Loading the XShop product mapping…')}
+      </div>}
       {arenaInGameDay && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div role="radiogroup" aria-label={t('Game days')} data-testid="merch-gameday-view"
           className="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 p-0.5">
@@ -1166,7 +1205,9 @@ export const MerchandisingView: React.FC<{
               <span data-testid="merch-remaining" className="text-white/80">{goalUnavailable ? '—' : formatCurrency(Math.max(0, adjustedSeasonGoal - bannerRevenue))} {t('remaining')}</span>
             </div>
             {closedMerch && cutoff && merchBooks && <p data-testid="merch-goal-to-date" className="mt-2 text-xs text-white/80">
-              {t('Goal to date')}: {formatCurrency(merchBooks.goal_to_date)} · {t('XShop, same months')}: {formatCurrency(closedMerch.forBooks)}, {t('differs from the books by')} {formatCurrency(Math.abs(closedMerch.forBooks - merchBooks.earned_to_date))}
+              {t('Goal to date')}: {formatCurrency(merchBooks.goal_to_date)} · {t('XShop merchandise, same months, less arena')}: {closedMerch.forBooks === null ? '—' : <>{formatCurrency(closedMerch.forBooks)}{compareWithBooks(merchBooks.earned_to_date, closedMerch.forBooks).matches
+                ? <span data-testid="merch-books-tick" title={t('Matches the books')}> ✓ {t('matches the books')}</span>
+                : <>, {t('differs from the books by')} {formatCurrency(Math.abs(closedMerch.forBooks - merchBooks.earned_to_date))}</>}</>}
               <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>
             </p>}
             {/* Information only: the arena part is already in GameDay and is never added to Merchandising. */}
@@ -1205,6 +1246,16 @@ export const MerchandisingView: React.FC<{
                 </tbody>
               </table>
             </div> : <p className="py-6 text-center text-sm text-gray-500">{t('No game-day sales for this selection.')}</p>}
+          </div>}
+          {selectedFamily === 'all' && countedElsewhere && <div data-testid="merch-counted-elsewhere" className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
+            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Sold on XShop, counted elsewhere')}</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('Season')} {selectedSeason}, {t('excluding VAT. Not part of Merchandising or its goal.')}</p>
+            <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-800 text-sm">
+              {countedElsewhere.map(row => <li key={row.treatment} className="flex items-baseline justify-between gap-3 py-1.5">
+                <span className="text-gray-700 dark:text-gray-200">{t(row.label)} <span className="text-xs text-gray-500 dark:text-gray-400">→ {t(row.countsIn)}</span></span>
+                <span className="whitespace-nowrap text-gray-800 dark:text-gray-100">{formatCurrency(row.net)}</span>
+              </li>)}
+            </ul>
           </div>}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">

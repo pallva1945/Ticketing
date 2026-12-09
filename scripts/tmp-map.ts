@@ -1,0 +1,11 @@
+import { getBigQueryClient } from '../src/services/bigQueryService';
+const bq = getBigQueryClient();
+const q = async (query: string) => (await bq.query({ location: 'EU', query }))[0];
+console.log(JSON.stringify(await q("SELECT * FROM `ticketing-migration.finance.xshop_product_map`"), null, 0));
+const [v] = await bq.dataset('finance').table('xshop_products_mapped').getMetadata();
+console.log(v.view?.query);
+console.log(JSON.stringify(await q("SELECT treatment, CAST(SUM(net_revenue) AS STRING) n, COUNT(*) c FROM `ticketing-migration.finance.xshop_products_mapped` GROUP BY 1 ORDER BY 1")));
+console.log(JSON.stringify(await q("SELECT treatment, CAST(SUM(net_revenue) AS STRING) n, CAST(SUM(gameday_tagged_net) AS STRING) g FROM `ticketing-migration.finance.xshop_products_mapped` WHERE period <= '2026-11-01' GROUP BY 1 ORDER BY 1")));
+const [t] = await bq.dataset('finance').table('xshop_product_map').getMetadata();
+console.log(JSON.stringify(t.schema));
+process.exit(0);

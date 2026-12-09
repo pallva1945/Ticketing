@@ -1,5 +1,5 @@
 import type { MerchandisingData } from '../src/types/merchandising';
-import { isRecognizedOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
+import { isRecognizedOrder, isPendingPaymentOrder, mapPendingOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
 import { createXShopSnapshotCache } from './xshopSnapshotCache';
 import { xshopSnapshotStore } from './xshopSnapshotStore';
 import { syncXShopSalesMonthly } from './xshopSalesMonthly';
@@ -104,6 +104,7 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   ));
   const snapshot: MerchandisingData = {
     orders, products, customers: mapXShopCustomers(rawCustomers, orders),
+    pendingPayment: rawOrders.filter(isPendingPaymentOrder).map(mapPendingOrder),
     lastUpdated: new Date().toISOString(), source: 'XShop', complete: true,
     sourceOrderCount: rawOrders.length, excludedOrderCount: rawOrders.length - orders.length,
   };
@@ -114,7 +115,7 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
 
 // Every committed refresh also writes the monthly totals for the books (finance.xshop_sales_monthly).
 const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore, undefined, undefined, undefined, undefined,
-  snapshot => syncXShopSalesMonthly(snapshot.orders, snapshot.products));
+  snapshot => syncXShopSalesMonthly(snapshot.orders, snapshot.products, snapshot.pendingPayment));
 export const loadXShopData = snapshotCache.load;
 export const clearXShopCache = snapshotCache.clear;
 export const getXShopCacheStatus = snapshotCache.status;

@@ -26,17 +26,22 @@ test('one row per month × product × channel; net ex VAT/shipping/fees; arena =
   ];
   const rows = summariseXShopMonthly(orders, products, new Set(['2026-09-19']), new Date('2026-12-09T10:00:00Z'));
   assert.deepEqual(feedPeriods(new Date('2026-12-09T10:00:00Z')), ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']);
-  const key = r => `${r.period}|${r.product_id}|${r.channel}`;
+  const key = r => `${r.period}|${r.row_type === 'product' ? r.product_id : r.row_type}|${r.channel}`;
   const byKey = Object.fromEntries(rows.map(r => [key(r), r]));
-  assert.deepEqual(byKey['2026-08-01|10|online'], { period: '2026-08-01', product_family: 'Apparel', product_id: '10', product_name: 'Felpa PV - L', sku: 'F-L', units: 2, net_revenue: 100, gameday_tagged_net: 0, channel: 'online' });
+  const original = r => ({ period: r.period, product_family: r.product_family, product_id: r.product_id, product_name: r.product_name, sku: r.sku, units: r.units, net_revenue: r.net_revenue, gameday_tagged_net: r.gameday_tagged_net, channel: r.channel });
+  assert.deepEqual(original(byKey['2026-08-01|10|online']), { period: '2026-08-01', product_family: 'Apparel', product_id: '10', product_name: 'Felpa PV - L', sku: 'F-L', units: 2, net_revenue: 100, gameday_tagged_net: 0, channel: 'online' });
+  assert.deepEqual([byKey['2026-08-01|shipping|online'].product_family, byKey['2026-08-01|shipping|online'].net_revenue, byKey['2026-08-01|shipping|online'].shipping_net], ['Shipping', 0, 10]);
   assert.deepEqual([byKey['2026-09-01|10|POS'].units, byKey['2026-09-01|10|POS'].net_revenue, byKey['2026-09-01|10|POS'].gameday_tagged_net], [2, 100, 50]);
   assert.equal(byKey['2026-09-01|20|POS'].product_family, 'Experiences & Services');
   assert.equal(byKey['2026-09-01|20|POS'].gameday_tagged_net, 200);
   assert.equal(byKey['2026-09-01|10|online'].gameday_tagged_net, 0, 'online orders on a game day are not arena sales');
   assert.deepEqual([byKey['2026-09-01||imported'].product_name, byKey['2026-09-01||imported'].product_family, byKey['2026-09-01||imported'].net_revenue], [UNSPLIT_PRODUCT_NAME, 'Unclassified', 30]);
-  assert.equal(rows.length, 5);
+  assert.equal(rows.filter(r => r.row_type === 'product').length, 5);
+  assert.equal(rows.filter(r => r.row_type === 'product').reduce((s, r) => s + r.net_revenue, 0), 480, 'product rows carry all net revenue');
+  assert.ok(rows.filter(r => r.row_type !== 'product').every(r => r.net_revenue === 0 && r.gameday_tagged_net === 0), 'new rows never change existing sums');
   assert.doesNotMatch(JSON.stringify(rows), /Mario|m@x\.it/);
-  for (const r of rows) assert.deepEqual(Object.keys(r).sort(), ['channel', 'gameday_tagged_net', 'net_revenue', 'period', 'product_family', 'product_id', 'product_name', 'sku', 'units']);
+  const ORIGINAL = ['channel', 'gameday_tagged_net', 'net_revenue', 'period', 'product_family', 'product_id', 'product_name', 'sku', 'units'];
+  for (const r of rows) for (const k of ORIGINAL) assert.ok(k in r, k);
 });
 
 test('every committed refresh (scheduled or button) runs the monthly write; a failed refresh does not', async () => {

@@ -2653,8 +2653,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       return {
           ticketing: data.length ? sum(tixGames.map(game => game.totalRevenue)) : null,
           gameday: gameDayData.length ? sum(gdGames.map(game => game.totalRevenue - game.tixRevenue)) : null,
-          merchandising: merchByMonth
-              ? sum([...closed].map(period => merchByMonth[period] || 0)) - sum(gdGames.map(game => game.merchRevenue || 0))
+          // Merchandise products only (Luis's mapping, applied by the server) minus the books' arena merchandise.
+          merchandising: merchByMonth && corpVerticals.data.arenaMerchandise
+              ? Math.round((sum([...closed].map(period => merchByMonth[period] || 0)) - corpVerticals.data.arenaMerchandise.earned_to_date) * 100) / 100
               : null,
       };
   }, [corpVerticals, playedTicketingData, gameDayData, performanceDay, data.length, merchByMonth]);

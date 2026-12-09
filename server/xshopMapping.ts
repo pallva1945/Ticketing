@@ -1,4 +1,4 @@
-import type { MerchOrder, MerchProduct, MerchCustomer } from '../src/types/merchandising';
+import type { MerchOrder, MerchOrderAccounting, MerchPendingOrder, MerchProduct, MerchCustomer } from '../src/types/merchandising';
 import { classifyMerchFamily } from '../src/utils/merchandisingFamilies';
 import { normalizeImportedLineTax, normalizeOrderDiscounts, allocateMoney } from './xshopLineTax';
 import { buildMerchCustomers } from '../src/utils/merchandisingCustomers';
@@ -112,6 +112,7 @@ export function mapXShopOrder(order: Row, refunds: Row[] = []): MerchOrder {
     unallocatedRevenue = money(totalPrice - totalTax);
   }
   const tags = meta(order, '_shopify_order_tags') || meta(order, '_shopify_tags') || meta(order, 'tags') || '';
+  const accounting = orderAccounting(order, refunds, normalized.allocated, fullyRefunded);
   return {
     id: String(order.id),
     orderNumber: String(meta(order, '_shopify_order_number') || order.number || order.id).replace(/^#/, ''),
@@ -127,7 +128,91 @@ export function mapXShopOrder(order: Row, refunds: Row[] = []): MerchOrder {
     fulfillmentStatus: order.status === 'completed' ? 'fulfilled' : 'unfulfilled',
     sourceName: String(order.created_via || 'woocommerce'),
     tags: Array.isArray(tags) ? tags.join(', ') : String(tags),
-    shippingRevenue, feeRevenue, unallocatedRevenue, revenueAllocation,
+    shippingRevenue, feeRevenue, unallocatedRevenue, revenueAllocation, accounting,
+  };
+}
+
+/**
+ * What accounting needs per order (books feed): line and shipping amounts before refunds (after
+ * discounts), the discounts given, each refund with its own date split over lines and shipping,
+ * and the part paid with a gift card. `order` and `refunds` are already normalized.
+ */
+function orderAccounting(order: Row, refunds: Row[], importedTaxAllocated: boolean, fullyRefunded: boolean): MerchOrderAccounting {
+  const items: Row[] = order.line_items || [];
+  const lines = items.map(li => {
+    const net = money(amount(li.total)), vat = money(amount(li.total_tax));
+    let discountNet: number, discountVat: number;
+    if (importedTaxAllocated) {
+      // Imported prices include VAT: the subtotal is gross, the normalized total is net.
+      const discountGross = Math.max(0, amount(li.subtotal) - net - vat);
+      discountNet = net + vat > 0 ? money(discountGross * net / (net + vat)) : 0;
+      discountVat = money(discountGross - discountNet);
+    } else {
+      discountNet = money(Math.max(0, amount(li.subtotal) - net));
+      discountVat = money(Math.max(0, amount(li.subtotal_tax) - vat));
+    }
+    return { net, vat, discountNet, discountVat };
+  });
+  const shippingNet = money(amount(order.shipping_total)), shippingVat = money(amount(order.shipping_tax));
+  const refundedId = (row: Row) => Number((row.meta_data || []).find((m: Row) => m.key === '_refunded_item_id')?.value);
+  const datedRefunds = refunds.map(refund => {
+    const rows = [...(refund.line_items || []), ...(refund.shipping_lines || []), ...(refund.fee_lines || [])];
+    const date = isoDate(refund.date_created_gmt || order.date_modified_gmt);
+    if (rows.length) {
+      return {
+        date,
+        lines: items.map(li => {
+          const matched = (refund.line_items || []).filter((row: Row) => refundedId(row) === Number(li.id));
+          return { net: money(matched.reduce((s: number, r: Row) => s + Math.abs(amount(r.total)), 0)),
+            vat: money(matched.reduce((s: number, r: Row) => s + Math.abs(amount(r.total_tax)), 0)) };
+        }),
+        shippingNet: money((refund.shipping_lines || []).reduce((s: number, r: Row) => s + Math.abs(amount(r.total)), 0)),
+        shippingVat: money((refund.shipping_lines || []).reduce((s: number, r: Row) => s + Math.abs(amount(r.total_tax)), 0)),
+      };
+    }
+    // A refund of an amount only: split it over the lines and shipping by their gross value.
+    return splitRefund(date, Math.abs(amount(refund.amount ?? refund.total)), lines, shippingNet, shippingVat);
+  });
+  if (fullyRefunded && !refunds.length) {
+    const gross = lines.reduce((s, l) => s + l.net + l.vat, 0) + shippingNet + shippingVat;
+    datedRefunds.push(splitRefund(isoDate(order.date_modified_gmt || order.date_created_gmt), gross, lines, shippingNet, shippingVat));
+  }
+  // A gift card reduces the order total below its lines and shipping (PW Gift Cards). Imported
+  // Shopify orders only name it in the payment method, without the amount.
+  const fees = (order.fee_lines || []).reduce((s: number, r: Row) => s + amount(r.total) + amount(r.total_tax), 0);
+  const components = lines.reduce((s, l) => s + l.net + l.vat, 0) + shippingNet + shippingVat + fees;
+  const shortfall = money(components - amount(order.total));
+  const giftCardPaid = order.created_via === 'shopify-import'
+    ? /gift.?card/i.test(String(order.payment_method_title || '')) ? null : 0
+    : shortfall > 0.02 ? shortfall : 0;
+  return { lines, shippingNet, shippingVat, refunds: datedRefunds, giftCardPaid };
+}
+
+function splitRefund(date: string, gross: number, lines: MerchOrderAccounting['lines'], shippingNet: number, shippingVat: number) {
+  const parts = [...lines.map(l => ({ net: l.net, vat: l.vat })), { net: shippingNet, vat: shippingVat }];
+  const shares = allocateMoney(gross, parts.map(p => p.net + p.vat));
+  const split = parts.map((p, i) => {
+    const net = p.net + p.vat > 0 ? money(shares[i] * p.net / (p.net + p.vat)) : 0;
+    return { net, vat: money(shares[i] - net) };
+  });
+  const shipping = split.pop()!;
+  return { date, lines: split, shippingNet: shipping.net, shippingVat: shipping.vat };
+}
+
+/** Orders waiting for payment (XShop status pending / on-hold): reported, never counted as sales. */
+export function isPendingPaymentOrder(order: Row): boolean {
+  return ['pending', 'on-hold'].includes(order.status) && !order.date_paid_gmt;
+}
+
+export function mapPendingOrder(order: Row): MerchPendingOrder {
+  const normalized = normalizeImportedLineTax(order, []).order;
+  return {
+    id: String(order.id), createdAt: isoDate(order.date_created_gmt), sourceName: String(order.created_via || 'woocommerce'),
+    lines: (normalized.line_items || []).map((li: Row) => ({
+      productId: String(li.product_id || ''), sku: String(li.sku || ''), title: String(li.name || ''),
+      quantity: amount(li.quantity), net: money(amount(li.total)), vat: money(amount(li.total_tax)),
+    })),
+    shippingNet: money(amount(normalized.shipping_total)), shippingVat: money(amount(normalized.shipping_tax)),
   };
 }
 
