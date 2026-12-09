@@ -2,7 +2,7 @@ import type express from 'express';
 import { authenticateUser } from './adminRoutes';
 import { loadXShopData, getXShopRefreshHistory, xshopStore, scheduleXShopRebuild } from './xshopApi';
 import { monthlyControl } from './xshopBigQuery';
-import { importXShopOrders } from './xshopImport';
+import { importXShopRecords } from './xshopImport';
 import { API_SYNCED_THROUGH_KEY, STORE_COMPLETE_KEY } from './xshopStore';
 import { getMerchSeason, isMerchSale } from '../src/types/merchandising';
 import { periodOf } from '../src/utils/corpVerticals';
@@ -54,6 +54,7 @@ export function registerXShopRoutes(app: express.Application) {
       res.json({
         success: true, webhookConfigured: !!process.env.XSHOP_WEBHOOK_SECRET, canImport: user.role === 'admin',
         lastOrder, deliveries7d: deliveries, storedOrders: counts.orders, awaitingBigQuery: counts.dirty,
+        storedCustomers: counts.customers, storedProducts: counts.products, storedCoupons: counts.coupons, storedGiftCards: counts.giftCards,
         historyComplete: complete, lastApiRefresh: apiSync, monthly, monthlyError,
       });
     } catch {
@@ -72,15 +73,16 @@ export function registerXShopRoutes(app: express.Application) {
       res.status(403).json({ success: false, message: 'Admin access required' });
       return;
     }
-    const orders = Array.isArray(req.body) ? req.body : req.body?.orders;
-    if (!Array.isArray(orders) || orders.length > 2000) {
-      res.status(400).json({ success: false, message: 'Send { orders: [...] } with at most 2000 orders per request' });
+    const body = Array.isArray(req.body) ? { records: req.body } : req.body ?? {};
+    const lists = ['records', 'orders', 'customers', 'products', 'coupons', 'giftCards', 'gift_cards'].map(key => body[key]).filter(list => list !== undefined);
+    if (!lists.length || lists.some(list => !Array.isArray(list)) || lists.reduce((sum, list) => sum + list.length, 0) > 2000) {
+      res.status(400).json({ success: false, message: 'Send { records | orders | customers | products | coupons | giftCards: [...] } with at most 2000 records per request' });
       return;
     }
     try {
-      const summary = await importXShopOrders(xshopStore, orders, Array.isArray(req.body?.products) ? req.body.products : []);
-      if (req.body?.final === true) await xshopStore.setState(STORE_COMPLETE_KEY, new Date().toISOString());
-      if (summary.stored || req.body?.final === true) scheduleXShopRebuild(1000);
+      const summary = await importXShopRecords(xshopStore, body);
+      if (body.final === true) await xshopStore.setState(STORE_COMPLETE_KEY, new Date().toISOString());
+      if (summary.stored || body.final === true) scheduleXShopRebuild(1000);
       res.json({ success: true, ...summary });
     } catch {
       res.status(500).json({ success: false, message: 'The import could not be saved' });

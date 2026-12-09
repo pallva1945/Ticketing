@@ -31,4 +31,4 @@
 - [Corporate goals from the books](corp-books-goals.md) — 26/27 goals/earned from corp_screen_monthly; goal and actual always cover the same closed months.
 - [XShop monthly feed for the books](xshop-books-feed.md) — books read XShop monthly sales per product (not only merch); no arena tag exists, arena = till orders on home game dates.
 - [XShop product mapping](xshop-product-mapping.md) — feed rows must hold one product for the BigQuery mapping; books follow feed changes only after Luis rebuilds.
-- [XShop webhooks instead of polling](xshop-webhooks.md) — XShop pushes orders; prod needs the export import before serving; webhook refunds are amount-only.
+- [XShop webhooks instead of polling](xshop-webhooks.md) — XShop pushes orders; all data incl. customers goes to ticketing_migration; finance stays PII-free.

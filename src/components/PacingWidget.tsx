@@ -80,7 +80,14 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
   const projectedRevenue = inPlay && pacePct !== null
     ? Math.round(inPlay.inPlayTarget * (1 + pacePct / 100) * 100) / 100
     : suppliedProjection ?? (currentRevenue / gamesPlayed) * totalGamesInSeason;
-  const qualify = inPlay?.ifQualify ? <p data-testid="if-qualify" className="mt-1 text-[10px] text-slate-500">{t('If we qualify')}: + {currency(inPlay.ifQualify)}</p> : null;
+  const qualifyText = inPlay?.ifQualify ? <span data-testid="if-qualify" className="text-slate-500">{t('If we qualify')}: + {currency(inPlay.ifQualify)}</span> : null;
+  // The phase list and the qualification upside sit behind one closed line, to keep the card short.
+  const breakdown = phaseGoals
+    ? <details className="mt-2 text-[10px] text-slate-500">
+        <summary className="cursor-pointer select-none hover:text-slate-300">{t('Goal by phase')}{qualifyText && <> · {qualifyText}</>}</summary>
+        {phaseGoals}
+      </details>
+    : qualifyText && <p className="mt-1 text-[10px]">{qualifyText}</p>;
   const projectedProgress = Math.min((projectedRevenue / seasonTarget) * 100, 100);
   
   const isOnTrack = projectedRevenue >= seasonTarget;
@@ -101,7 +108,7 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
              <span className="text-2xl font-bold text-white">{currency(currentRevenue)}</span>
              <span className="text-sm text-slate-400">/ {currency(seasonTarget)}</span>
           </div>
-          {pacePct !== null && <p className={`mt-0.5 text-[10px] font-semibold ${pacePct >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t('YTD Pace')}: {pacePct >= 0 ? '+' : ''}{pacePct.toFixed(1)}%</p>}
+          {pacePct !== null && Math.abs(pacePct - (forecast.percent ?? Number.NaN)) >= 0.05 && <p className={`mt-0.5 text-[10px] font-semibold ${pacePct >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t('YTD Pace')}: {pacePct >= 0 ? '+' : ''}{pacePct.toFixed(1)}%</p>}
         </div>
         <div className={`ml-auto px-2 py-1 rounded text-right border ${isOnTrack ? 'bg-green-500/20 border-green-500 text-green-400' : 'bg-red-500/20 border-red-500 text-red-400'}`}>
             <p className="text-[9px] font-bold uppercase">{t('Forecast vs Target')}</p>
@@ -126,13 +133,13 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
       </div>
 
       <div className="flex justify-between items-center text-[10px] font-medium z-10">
-         <span className="text-slate-400">{gamesPlayed} / {totalGamesInSeason} Games Played</span>
+         <span className="text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}{cutoffLabel ? <span className="text-slate-500"> · {t('through')} {cutoffLabel}</span> : null}</span>
          <span className={`${isOnTrack ? 'text-green-400' : 'text-red-400'} flex items-center gap-1`}>
             {isOnTrack ? <TrendingUp size={12} /> : <AlertTriangle size={12} />}
             {variance >= 0 ? '+' : '-'}€{(Math.abs(variance)/1000).toFixed(0)}k {t('vs season target')}
          </span>
       </div>
-      {qualify}{cutoff}{live}{phaseGoals}
+      {live}{breakdown}
     </div>
   );
 };

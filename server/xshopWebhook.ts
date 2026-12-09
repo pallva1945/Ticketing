@@ -13,6 +13,8 @@ export const XSHOP_WEBHOOK_MAX_BYTES = 2 * 1024 * 1024;
 export const XSHOP_WEBHOOK_RATE = { windowMs: 60_000, max: 300 };
 const ORDER_TOPICS = new Set(['order.created', 'order.updated', 'order.restored', 'order.deleted']);
 const PRODUCT_TOPICS = new Set(['product.created', 'product.updated', 'product.restored', 'product.deleted']);
+const CUSTOMER_TOPICS = new Set(['customer.created', 'customer.updated', 'customer.deleted']);
+const COUPON_TOPICS = new Set(['coupon.created', 'coupon.updated', 'coupon.restored', 'coupon.deleted']);
 
 export function xshopSignatureValid(rawBody: Buffer, signature: string | undefined, secret: string): boolean {
   if (!signature) return false;
@@ -58,7 +60,15 @@ export async function applyXShopDelivery(store: XShopStore, topic: string, paylo
   }
   if (PRODUCT_TOPICS.has(topic)) {
     const id = Number(payload?.id);
-    const outcome = topic === 'product.deleted' ? await store.deleteProduct(id) : await store.upsertProduct(payload);
+    const outcome = topic === 'product.deleted' ? await store.deleteProduct(id) : await store.upsertProduct(payload, null, topic === 'product.restored');
+    return { result: 'processed', detail: outcome, changed: outcome === 'stored' };
+  }
+  if (CUSTOMER_TOPICS.has(topic)) {
+    const outcome = topic === 'customer.deleted' ? await store.deleteCustomer(Number(payload?.id)) : await store.upsertCustomer(payload, 'webhook');
+    return { result: 'processed', detail: outcome, changed: outcome === 'stored' };
+  }
+  if (COUPON_TOPICS.has(topic)) {
+    const outcome = topic === 'coupon.deleted' ? await store.deleteCoupon(Number(payload?.id)) : await store.upsertCoupon(payload, 'webhook', topic === 'coupon.restored');
     return { result: 'processed', detail: outcome, changed: outcome === 'stored' };
   }
   return { result: 'ignored', detail: 'topic not used', changed: false };

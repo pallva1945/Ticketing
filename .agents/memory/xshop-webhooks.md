@@ -9,3 +9,6 @@ XShop's bot protection blocks the published app's API calls and XShop will not w
 - Webhook payloads carry refund ids/amounts only: refunds are dated at first receipt and split by value; do not claim exact refund dates for webhook-only orders.
 - BigQuery xshop tables are shared by dev and prod; never let an older version overwrite a newer one.
 - Public URL for XShop comes from the deployment info (custom domain), never built by hand.
+- 2026-12-09, user correction: Luis needs ALL XShop data incl. customers in BigQuery `ticketing_migration` (earlier "no personal data in BQ" is superseded). Finance stays PII-free (finance order tables are now views over the club tables).
+  **Why:** the user said excluding personal data was a mistake. Still never send to BQ: login tokens, card/payment secrets, order keys; never to the AI chat; never in logs.
+- Gift-card codes/balances and loyalty balances have no XShop API; only the export (if XShop provides it) can bring them.

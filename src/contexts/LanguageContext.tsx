@@ -49,6 +49,7 @@ const translations: Record<string, Record<Language, string>> = {
   'In-play target × (1 + YTD pace)': { en: 'In-play target × (1 + YTD pace)', it: 'Obiettivo in gioco × (1 + andamento da inizio stagione)' },
   'of the Ticketing projection': { en: 'of the Ticketing projection', it: 'della previsione Ticketing' },
   'If we qualify': { en: 'If we qualify', it: 'Se ci qualifichiamo' },
+  'Goal by phase': { en: 'Goal by phase', it: 'Obiettivo per fase' },
   'Goal applies to Total view': { en: 'Goal applies to Total view', it: "L'obiettivo vale per la vista Totale" },
   'Target in play': { en: 'Target in play', it: 'Obiettivo in gioco' },
   'Net excl. Tix': { en: 'Net excl. Tix', it: 'Netto escl. Biglietti' },

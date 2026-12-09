@@ -53,7 +53,8 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
   const filters: Record<string, string> = since ? { modified_after: wooGmt(new Date(Date.parse(since) - OVERLAP_MS).toISOString()), dates_are_gmt: 'true' } : {};
   const rawOrders = await fetchAllXShop('orders', fetchXShopAPI, signal, filters);
   const rawProducts = await fetchAllXShop('products', fetchXShopAPI, signal, filters);
-  const rawCustomers = await fetchAllXShop('customers', fetchXShopAPI, signal);
+  const rawCustomers = await fetchAllXShop('customers', fetchXShopAPI, signal, { role: 'all' });
+  const rawCoupons = await fetchAllXShop('coupons', fetchXShopAPI, signal);
   const refunds = new Map((await mapConcurrent(rawOrders.filter(order => order.refunds?.length), 3, async order => ({
     id: order.id, refunds: await fetchAllXShop(`orders/${order.id}/refunds`, fetchXShopAPI, signal),
   }))).map(row => [row.id, row.refunds]));
@@ -69,7 +70,21 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
   for (const product of rawProducts) {
     if (await store.upsertProduct(product, product.type === 'variable' ? variations.get(product.id) ?? [] : []) === 'stored') changed++;
   }
-  await store.replaceCustomers(rawCustomers);
+  // Customers and coupons have no modified filter in the API: always read in full.
+  for (const customer of rawCustomers) {
+    if (await store.upsertCustomer(customer, 'api') === 'stored') changed++;
+  }
+  for (const coupon of rawCoupons) {
+    if (await store.upsertCoupon(coupon, 'api') === 'stored') changed++;
+  }
+  const customerIds = new Set(rawCustomers.map(row => Number(row.id)));
+  for (const customer of await store.loadCustomers()) {
+    if (!customerIds.has(Number(customer.id))) await store.deleteCustomer(Number(customer.id));
+  }
+  const couponIds = new Set(rawCoupons.map(row => Number(row.id)));
+  for (const coupon of await store.loadCoupons()) {
+    if (!couponIds.has(Number(coupon.id))) await store.deleteCoupon(Number(coupon.id));
+  }
   if (!since) {
     // A full read is the whole shop: orders and products it no longer has were deleted in XShop.
     const orderIds = new Set(rawOrders.map(order => Number(order.id)));
@@ -83,6 +98,6 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
     await store.setState(STORE_COMPLETE_KEY, receivedAt);
   }
   await store.setState(API_SYNCED_THROUGH_KEY, receivedAt);
-  console.log(`XShop ${since ? 'incremental' : 'full'} API refresh: ${rawOrders.length} orders and ${rawProducts.length} products read, ${changed} changed`);
+  console.log(`XShop ${since ? 'incremental' : 'full'} API refresh: ${rawOrders.length} orders, ${rawProducts.length} products, ${rawCustomers.length} customers and ${rawCoupons.length} coupons read, ${changed} changed`);
   return { full: !since, orders: rawOrders.length, products: rawProducts.length, changed };
 }

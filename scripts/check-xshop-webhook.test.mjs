@@ -6,8 +6,9 @@ import { pool } from '../server/db.ts';
 import { createXShopStore } from '../server/xshopStore.ts';
 import { registerXShopWebhook, xshopSignatureValid, createRateLimit } from '../server/xshopWebhook.ts';
 import { buildSnapshotFromStore } from '../server/xshopSync.ts';
-import { importXShopOrders } from '../server/xshopImport.ts';
-import { bigQueryRows } from '../server/xshopBigQuery.ts';
+import { importXShopRecords, classifyXShopRecord } from '../server/xshopImport.ts';
+import { bigQueryRows, customerRow, couponRow, productRow, redactXShop } from '../server/xshopBigQuery.ts';
+import { FINANCE_ORDER_VIEW_COLUMNS, FINANCE_LINE_VIEW_COLUMNS, ORDER_COLS } from '../server/xshopBigQuerySchema.ts';
 import { aggregateXShopMonthly, summariseXShopMonthly, feedPeriods } from '../server/xshopSalesMonthly.ts';
 
 // Real Postgres, throw-away tables (dropped at the end); no BigQuery or XShop calls.
@@ -120,13 +121,23 @@ test('order.deleted removes the order; order.restored brings it back', async () 
   assert.equal((await store.loadOrders()).length, 1);
 });
 
-test('BigQuery rows carry no personal data and their lines add up to the feed', async () => {
+test('club BigQuery rows keep customer data, drop payment secrets; finance views carry no personal data; lines add up to the feed', async () => {
   const snapshot = await buildSnapshotFromStore(store);
   const [stored] = await store.loadOrders();
-  const { order: row, lines } = bigQueryRows(stored.payload, stored.source, '2026-11-01T00:00:00.000Z', snapshot.orders[0], null, new Set(), () => ({ family: 'Apparel', title: '' }));
+  const payload = { ...stored.payload, customer_id: 55, order_key: 'wc_order_SECRETKEY', payment_url: 'https://pay/SECRET',
+    meta_data: [{ key: '_ypts_points', value: '12' }, { key: '_xpay_alias', value: 'CARDALIAS' }, { key: '_xpay_scadenza_pan', value: '2912' }] };
+  const { order: row, lines } = bigQueryRows(payload, stored.source, '2026-11-01T00:00:00.000Z', snapshot.orders[0], null, new Set(), () => ({ family: 'Apparel', title: '' }));
+  assert.equal(row.customer_id, 55);
+  assert.equal(row.customer_email, 'Mario@Example.it');
+  assert.equal(row.customer_last_name, 'Rossi');
+  assert.equal(row.loyalty_points, '12.00');
   const text = JSON.stringify({ row, lines });
-  for (const personal of ['Mario', 'Rossi', 'mario@example.it', 'Mario@Example.it', '333']) assert.ok(!text.includes(personal), personal);
+  for (const secret of ['SECRETKEY', 'pay/SECRET', 'CARDALIAS', '2912']) assert.ok(!text.includes(secret), secret);
   assert.match(row.customer_hash, /^[0-9a-f]{32}$/);
+  const personal = ['customer_id', 'customer_email', 'customer_first_name', 'customer_last_name', 'customer_phone', 'customer_company', 'billing_vat_number',
+    'billing', 'shipping', 'billing_city', 'billing_postcode', 'customer_note', 'customer_ip_address', 'customer_user_agent', 'meta_data', 'payload', 'line_items', 'refunds', 'fan_membership'];
+  for (const column of [...FINANCE_ORDER_VIEW_COLUMNS, ...FINANCE_LINE_VIEW_COLUMNS]) assert.ok(!personal.includes(column), `finance view exposes ${column}`);
+  for (const column of FINANCE_ORDER_VIEW_COLUMNS) assert.ok(ORDER_COLS.some(col => col.name === column), `finance view column ${column} exists`);
   const periods = new Set(feedPeriods(new Date('2026-12-09T10:00:00Z')));
   const contributions = lines.filter(line => line.kind !== 'info').map(line => ({ ...line, name: line.product_name, order_day: null,
     ...Object.fromEntries(Object.entries(line).filter(([key]) => /net|vat|paid/.test(key) && key !== 'pending').map(([key, value]) => [key, Number(value)])) }));
@@ -142,13 +153,66 @@ test('history import is idempotent, never overwrites a newer webhook version and
     order({ id: 9002, number: '9002', refunds: [{ id: 88, total: '-12.20', date_created_gmt: '2026-10-20T08:00:00', line_items: [], shipping_lines: [], amount: '12.20' }] }),
     { id: 'x' },
   ];
-  const first = await importXShopOrders(store, exported);
+  const first = await importXShopRecords(store, { orders: exported });
   assert.deepEqual([first.stored, first.stale, first.invalid], [1, 1, 1]);
-  const second = await importXShopOrders(store, exported);
+  const second = await importXShopRecords(store, { orders: exported });
   assert.deepEqual([second.stored, second.unchanged, second.stale], [0, 1, 1]);
   const snapshot = await buildSnapshotFromStore(store);
   assert.equal(snapshot.orders.find(o => o.id === '9001').financialStatus, 'paid');
   assert.equal(snapshot.orders.find(o => o.id === '9002').accounting.refunds[0].date, '2026-10-20T08:00:00.000Z');
+});
+
+const customer = over => ({ id: 501, email: 'anna@example.it', first_name: 'Anna', last_name: 'Bianchi', role: 'customer', username: 'anna',
+  date_created_gmt: '2026-01-02T10:00:00', date_modified_gmt: '2026-10-01T10:00:00', billing: { phone: '3401234', city: 'Varese' }, shipping: {},
+  is_paying_customer: true, meta_data: [{ key: 'xshop_sso_consenso_comunicazione', value: '1' }, { key: 'xshop_sso_access_token', value: 'TOKEN123' },
+    { key: 'xshop_sso_refresh_token', value: 'REFRESH123' }, { key: 'xshop_sso_last_claims', value: { sub: 'CLAIMS1' } }, { key: 'xshop_sso_birthdate', value: '1990-05-01' }], ...over });
+const coupon = over => ({ id: 701, code: 'pv10', discount_type: 'percent', amount: '10.00', date_created_gmt: '2026-09-01T10:00:00',
+  date_modified_gmt: '2026-09-01T10:00:00', usage_count: 3, meta_data: [], ...over });
+
+test('customer and coupon webhooks: latest wins, deletes are tombstones', async () => {
+  assert.equal(await deliver('customer.created', customer(), { deliveryId: 'c-1' }), 200);
+  assert.equal(await deliver('customer.updated', customer({ last_name: 'Old', date_modified_gmt: '2026-09-01T10:00:00' }), { deliveryId: 'c-old' }), 200);
+  assert.equal((await deliveries()).at(-1).detail, 'stale');
+  assert.equal((await store.loadCustomers())[0].last_name, 'Bianchi');
+  assert.equal(await deliver('coupon.created', coupon(), { deliveryId: 'k-1' }), 200);
+  assert.equal(await deliver('coupon.updated', coupon({ usage_count: 4, date_modified_gmt: '2026-09-02T10:00:00' }), { deliveryId: 'k-2' }), 200);
+  assert.equal((await store.loadCoupons())[0].usage_count, 4);
+  const dirty = await store.dirtyRecords('customers');
+  assert.equal(dirty.length, 1);
+  const row = customerRow(dirty[0].payload, dirty[0].deleted, dirty[0].modifiedAt);
+  assert.equal(row.email, 'anna@example.it');
+  assert.equal(row.consent_marketing, '1');
+  assert.equal(row.birthdate, '1990-05-01');
+  assert.ok(!JSON.stringify(row).includes('TOKEN123') && !JSON.stringify(row).includes('REFRESH123') && !JSON.stringify(row).includes('CLAIMS1'), 'login tokens never leave Postgres');
+  await store.markRecordsSynced('customers', dirty);
+  assert.equal((await store.dirtyRecords('customers')).length, 0);
+  assert.equal(await deliver('customer.deleted', { id: 501 }, { deliveryId: 'c-del' }), 200);
+  assert.equal(await deliver('coupon.deleted', { id: 701 }, { deliveryId: 'k-del' }), 200);
+  assert.equal((await store.loadCustomers()).length, 0);
+  assert.equal((await store.loadCoupons()).length, 0);
+  const [deleted] = await store.dirtyRecords('customers');
+  assert.equal(deleted.deleted, true);
+  assert.equal(couponRow(coupon(), false, '2026-09-01T10:00:00.000Z').code, 'pv10');
+  const log = (await pool.query(`SELECT payload IS NOT NULL AS has_payload FROM ${store.tables.deliveries} WHERE delivery_id LIKE 'c-%'`)).rows;
+  assert.ok(log.every(row => !row.has_payload), 'customer payloads dropped from the delivery log');
+});
+
+test('history import recognises orders, customers, products, coupons and gift cards in one WooCommerce v3 list', async () => {
+  const product = { id: 801, name: 'Felpa', type: 'variable', sku: 'F', price: '50', permalink: 'x', date_modified_gmt: '2026-09-01T10:00:00',
+    categories: [{ name: 'Apparel' }], tags: [{ name: 'new' }], images: [], variations: [802],
+    variations_detail: [{ id: 802, sku: 'F-L', price: '50', stock_quantity: 3, attributes: [{ option: 'L' }] }] };
+  const records = [customer({ id: 502, date_modified_gmt: '2026-11-01T10:00:00' }), coupon({ id: 702 }), product,
+    { number: 'GC-1', balance: '20.00', amount: '50.00', expiration_date: '2027-12-31' }, { foo: 1 }];
+  assert.deepEqual(records.map(classifyXShopRecord), ['customers', 'coupons', 'products', 'giftCards', null]);
+  const summary = await importXShopRecords(store, { records });
+  assert.deepEqual(summary.byKind, { orders: 0, customers: 1, products: 1, coupons: 1, giftCards: 1 });
+  assert.equal(summary.invalid, 1);
+  assert.equal((await importXShopRecords(store, { records })).stored, 0, 'idempotent');
+  const [stored] = (await store.dirtyRecords('products')).filter(row => row.id === '801');
+  const row = productRow(stored.payload, stored.variations, false, stored.modifiedAt);
+  assert.equal(row.variations[0].sku, 'F-L');
+  assert.equal(row.category_names, 'Apparel');
+  assert.deepEqual(redactXShop({ a: 1, password: 'x', meta_data: [{ key: 'my_token', value: 'y' }, { key: 'ok', value: 'z' }] }), { a: 1, meta_data: [{ key: 'ok', value: 'z' }] });
 });
 
 test('rate limit and size limit on the route', async () => {

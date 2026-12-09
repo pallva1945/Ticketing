@@ -8,6 +8,7 @@ import type pg from 'pg';
 type Row = Record<string, any>;
 export type UpsertResult = 'stored' | 'unchanged' | 'stale';
 export type XShopSource = 'webhook' | 'import' | 'api';
+export type RecordKind = 'customers' | 'products' | 'coupons' | 'giftCards';
 
 export interface StoredOrder {
   orderId: number;
@@ -45,7 +46,36 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
   const t = {
     orders: `${prefix}raw_orders`, products: `${prefix}raw_products`, customers: `${prefix}raw_customers`,
     deliveries: `${prefix}webhook_deliveries`, state: `${prefix}sync_state`,
+    coupons: `${prefix}raw_coupons`, giftCards: `${prefix}raw_gift_cards`,
   };
+  /** Customers and coupons: latest `date_modified` wins, deletes are tombstones. */
+  const entity = (table: string, idColumn: string) => ({
+    async upsert(payload: Row, source: XShopSource, force = false): Promise<UpsertResult> {
+      const id = Number(payload?.id);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('XShop record without a valid id');
+      const modifiedAt = iso(payload.date_modified_gmt, new Date().toISOString());
+      return tx(async client => {
+        const { rows: [existing] } = await client.query(`SELECT modified_at, payload, deleted FROM ${table} WHERE ${idColumn} = $1 FOR UPDATE`, [id]);
+        // Records without date_modified (some accounts) are dated when received: an identical payload is unchanged.
+        if (existing && !force && !existing.deleted && sameJson(existing.payload, payload)) return 'unchanged';
+        if (existing && existing.modified_at && !force && modifiedAt < new Date(existing.modified_at).toISOString()) return 'stale';
+        await client.query(`INSERT INTO ${table} (${idColumn}, modified_at, payload, deleted, source, updated_at, bq_synced_at) VALUES ($1, $2, $3, false, $4, now(), NULL)
+          ON CONFLICT (${idColumn}) DO UPDATE SET modified_at = EXCLUDED.modified_at, payload = EXCLUDED.payload, deleted = false, source = EXCLUDED.source,
+            updated_at = now(), bq_synced_at = NULL`, [id, modifiedAt, JSON.stringify(payload), source]);
+        return 'stored';
+      });
+    },
+    async remove(id: number): Promise<UpsertResult> {
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('XShop record without a valid id');
+      await init();
+      const { rowCount } = await pool.query(`UPDATE ${table} SET deleted = true, updated_at = now(), bq_synced_at = NULL WHERE ${idColumn} = $1 AND NOT deleted`, [id]);
+      return rowCount ? 'stored' : 'unchanged';
+    },
+    async load(): Promise<Row[]> {
+      await init();
+      return (await pool.query(`SELECT payload FROM ${table} WHERE NOT deleted ORDER BY ${idColumn}`)).rows.map(row => row.payload);
+    },
+  });
   let ready: Promise<void> | null = null;
   const init = () => ready ??= pool.query(`
     CREATE TABLE IF NOT EXISTS ${t.orders} (
@@ -74,6 +104,27 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       customer_id BIGINT PRIMARY KEY,
       payload JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    ALTER TABLE ${t.products} ADD COLUMN IF NOT EXISTS bq_synced_at TIMESTAMPTZ;
+    ALTER TABLE ${t.customers} ADD COLUMN IF NOT EXISTS modified_at TIMESTAMPTZ;
+    ALTER TABLE ${t.customers} ADD COLUMN IF NOT EXISTS deleted BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE ${t.customers} ADD COLUMN IF NOT EXISTS source TEXT;
+    ALTER TABLE ${t.customers} ADD COLUMN IF NOT EXISTS bq_synced_at TIMESTAMPTZ;
+    CREATE TABLE IF NOT EXISTS ${t.coupons} (
+      coupon_id BIGINT PRIMARY KEY,
+      modified_at TIMESTAMPTZ NOT NULL,
+      payload JSONB NOT NULL,
+      deleted BOOLEAN NOT NULL DEFAULT false,
+      source TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      bq_synced_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS ${t.giftCards} (
+      card_key TEXT PRIMARY KEY,
+      payload JSONB NOT NULL,
+      source TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      bq_synced_at TIMESTAMPTZ
     );
     CREATE TABLE IF NOT EXISTS ${t.deliveries} (
       id BIGSERIAL PRIMARY KEY,
@@ -109,6 +160,13 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       client.release();
     }
   }
+
+  const customers = entity(t.customers, 'customer_id');
+  const coupons = entity(t.coupons, 'coupon_id');
+  const recordTables: Record<RecordKind, { table: string; id: string }> = {
+    customers: { table: t.customers, id: 'customer_id' }, products: { table: t.products, id: 'product_id' },
+    coupons: { table: t.coupons, id: 'coupon_id' }, giftCards: { table: t.giftCards, id: 'card_key' },
+  };
 
   return {
     tables: t,
@@ -163,7 +221,7 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       });
     },
 
-    async upsertProduct(payload: Row, variations: Row[] | null = null): Promise<UpsertResult> {
+    async upsertProduct(payload: Row, variations: Row[] | null = null, force = false): Promise<UpsertResult> {
       const productId = Number(payload?.id);
       if (!Number.isSafeInteger(productId) || productId <= 0) throw new Error('XShop product without a valid id');
       const modifiedAt = iso(payload.date_modified_gmt, new Date().toISOString());
@@ -172,11 +230,11 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
         const keptVariations = variations ?? existing?.variations ?? null;
         if (existing) {
           const previous = new Date(existing.modified_at).toISOString();
-          if (modifiedAt < previous) return 'stale';
-          if (modifiedAt === previous && !existing.deleted && sameJson(existing.payload, payload) && sameJson(existing.variations, keptVariations)) return 'unchanged';
+          if (!force && modifiedAt < previous) return 'stale';
+          if (!force && modifiedAt === previous && !existing.deleted && sameJson(existing.payload, payload) && sameJson(existing.variations, keptVariations)) return 'unchanged';
         }
         await client.query(`INSERT INTO ${t.products} (product_id, modified_at, payload, variations, deleted, updated_at) VALUES ($1, $2, $3, $4, false, now())
-          ON CONFLICT (product_id) DO UPDATE SET modified_at = EXCLUDED.modified_at, payload = EXCLUDED.payload, variations = EXCLUDED.variations, deleted = false, updated_at = now()`,
+          ON CONFLICT (product_id) DO UPDATE SET modified_at = EXCLUDED.modified_at, payload = EXCLUDED.payload, variations = EXCLUDED.variations, deleted = false, updated_at = now(), bq_synced_at = NULL`,
           [productId, modifiedAt, JSON.stringify(payload), keptVariations ? JSON.stringify(keptVariations) : null]);
         return 'stored';
       });
@@ -184,17 +242,43 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
 
     async deleteProduct(productId: number): Promise<UpsertResult> {
       await init();
-      const { rowCount } = await pool.query(`UPDATE ${t.products} SET deleted = true, updated_at = now() WHERE product_id = $1 AND NOT deleted`, [productId]);
+      const { rowCount } = await pool.query(`UPDATE ${t.products} SET deleted = true, updated_at = now(), bq_synced_at = NULL WHERE product_id = $1 AND NOT deleted`, [productId]);
       return rowCount ? 'stored' : 'unchanged';
     },
 
-    async replaceCustomers(rows: Row[]) {
-      await tx(async client => {
-        for (const row of rows) {
-          await client.query(`INSERT INTO ${t.customers} (customer_id, payload, updated_at) VALUES ($1, $2, now())
-            ON CONFLICT (customer_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`, [Number(row.id), JSON.stringify(row)]);
-        }
-      });
+    upsertCustomer: (payload: Row, source: XShopSource, force = false) => customers.upsert(payload, source, force),
+    deleteCustomer: (id: number) => customers.remove(id),
+    upsertCoupon: (payload: Row, source: XShopSource, force = false) => coupons.upsert(payload, source, force),
+    deleteCoupon: (id: number) => coupons.remove(id),
+    loadCoupons: () => coupons.load(),
+    /** Gift cards exist only in the history export (XShop has no gift-card API): kept as sent, keyed by card number. */
+    async upsertGiftCard(payload: Row, source: XShopSource): Promise<UpsertResult> {
+      const key = String(payload?.number ?? payload?.card_number ?? payload?.code ?? payload?.id ?? '').trim();
+      if (!key) throw new Error('XShop gift card without a number');
+      await init();
+      const { rows: [existing] } = await pool.query(`SELECT payload FROM ${t.giftCards} WHERE card_key = $1`, [key]);
+      if (existing && sameJson(existing.payload, payload)) return 'unchanged';
+      await pool.query(`INSERT INTO ${t.giftCards} (card_key, payload, source, updated_at, bq_synced_at) VALUES ($1, $2, $3, now(), NULL)
+        ON CONFLICT (card_key) DO UPDATE SET payload = EXCLUDED.payload, source = EXCLUDED.source, updated_at = now(), bq_synced_at = NULL`, [key, JSON.stringify(payload), source]);
+      return 'stored';
+    },
+
+    /** Customers, products, coupons and gift cards changed since their last BigQuery write (deleted included). */
+    async dirtyRecords(kind: RecordKind, limit = 500): Promise<{ id: string; payload: Row; variations: Row[] | null; deleted: boolean; modifiedAt: string; updatedAt: string }[]> {
+      await init();
+      const { table, id } = recordTables[kind];
+      const { rows } = await pool.query(`SELECT ${id}::text AS id, payload, ${kind === 'products' ? 'variations' : 'NULL::jsonb AS variations'},
+        ${kind === 'giftCards' ? 'false AS deleted, updated_at AS modified_at' : 'deleted, COALESCE(modified_at, updated_at) AS modified_at'}, updated_at::text AS updated_text
+        FROM ${table} WHERE bq_synced_at IS NULL ORDER BY ${id} LIMIT $1`, [limit]);
+      return rows.map(row => ({ id: row.id, payload: row.payload, variations: row.variations, deleted: row.deleted,
+        modifiedAt: new Date(row.modified_at).toISOString(), updatedAt: String(row.updated_text) }));
+    },
+    async markRecordsSynced(kind: RecordKind, records: { id: string; updatedAt: string }[]) {
+      if (!records.length) return;
+      await init();
+      const { table, id } = recordTables[kind];
+      await pool.query(`UPDATE ${table} o SET bq_synced_at = now() FROM UNNEST($1::text[], $2::timestamptz[]) AS s(id, updated)
+        WHERE o.${id}::text = s.id AND o.updated_at = s.updated`, [records.map(r => r.id), records.map(r => r.updatedAt)]);
     },
 
     async loadOrders(): Promise<StoredOrder[]> {
@@ -208,10 +292,7 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       const { rows } = await pool.query(`SELECT payload, variations FROM ${t.products} WHERE NOT deleted ORDER BY product_id`);
       return rows.map(row => ({ payload: row.payload, variations: row.variations || [] }));
     },
-    async loadCustomers(): Promise<Row[]> {
-      await init();
-      return (await pool.query(`SELECT payload FROM ${t.customers} ORDER BY customer_id`)).rows.map(row => row.payload);
-    },
+    loadCustomers: () => customers.load(),
 
     /** Orders changed since they were last written to BigQuery (deleted ones included). `updatedAt` is exact (Postgres text). */
     async dirtyOrders(limit = 500): Promise<(StoredOrder & { deleted: boolean; modifiedAt: string; updatedAt: string })[]> {
@@ -231,13 +312,16 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
     },
     async markAllDirty() {
       await init();
-      await pool.query(`UPDATE ${t.orders} SET bq_synced_at = NULL`);
+      await pool.query([t.orders, t.products, t.customers, t.coupons, t.giftCards].map(table => `UPDATE ${table} SET bq_synced_at = NULL;`).join('\n'));
     },
     async counts() {
       await init();
       const { rows: [row] } = await pool.query(`SELECT COUNT(*) FILTER (WHERE NOT deleted) AS orders, COUNT(*) FILTER (WHERE bq_synced_at IS NULL) AS dirty,
-        MAX(received_at) FILTER (WHERE source = 'webhook') AS last_webhook_order FROM ${t.orders}`);
-      return { orders: Number(row.orders), dirty: Number(row.dirty), lastWebhookOrder: row.last_webhook_order ? new Date(row.last_webhook_order).toISOString() : null };
+        MAX(received_at) FILTER (WHERE source = 'webhook') AS last_webhook_order,
+        (SELECT COUNT(*) FROM ${t.customers} WHERE NOT deleted) AS customers, (SELECT COUNT(*) FROM ${t.products} WHERE NOT deleted) AS products,
+        (SELECT COUNT(*) FROM ${t.coupons} WHERE NOT deleted) AS coupons, (SELECT COUNT(*) FROM ${t.giftCards}) AS gift_cards FROM ${t.orders}`);
+      return { orders: Number(row.orders), dirty: Number(row.dirty), lastWebhookOrder: row.last_webhook_order ? new Date(row.last_webhook_order).toISOString() : null,
+        customers: Number(row.customers), products: Number(row.products), coupons: Number(row.coupons), giftCards: Number(row.gift_cards) };
     },
     async lastOrderReceived(): Promise<{ orderId: number; number: string; receivedAt: string; source: string } | null> {
       await init();
@@ -306,4 +390,5 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
 
 export type XShopStore = ReturnType<typeof createXShopStore>;
 export const STORE_COMPLETE_KEY = 'store_complete_at'; // a full history is in the store (API full sync or history import)
+export const BQ_SCHEMA_KEY = 'bq_schema'; // BigQuery layout the copy was last written to; a new layout rewrites everything
 export const API_SYNCED_THROUGH_KEY = 'api_synced_through'; // incremental API refresh: orders modified after this

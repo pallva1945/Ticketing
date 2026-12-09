@@ -10,7 +10,7 @@ interface DataStatus {
   webhookConfigured: boolean; canImport: boolean;
   lastOrder: { orderId: number; number: string; receivedAt: string; source: string } | null;
   deliveries7d: { total: number; failed: number; lastAccepted: string | null };
-  storedOrders: number; awaitingBigQuery: number; historyComplete: string | null; lastApiRefresh: string | null;
+  storedOrders: number; awaitingBigQuery: number; storedCustomers?: number; storedProducts?: number; storedCoupons?: number; storedGiftCards?: number; historyComplete: string | null; lastApiRefresh: string | null;
   monthly: MonthlyRow[] | null; monthlyError: string | null;
 }
 
@@ -51,22 +51,36 @@ export function XShopDataStatus() {
     try {
       setImporting(it ? 'Lettura del file…' : 'Reading the file…');
       const parsed = JSON.parse(await file.text());
-      const orders: unknown[] = Array.isArray(parsed) ? parsed : parsed?.orders;
-      if (!Array.isArray(orders)) throw new Error(it ? 'Il file deve contenere un elenco di ordini.' : 'The file must contain a list of orders.');
+      // A WooCommerce v3 export: one list (orders, customers, products, coupons or mixed; the server recognises each record)
+      // or an object with lists per kind.
+      const KINDS = ['orders', 'customers', 'products', 'coupons', 'giftCards', 'gift_cards', 'records'];
+      const groups: [string, unknown[]][] = Array.isArray(parsed) ? [['records', parsed]]
+        : KINDS.filter(key => Array.isArray(parsed?.[key])).map(key => [key, parsed[key] as unknown[]]);
+      const count = groups.reduce((sum, [, list]) => sum + list.length, 0);
+      if (!count) throw new Error(it ? 'Il file deve contenere un elenco di ordini, clienti, prodotti o coupon.' : 'The file must contain a list of orders, customers, products or coupons.');
       const totals = { stored: 0, unchanged: 0, stale: 0, invalid: 0, refundsWithoutDates: 0 };
-      for (let start = 0; start < orders.length; start += IMPORT_CHUNK) {
-        setImporting(`${it ? 'Importazione' : 'Importing'} ${Math.min(start + IMPORT_CHUNK, orders.length)} / ${orders.length}…`);
-        const response = await fetch('/api/xshop/import', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orders: orders.slice(start, start + IMPORT_CHUNK), final: start + IMPORT_CHUNK >= orders.length }),
-        });
-        const data = await response.json().catch(() => null);
-        if (!response.ok || !data?.success) throw new Error(data?.message || 'Import failed');
-        for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += data[key] || 0;
+      const byKind: Record<string, number> = {};
+      let sent = 0;
+      for (const [index, [key, list]] of groups.entries()) {
+        for (let start = 0; start < list.length; start += IMPORT_CHUNK) {
+          sent += Math.min(IMPORT_CHUNK, list.length - start);
+          setImporting(`${it ? 'Importazione' : 'Importing'} ${sent} / ${count}…`);
+          const last = index === groups.length - 1 && start + IMPORT_CHUNK >= list.length && groups.some(([name]) => name === 'orders' || name === 'records');
+          const response = await fetch('/api/xshop/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [key]: list.slice(start, start + IMPORT_CHUNK), final: last }),
+          });
+          const data = await response.json().catch(() => null);
+          if (!response.ok || !data?.success) throw new Error(data?.message || 'Import failed');
+          for (const name of Object.keys(totals) as (keyof typeof totals)[]) totals[name] += data[name] || 0;
+          for (const [kind, value] of Object.entries(data.byKind || {})) byKind[kind] = (byKind[kind] || 0) + Number(value);
+        }
       }
+      const labels: Record<string, [string, string]> = { orders: ['ordini', 'orders'], customers: ['clienti', 'customers'], products: ['prodotti', 'products'], coupons: ['coupon', 'coupons'], giftCards: ['carte regalo', 'gift cards'] };
+      const savedBy = Object.entries(byKind).filter(([, value]) => value).map(([kind, value]) => `${value} ${labels[kind]?.[it ? 0 : 1] ?? kind}`).join(', ') || '0';
       setImporting(it
-        ? `Importati ${orders.length} ordini: ${totals.stored} salvati, ${totals.unchanged} invariati, ${totals.stale} già più recenti, ${totals.invalid} non validi, ${totals.refundsWithoutDates} rimborsi senza data.`
-        : `Imported ${orders.length} orders: ${totals.stored} saved, ${totals.unchanged} unchanged, ${totals.stale} already newer, ${totals.invalid} invalid, ${totals.refundsWithoutDates} refunds without dates.`);
+        ? `Importati ${count} record: salvati ${savedBy}; ${totals.unchanged} invariati, ${totals.stale} già più recenti, ${totals.invalid} non validi, ${totals.refundsWithoutDates} rimborsi senza data.`
+        : `Imported ${count} records: saved ${savedBy}; ${totals.unchanged} unchanged, ${totals.stale} already newer, ${totals.invalid} invalid, ${totals.refundsWithoutDates} refunds without dates.`);
       void load();
     } catch (failure) {
       setImporting(`${it ? 'Importazione non riuscita' : 'Import failed'}: ${failure instanceof Error ? failure.message : ''}`);
@@ -97,6 +111,8 @@ export function XShopDataStatus() {
             <dd>{date(status.deliveries7d.lastAccepted)}</dd></div>
           <div><dt className="text-gray-400">{it ? 'Ordini salvati · in attesa di BigQuery' : 'Orders stored · waiting for BigQuery'}</dt>
             <dd>{status.storedOrders.toLocaleString()} · {status.awaitingBigQuery.toLocaleString()}</dd></div>
+          <div><dt className="text-gray-400">{it ? 'Clienti · prodotti · coupon · carte regalo salvati' : 'Customers · products · coupons · gift cards stored'}</dt>
+            <dd>{[status.storedCustomers, status.storedProducts, status.storedCoupons, status.storedGiftCards].map(value => (value ?? 0).toLocaleString()).join(' · ')}</dd></div>
           <div><dt className="text-gray-400">{it ? 'Ultimo aggiornamento manuale da API' : 'Last manual API refresh'}</dt>
             <dd>{date(status.lastApiRefresh)}</dd></div>
         </dl>

@@ -1,19 +1,53 @@
 import type { XShopStore } from './xshopStore';
 
 type Row = Record<string, any>;
+export type XShopImportKind = 'orders' | 'customers' | 'products' | 'coupons' | 'giftCards';
+
+/** Which WooCommerce v3 record this is, from its shape (exports may mix records in one list). */
+export function classifyXShopRecord(row: Row): XShopImportKind | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  if (Array.isArray(row.line_items) || row.order_key !== undefined) return 'orders';
+  if (row.discount_type !== undefined && row.code !== undefined) return 'coupons';
+  if (row.balance !== undefined || row.card_number !== undefined || (row.number !== undefined && row.expiration_date !== undefined)) return 'giftCards';
+  if (row.username !== undefined || (row.role !== undefined && row.email !== undefined) || row.is_paying_customer !== undefined) return 'customers';
+  if (row.type !== undefined && (row.sku !== undefined || row.price !== undefined || row.permalink !== undefined)) return 'products';
+  return null;
+}
+
+function emptySummary() {
+  return { received: 0, stored: 0, unchanged: 0, stale: 0, invalid: 0, refundsWithoutDates: 0,
+    byKind: { orders: 0, customers: 0, products: 0, coupons: 0, giftCards: 0 } as Record<XShopImportKind, number> };
+}
+export type XShopImportSummary = ReturnType<typeof emptySummary>;
 
 /**
- * XShop's one-off history export, in the REST v3 order shape (line_items, shipping_lines,
- * fee_lines, coupon_lines, refunds, dates in GMT, created_via, status, date_modified_gmt).
- * Full refunds (own date and lines) may come as `refund_details` on the order, or directly in
- * `refunds` when those entries carry `date_created_gmt`. Refunds known only by amount are dated
- * at the order's last modification (the export has nothing better). Idempotent: the same order
- * version imported twice is unchanged; a newer version (e.g. from a webhook) is never overwritten.
+ * XShop's history export, WooCommerce REST v3 JSON: orders (line_items, shipping/fee/coupon lines,
+ * refunds, meta_data…), customers, products (optional `variations_detail` with the full variations),
+ * coupons and, if XShop can export them, gift cards. Every record is kept as sent.
+ * Orders: full refunds (own date and lines) may come as `refund_details`, or directly in `refunds`
+ * when those carry `date_created_gmt`; refunds known only by amount are dated at the order's last
+ * modification. Idempotent: the same version again is unchanged; a newer version already received
+ * (e.g. by webhook) is never overwritten.
  */
-export async function importXShopOrders(store: XShopStore, orders: Row[], products: Row[] = []) {
+export async function importXShopRecords(store: XShopStore, input: Partial<Record<XShopImportKind | 'records' | 'gift_cards', unknown>>) {
   const receivedAt = new Date().toISOString();
-  const summary = { received: orders.length, stored: 0, unchanged: 0, stale: 0, invalid: 0, refundsWithoutDates: 0, products: 0 };
-  for (const raw of orders) {
+  const summary = emptySummary();
+  const groups: Record<XShopImportKind, Row[]> = { orders: [], customers: [], products: [], coupons: [], giftCards: [] };
+  for (const kind of Object.keys(groups) as XShopImportKind[]) {
+    const list = kind === 'giftCards' ? input.giftCards ?? input.gift_cards : input[kind];
+    if (Array.isArray(list)) groups[kind].push(...list);
+  }
+  for (const row of Array.isArray(input.records) ? input.records : []) {
+    const kind = classifyXShopRecord(row);
+    if (kind) groups[kind].push(row);
+    else { summary.received++; summary.invalid++; }
+  }
+  const count = (kind: XShopImportKind, outcome: 'stored' | 'unchanged' | 'stale') => {
+    summary[outcome]++;
+    if (outcome === 'stored') summary.byKind[kind]++;
+  };
+  for (const raw of groups.orders) {
+    summary.received++;
     const id = Number(raw?.id);
     if (!raw || typeof raw !== 'object' || !Number.isSafeInteger(id) || id <= 0 || !raw.date_created_gmt) {
       summary.invalid++;
@@ -28,17 +62,25 @@ export async function importXShopOrders(store: XShopStore, orders: Row[], produc
       details = refunds.map(refund => ({ id: refund.id, amount: String(Math.abs(Number(refund.total ?? refund.amount) || 0)),
         date_created_gmt: payload.date_modified_gmt || payload.date_created_gmt }));
     }
-    // The order list keeps refund summaries ({ id, total }); details are kept apart.
+    // The order keeps refund summaries ({ id, reason, total }) as in the order list; details are kept apart.
     payload.refunds = refunds.map(refund => ({ id: refund.id, reason: refund.reason ?? '', total: refund.total ?? `-${Math.abs(Number(refund.amount) || 0)}` }));
-    try {
-      summary[await store.upsertOrder(payload, 'import', receivedAt, details)]++;
-    } catch {
-      summary.invalid++;
-    }
+    try { count('orders', await store.upsertOrder(payload, 'import', receivedAt, details)); }
+    catch { summary.invalid++; }
   }
-  for (const product of products) {
-    if (Number.isSafeInteger(Number(product?.id)) && await store.upsertProduct(product, Array.isArray(product.variations_detail) ? product.variations_detail : null) === 'stored') {
-      summary.products++;
+  const simple: [XShopImportKind, (row: Row) => Promise<'stored' | 'unchanged' | 'stale'>][] = [
+    ['customers', row => store.upsertCustomer(row, 'import')],
+    ['products', row => {
+      const { variations_detail: variations, ...product } = row;
+      return store.upsertProduct(product, Array.isArray(variations) ? variations : null);
+    }],
+    ['coupons', row => store.upsertCoupon(row, 'import')],
+    ['giftCards', row => store.upsertGiftCard(row, 'import')],
+  ];
+  for (const [kind, save] of simple) {
+    for (const row of groups[kind]) {
+      summary.received++;
+      try { count(kind, await save(row)); }
+      catch { summary.invalid++; }
     }
   }
   return summary;
