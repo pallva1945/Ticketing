@@ -17,6 +17,14 @@ interface PacingWidgetProps {
   liveFigure?: { revenue: number; games: number; openMonth: string } | null;
   /** 2026/27: goal by competition phase (information only; pace uses the closed months). */
   phaseGoals?: React.ReactNode;
+  /**
+   * 2026/27 books rule (unfiltered page): pace = current ÷ goal to date − 1, projection =
+   * in-play target × (1 + pace), compared with the in-play target. Qualification phases
+   * not yet reached are shown apart as "If we qualify".
+   */
+  booksPace?: { goalToDate: number; inPlayTarget: number; ifQualify: number | null } | null;
+  /** The figure covers only part of the goal's revenue (e.g. single-game tickets): show it without any goal comparison. */
+  goalAppliesToTotalView?: boolean;
 }
 
 export const PacingWidget: React.FC<PacingWidgetProps> = ({ 
@@ -30,6 +38,8 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
   cutoffLabel = null,
   liveFigure = null,
   phaseGoals = null,
+  booksPace = null,
+  goalAppliesToTotalView = false,
 }) => {
   const { t } = useLanguage();
   const currency = (value: number) => `€${value.toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
@@ -45,19 +55,32 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
     <p className="mt-2 text-xs text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}</p>
     {cutoff}{live}{phaseGoals}
   </div>;
+  if (goalAppliesToTotalView) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
+    <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">{t('Season Target (Budget)')}</h3>
+    <p className="mt-2 text-2xl font-bold">{currency(currentRevenue)}</p>
+    <p data-testid="goal-total-view" className="mt-2 text-xs text-slate-500">{t('Goal applies to Total view')}</p>
+    <p className="mt-2 text-xs text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}</p>
+    {cutoff}{live}
+  </div>;
   if (seasonTarget <= 0 || totalGamesInSeason <= 0) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
     <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">{t('Season Target (Budget)')}</h3>
     <p className="mt-3 text-sm text-slate-400">{t('No target configured for the selected competitions.')}</p>
   </div>;
-  if (gamesPlayed === 0 || suppliedProjection === null) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
+  if (gamesPlayed === 0 || (suppliedProjection === null && !(booksPace && booksPace.goalToDate > 0 && booksPace.inPlayTarget > 0))) return <div className="h-full rounded-xl border border-slate-700 bg-slate-900 p-5 text-white shadow-lg">
     <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">{t('Season Target (Budget)')}</h3>
     <p className="mt-2 text-2xl font-bold">{gamesPlayed > 0 ? `${currency(currentRevenue)} / ` : ''}{currency(seasonTarget)}</p>
     <p className="mt-3 text-sm text-slate-400">{t(gamesPlayed === 0 ? 'No games played yet. Projection unavailable.' : 'Projection unavailable until every selected competition has completed-game data.')}</p>
     <p className="mt-2 text-xs text-slate-400">{gamesPlayed} / {totalGamesInSeason} {t('Games Played')}</p>
     {cutoff}{live}{phaseGoals}
   </div>;
+  const inPlay = booksPace && booksPace.goalToDate > 0 && booksPace.inPlayTarget > 0 ? booksPace : null;
+  const pacePct = inPlay ? (currentRevenue / inPlay.goalToDate - 1) * 100 : null;
+  if (inPlay) seasonTarget = inPlay.inPlayTarget;
   const progress = Math.min((currentRevenue / seasonTarget) * 100, 100);
-  const projectedRevenue = suppliedProjection ?? (currentRevenue / gamesPlayed) * totalGamesInSeason;
+  const projectedRevenue = inPlay && pacePct !== null
+    ? Math.round(inPlay.inPlayTarget * (1 + pacePct / 100) * 100) / 100
+    : suppliedProjection ?? (currentRevenue / gamesPlayed) * totalGamesInSeason;
+  const qualify = inPlay?.ifQualify ? <p data-testid="if-qualify" className="mt-1 text-[10px] text-slate-500">{t('If we qualify')}: + {currency(inPlay.ifQualify)}</p> : null;
   const projectedProgress = Math.min((projectedRevenue / seasonTarget) * 100, 100);
   
   const isOnTrack = projectedRevenue >= seasonTarget;
@@ -78,6 +101,7 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
              <span className="text-2xl font-bold text-white">{currency(currentRevenue)}</span>
              <span className="text-sm text-slate-400">/ {currency(seasonTarget)}</span>
           </div>
+          {pacePct !== null && <p className={`mt-0.5 text-[10px] font-semibold ${pacePct >= 0 ? 'text-green-400' : 'text-red-400'}`}>{t('YTD Pace')}: {pacePct >= 0 ? '+' : ''}{pacePct.toFixed(1)}%</p>}
         </div>
         <div className={`ml-auto px-2 py-1 rounded text-right border ${isOnTrack ? 'bg-green-500/20 border-green-500 text-green-400' : 'bg-red-500/20 border-red-500 text-red-400'}`}>
             <p className="text-[9px] font-bold uppercase">{t('Forecast vs Target')}</p>
@@ -108,7 +132,7 @@ export const PacingWidget: React.FC<PacingWidgetProps> = ({
             {variance >= 0 ? '+' : '-'}€{(Math.abs(variance)/1000).toFixed(0)}k {t('vs season target')}
          </span>
       </div>
-      {cutoff}{live}{phaseGoals}
+      {qualify}{cutoff}{live}{phaseGoals}
     </div>
   );
 };

@@ -50,7 +50,7 @@ import { processGameData, processGameDayData, processSponsorData, processCRMData
 // Client-safe CSV converters (avoid importing server-side BigQuery code)
 import { getExecutiveRevenue } from './utils/executiveRevenue';
 import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
-import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, type CorpVerticalsState } from './utils/corpVerticals';
+import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
   const columns = Object.keys(rows[0]);
@@ -378,12 +378,22 @@ const RevenueHome = ({
     const verticalPerformance = baseVerticals.map(v => {
         const goalUnavailable = v.target === null;
         const book = booksOk && v.booksName ? books(v.booksName) : null;
-        if (!book) return { ...v, target: v.target ?? 0, goalUnavailable, books: null };
+        if (!book) return { ...v, target: v.target ?? 0, fullYearGoal: v.target ?? 0, ifQualify: 0, goalUnavailable, books: null, inPlay: null };
         const pageValue = pageForBooks[v.id] ?? null;
+        // In-play target: Ticketing/GameDay = goals of the phases in play at the page's share
+        // (qualification phases not yet reached stay out, shown as "If we qualify");
+        // other verticals = full-year goal. A competition filter keeps its own fixture share.
+        const share = v.id === 'ticketing' ? PHASE_GOAL_SHARE.ticketing : v.id === 'gameday' ? PHASE_GOAL_SHARE.gameday : null;
+        const split = share !== null && !hasLeagueFilter && corpVerticals?.status === 'ok'
+            ? phaseTargets(corpVerticals.data.phases, closedPeriods, share) : null;
+        const fullYearGoal = v.target ?? 0;
+        const inPlay = goalUnavailable ? null : inPlayForecast(book.earned_to_date, book.goal_to_date, split ? split.inPlay : fullYearGoal);
         return {
             // Game-paced streams still need played fixtures for their forecast and totals.
-            ...v, target: v.target ?? 0, goalUnavailable, current: book.earned_to_date, hasData: v.pacingType === 'games' ? v.hasData : true,
+            ...v, target: inPlay ? inPlay.inPlayTarget : fullYearGoal, fullYearGoal, ifQualify: inPlay && split ? split.ifQualify : 0,
+            goalUnavailable, current: book.earned_to_date, hasData: v.pacingType === 'games' ? v.hasData : true,
             books: { earned: book.earned_to_date, goalToDate: book.goal_to_date, pageValue, ...compareWithBooks(book.earned_to_date, pageValue) },
+            inPlay,
         };
     });
 
@@ -437,7 +447,10 @@ const RevenueHome = ({
         
         // Projected finish calculation
         let projectedFinish: number;
-        if (v.pacingType === 'games' && v.books && closedPeriods.length > 0 && v.revenueStream && v.revenueStream.played > 0) {
+        if (v.inPlay) {
+            // Books: in-play target × (1 + pace), following the budget's own monthly phasing.
+            projectedFinish = v.inPlay.projection;
+        } else if (v.pacingType === 'games' && v.books && closedPeriods.length > 0 && v.revenueStream && v.revenueStream.played > 0) {
             // Earned through the cut-off over the home games played through the cut-off.
             projectedFinish = v.books.earned / v.revenueStream.played * v.revenueStream.games;
         } else if (v.pacingType === 'games') {
@@ -479,6 +492,20 @@ const RevenueHome = ({
     const seasonForecast = compareRevenueForecast(totalRevenueProjected, totalTarget,
         verticalsWithData.some(v => v.forecast.available));
     const projectionDiff = seasonForecast.difference ?? 0;
+    // Qualification phases not yet reached: never in the target or the projection, shown apart.
+    const ifQualifyTotal = verticalsWithData.reduce((acc, v) => acc + v.ifQualify, 0);
+    const formatQualify = (value: number) => `${t('If we qualify')}: + ${formatBooksEuro(value).replace(/,\d{2}$/, '')}`;
+
+    // Ticketing + GameDay: with the books, the same in-play rule as the cards; otherwise the games baseline.
+    const tixRow = verticalsWithPacing.find(v => v.id === 'ticketing');
+    const gdRow = verticalsWithPacing.find(v => v.id === 'gameday');
+    const combinedInPlay = tixRow?.inPlay && gdRow?.inPlay && tixRow.hasData && gdRow.hasData;
+    const combinedProjection = combinedInPlay ? tixRow.projectedFinish + gdRow.projectedFinish : executiveRevenue.combined.projectedFinish;
+    const combinedTarget = combinedInPlay ? tixRow.target + gdRow.target : executiveRevenue.combined.target;
+    const combinedForecast = combinedInPlay
+        ? compareRevenueForecast(combinedProjection, combinedTarget, !executiveRevenue.combined.goalUnavailable)
+        : executiveRevenue.combined.forecast;
+    const combinedIfQualify = combinedInPlay ? tixRow.ifQualify + gdRow.ifQualify : 0;
 
     // Share the exact displayed calculations (including independent sheet streams)
     // with the advisor, rather than maintaining another set of budgets in App.
@@ -486,9 +513,9 @@ const RevenueHome = ({
         module: 'EXECUTIVE_OVERVIEW',
         seasons: activeFilters.seasons, leagues: activeFilters.leagues,
         gamesPlayed, totalGames: TOTAL_GAMES_SEASON,
-        definitions: 'Ticketing includes all ticket sales. GameDay is total revenue minus Ticketing. YTD pace and full-season forecast variance are separate. Aggregate totals include only connected streams; missing forecasts are null, not zero.',
+        definitions: 'Ticketing includes all ticket sales. GameDay is total revenue minus Ticketing. 2026/27: pace = earned to date / goal to date - 1 (closed months); projection = in-play target x (1 + pace); target = in-play target (Ticketing/GameDay: competition phases in play; others: full-year goal). Qualification phases not yet reached are excluded and reported as ifWeQualify. Aggregate totals include only connected streams; missing forecasts are null, not zero.',
         streams: verticalsWithPacing.map(v => ({
-            id: v.id, target: v.target, hasData: v.hasData,
+            id: v.id, target: v.target, fullYearGoal: v.fullYearGoal, ifWeQualify: v.ifQualify, hasData: v.hasData,
             actual: v.hasData ? v.current : null,
             projectedFinish: v.forecast.available ? v.projectedFinish : null,
             forecastVsTarget: v.forecast,
@@ -501,9 +528,9 @@ const RevenueHome = ({
         paceThrough: booksOk && corpVerticals?.status === 'ok' ? corpVerticals.data.closedThrough : null,
         totals: { actual: totalRevenueYTD, target: totalTarget,
             projectedFinish: seasonForecast.available ? totalRevenueProjected : null,
-            forecastVsTarget: seasonForecast, ytdDifference },
-        ticketingAndGameDay: { ...executiveRevenue.combined,
-            projectedFinish: executiveRevenue.combined.forecast.available ? executiveRevenue.combined.projectedFinish : null },
+            forecastVsTarget: seasonForecast, ytdDifference, ifWeQualify: ifQualifyTotal },
+        ticketingAndGameDay: { ...executiveRevenue.combined, target: combinedTarget, forecast: combinedForecast,
+            projectedFinish: combinedForecast.available ? combinedProjection : null, ifWeQualify: combinedIfQualify },
     });
     useEffect(() => onExecutiveContext(executiveContext), [executiveContext, onExecutiveContext]);
 
@@ -595,7 +622,8 @@ const RevenueHome = ({
                                 <>
                                     {t('Projected Revenue')}: <strong>{formatCompact(totalRevenueProjected)}</strong>
                                     {' '}({projectionDiff >= 0 ? '+' : ''}{formatCompact(projectionDiff)} {t('vs season target')}).
-                                    <span className="text-slate-300"> {t('YTD vs Expected')}: {ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}.</span>
+                                    <span className="text-slate-300"> {t('YTD vs Expected')}: <span className={ytdDifference >= 0 ? 'text-green-400' : 'text-red-400'}>{ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}</span>.</span>
+                                    {ifQualifyTotal > 0 && <span data-testid="if-qualify-total" className="block text-sm text-slate-400">{formatQualify(ifQualifyTotal)}</span>}
                                 </>
                             ) : t('No revenue projection available.')}
                         </p>
@@ -626,9 +654,9 @@ const RevenueHome = ({
                             <span className="text-4xl font-extrabold text-gray-900 dark:text-white">{formatCompact(totalRevenueYTD)}</span>
                             <span className="text-lg text-gray-400 dark:text-gray-500 font-medium">/ {formatCompact(totalTarget)}</span>
                         </div>
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('Revenue YTD / Season Target')}</p>
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{verticalsWithData.some(v => v.inPlay) ? t('Revenue YTD / Target in play') : t('Revenue YTD / Season Target')}</p>
                         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                            {t('YTD vs Expected')}: {ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}
+                            {t('YTD vs Expected')}: <span className={`font-semibold ${ytdDifference >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>{ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}</span>
                         </p>
                         {throughCaption && <p className="text-[10px] text-gray-400 dark:text-gray-500">{throughCaption}</p>}
                     </div>
@@ -648,6 +676,7 @@ const RevenueHome = ({
                         <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
                             {seasonForecast.available ? `${projectionDiff >= 0 ? '+' : ''}${formatCompact(projectionDiff)} ${t('vs season target')}` : t('No revenue projection available.')}
                         </p>
+                        {ifQualifyTotal > 0 && <p className="text-[10px] text-gray-400 dark:text-gray-500">{formatQualify(ifQualifyTotal)}</p>}
                     </div>
                 </div>
 
@@ -693,7 +722,7 @@ const RevenueHome = ({
                                             <span className="font-mono font-bold">{formatCompact(v.current)}</span>
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="text-slate-400">{t('Season Target')}:</span>
+                                            <span className="text-slate-400">{v.inPlay && v.ifQualify > 0 ? t('Target (in play)') : t('Season Target')}:</span>
                                             <span className="font-mono text-slate-300">{formatCompact(v.target)}</span>
                                         </div>
                                         <div className="flex justify-between">
@@ -869,7 +898,8 @@ const RevenueHome = ({
                                     )}
                                     <p>{v.books ? t('Earned (books)') : v.isProrated ? t('Recognized') : t('Collected')}: {formatCompact(v.current)}</p>
                                     {v.books && <p className={v.books.matches ? 'text-green-400' : 'text-amber-300'}>{v.books.matches ? `${t('Matches the management books')} · ${t('closed months through')} ${closedThroughLabel}` : booksDetail}</p>}
-                                    <p>{t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
+                                    <p>{v.inPlay && v.ifQualify > 0 ? t('Target (in play)') : t('Target')}: {v.goalUnavailable ? '—' : formatCompact(v.target)}</p>
+                                    {v.ifQualify > 0 && <p className="text-slate-400">{formatQualify(v.ifQualify)}</p>}
                                     <p>{t('Progress')}: {v.target > 0 ? `${((v.current / v.target) * 100).toFixed(1)}%` : '—'}</p>
                                     <p className="text-cyan-400">
                                         {t('Accounted')}: {v.paceMarkerPct.toFixed(0)}%
@@ -901,17 +931,17 @@ const RevenueHome = ({
                         <p className={`text-sm font-medium mt-1 ${projectionDiff >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                             {seasonForecast.available ? `${projectionDiff >= 0 ? '+' : ''}${formatCompact(projectionDiff)} ${t('vs season target')}` : t('No revenue projection available.')}
                         </p>
+                        {ifQualifyTotal > 0 && <p className="mt-1 text-[10px] text-slate-500">{formatQualify(ifQualifyTotal)}</p>}
                         <div className="mt-3 pt-3 border-t border-slate-700 text-[10px] text-slate-500">
-                            {t('Based on current run-rate extrapolation')}
+                            {booksOk ? t('In-play target × (1 + YTD pace)') : t('Based on current run-rate extrapolation')}
                         </div>
                     </div>
 
                     {/* Signal 2: GameDay Projection */}
                     {(() => {
-                        const gameDayProjection = executiveRevenue.combined.projectedFinish;
-                        const gameDayPct = executiveRevenue.combined.forecast.percent === null ? 0
-                            : executiveRevenue.combined.forecast.percent + 100;
-                        const combinedAvailable = executiveRevenue.combined.forecast.available;
+                        const gameDayProjection = combinedProjection;
+                        const gameDayPct = combinedForecast.percent === null ? 0 : combinedForecast.percent + 100;
+                        const combinedAvailable = combinedForecast.available;
                         return (
                         <div className="bg-white dark:bg-gray-900 border border-purple-200 dark:border-purple-800 rounded-xl p-5 shadow-sm">
                             <div className="flex items-center gap-2 mb-3">
@@ -927,10 +957,11 @@ const RevenueHome = ({
                                         style={{ width: `${Math.min(gameDayPct, 100)}%` }}
                                     />
                                 </div>
-                                <span className="text-[10px] font-bold text-purple-600">
+                                <span className={`text-[10px] font-bold ${!combinedAvailable ? 'text-purple-600' : combinedForecast.onTarget ? 'text-green-600' : 'text-red-600'}`}>
                                      {combinedAvailable ? `${gameDayPct.toFixed(0)}%` : '—'}
                                 </span>
                             </div>
+                            {combinedIfQualify > 0 && <p className="mt-1 text-[10px] text-gray-400 dark:text-gray-500">{formatQualify(combinedIfQualify)}</p>}
                         </div>
                         );
                     })()}
@@ -938,7 +969,13 @@ const RevenueHome = ({
                     {/* Signal 3: GameDay Tickets Projection */}
                     {(() => {
                         const perGame = gameDayViewTicketing / gamesCount;
-                        const projection = perGame * TOTAL_GAMES_SEASON;
+                        // Books: game-day tickets keep their share of Ticketing, projected with the Ticketing rule
+                        // (in-play target × (1 + pace)); otherwise the per-game baseline.
+                        const viewShare = ticketingRevenue > 0 ? gameDayViewTicketing / ticketingRevenue : 0;
+                        const tixInPlay = tixRow?.inPlay ?? null;
+                        const projection = tixInPlay ? tixInPlay.projection * viewShare : perGame * TOTAL_GAMES_SEASON;
+                        const projectionTarget = tixInPlay ? tixInPlay.inPlayTarget * viewShare
+                            : (isSeason26_27(seasonFilter) ? executiveRevenue.ticketing.target || 1 : 450000);
                         return (
                         <div className="bg-white dark:bg-gray-900 border border-blue-200 dark:border-blue-800 rounded-xl p-5 shadow-sm">
                             <div className="flex items-center gap-2 mb-3">
@@ -946,12 +983,14 @@ const RevenueHome = ({
                                 <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t('GameDay Tickets Projection')}</span>
                             </div>
                              <p className="text-2xl font-bold text-gray-900 dark:text-white">{gamesPlayed > 0 ? formatCompact(projection) : '—'}</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('GameDay view tickets')} × {TOTAL_GAMES_SEASON} {t('games')}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{tixInPlay
+                                ? `${t('GameDay view tickets')} · ${(viewShare * 100).toFixed(0)}% ${t('of the Ticketing projection')}`
+                                : `${t('GameDay view tickets')} × ${TOTAL_GAMES_SEASON} ${t('games')}`}</p>
                             <div className="mt-3 flex items-center gap-2">
                                 <div className="flex-1 h-1.5 bg-blue-100 dark:bg-blue-900/40 rounded-full overflow-hidden">
                                     <div 
                                         className="h-full bg-blue-500" 
-                                        style={{ width: `${Math.min((projection / (isSeason26_27(seasonFilter) ? executiveRevenue.ticketing.target || 1 : 450000)) * 100, 100)}%` }}
+                                        style={{ width: `${Math.min((projection / projectionTarget) * 100, 100)}%` }}
                                     />
                                 </div>
                                 <span className="text-[10px] font-bold text-blue-600">
@@ -964,13 +1003,13 @@ const RevenueHome = ({
 
                     {/* Signal 4: Attention Required */}
                     {worstPacingVertical ? (
-                    <div className={`rounded-xl p-5 shadow-sm border ${worstPacingVertical.pacePct < -10 ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800' : 'bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800'}`}>
+                    <div className={`rounded-xl p-5 shadow-sm border ${worstPacingVertical.pacePct >= 0 ? 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800' : worstPacingVertical.pacePct < -10 ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800' : 'bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-800'}`}>
                         <div className="flex items-center gap-2 mb-3">
-                            <Bell size={16} className={worstPacingVertical.pacePct < -10 ? 'text-red-600' : 'text-amber-600'} />
+                            <Bell size={16} className={worstPacingVertical.pacePct >= 0 ? 'text-green-600' : worstPacingVertical.pacePct < -10 ? 'text-red-600' : 'text-amber-600'} />
                             <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">{t('YTD Pace Watch')}</span>
                         </div>
                         <p className="text-lg font-bold text-gray-900 dark:text-white">{t(worstPacingVertical.name)}</p>
-                        <p className={`text-2xl font-bold ${worstPacingVertical.pacePct < -10 ? 'text-red-600' : 'text-amber-600'}`}>
+                        <p className={`text-2xl font-bold ${worstPacingVertical.pacePct >= 0 ? 'text-green-600' : worstPacingVertical.pacePct < -10 ? 'text-red-600' : 'text-amber-600'}`}>
                             {worstPacingVertical.pacePct >= 0 ? '+' : ''}{worstPacingVertical.pacePct.toFixed(1)}% {t('YTD Pace')}
                         </p>
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-2">
@@ -2421,6 +2460,29 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       };
   }, [closedCutoff, totalViewData, viewData, efficiencyData, filteredGames, closedGameDayData, gameDayIncludeTicketing]);
   const cutoffLabel = closedCutoff ? formatCutoffMonth(closedCutoff.closedThrough, language) : null;
+  // 2026/27 books rule on the unfiltered detail pages: pace vs goal to date, projection =
+  // in-play target × (1 + pace). Filtered subsets have no books goal to date, so they keep their own baseline.
+  const detailBooksPace = useCallback((parts: ('Ticketing' | 'GameDay')[]) => {
+      if (!closedCutoff || corpVerticals.status !== 'ok') return null;
+      if (![selectedLeagues, selectedOpponents, selectedDays, selectedTiers, selectedZones, selectedChannels].every(f => f.includes('All')) || ignoreOspiti) return null;
+      let goalToDate = 0;
+      let fullYear = 0;
+      let share = 0;
+      for (const part of parts) {
+          const book = corpVertical(corpVerticals, part);
+          if (!book) return null;
+          goalToDate += book.goal_to_date;
+          fullYear += book.goal_full_year;
+          share += part === 'Ticketing' ? PHASE_GOAL_SHARE.ticketing : PHASE_GOAL_SHARE.gameday;
+      }
+      const split = phaseTargets(corpVerticals.data.phases, closedCutoff.periods, share);
+      return { goalToDate, inPlayTarget: split ? split.inPlay : fullYear, ifQualify: split ? split.ifQualify : null };
+  }, [closedCutoff, corpVerticals, selectedLeagues, selectedOpponents, selectedDays, selectedTiers, selectedZones, selectedChannels, ignoreOspiti]);
+  // 2026/27: the books' Ticketing goal covers all tickets (season tickets included); the
+  // "GameDay Only" view (single-game tickets) has no goal of its own, so it is never compared.
+  const ticketingGoalTotalViewOnly = viewMode !== 'total' && selectedSeasons.some(season => isSeason2627(season));
+  const ticketingBooksPace = useMemo(() => viewMode === 'total' ? detailBooksPace(['Ticketing']) : null, [viewMode, detailBooksPace]);
+  const gameDayBooksPace = useMemo(() => detailBooksPace(gameDayIncludeTicketing ? ['GameDay', 'Ticketing'] : ['GameDay']), [gameDayIncludeTicketing, detailBooksPace]);
   const openMonth = openMonthName(closedCutoff, language);
 
   const filteredCrmForCharts = useMemo(() => {
@@ -2831,10 +2893,17 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 attendance: totalAtt,
                 avgSpendPerHead: Math.round(sph * 100) / 100
             },
-            target: gameDaySeasonPlan.goalUnavailable ? null : gameDaySeasonPlan.target,
-            projectedRevenue: gameDaySeasonPlan.projectedRevenue,
-            projectionMethod: 'sum_of_competition_forecasts',
-            pacing: gameDaySeasonPlan.projectedRevenue !== null && gameDaySeasonPlan.target > 0 ? Math.round((gameDaySeasonPlan.projectedRevenue / gameDaySeasonPlan.target - 1) * 100) : null,
+            ...(gameDayBooksPace && gameDayBooksPace.goalToDate > 0 && gameDayBooksPace.inPlayTarget > 0 ? (() => {
+                const pace = closedFigures.gameDayForPacing / gameDayBooksPace.goalToDate - 1;
+                return { target: gameDayBooksPace.inPlayTarget, ifWeQualify: gameDayBooksPace.ifQualify,
+                    projectedRevenue: Math.round(gameDayBooksPace.inPlayTarget * (1 + pace)),
+                    projectionMethod: 'in_play_target_x_(1+pace)', pacing: Math.round(pace * 1000) / 10 };
+            })() : {
+                target: gameDaySeasonPlan.goalUnavailable ? null : gameDaySeasonPlan.target,
+                projectedRevenue: gameDaySeasonPlan.projectedRevenue,
+                projectionMethod: 'sum_of_competition_forecasts',
+                pacing: gameDaySeasonPlan.projectedRevenue !== null && gameDaySeasonPlan.target > 0 ? Math.round((gameDaySeasonPlan.projectedRevenue / gameDaySeasonPlan.target - 1) * 100) : null,
+            }),
             topGames: byGame.slice(0, 5),
             worstGames: byGame.slice(-3).reverse()
         });
@@ -2855,17 +2924,26 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         occupancy: Math.round(stats.occupancyRate),
         capacity: totalCapacity
       },
-      target: ticketingSeasonPlan.goalUnavailable ? null : ticketingSeasonPlan.target,
       totalSeasonGames: ticketingSeasonPlan.games,
+      ...(ticketingGoalTotalViewOnly ? { target: null, pacing: null, projectedRevenue: null,
+          goalNote: 'The Ticketing goal covers all tickets (season tickets included); it applies to the Total view only, so single-game tickets are not compared with it.' }
+        : ticketingBooksPace && ticketingBooksPace.goalToDate > 0 && ticketingBooksPace.inPlayTarget > 0 ? (() => {
+          const pace = closedFigures.ticketingViewRevenue / ticketingBooksPace.goalToDate - 1;
+          return { target: ticketingBooksPace.inPlayTarget, ifWeQualify: ticketingBooksPace.ifQualify,
+              projectedRevenue: Math.round(ticketingBooksPace.inPlayTarget * (1 + pace)),
+              projectionMethod: 'in_play_target_x_(1+pace)', pacing: Math.round(pace * 1000) / 10 };
+      })() : {
+      target: ticketingSeasonPlan.goalUnavailable ? null : ticketingSeasonPlan.target,
       // Pace on the books' closed months only (same period for goal and actual).
       pacing: closedFigures.ticketingViewGames && ticketingSeasonPlan.target > 0 ? Math.round((closedFigures.ticketingViewRevenue / (ticketingSeasonPlan.target * (paceGames(closedFigures.ticketingViewGames) / ticketingSeasonPlan.games))) * 100 - 100) : null,
+      }),
       paceThrough: closedCutoff?.closedThrough ?? null,
       zoneBreakdown: zoneAnalysis,
       crmInsights: crmSummary,
       premiumZones: zoneAnalysis.filter(z => z.zone.toLowerCase().includes('parterre') || z.zone.toLowerCase().includes('courtside')),
       volumeZones: zoneAnalysis.filter(z => z.zone.toLowerCase().includes('curva') || z.zone.toLowerCase().includes('galleria'))
     });
-  }, [viewData, stats, selectedSeasons, selectedLeagues, selectedZones, viewMode, activeModule, filteredGameDayData, filteredGameDayRevForPacing, totalStats, crmStats, ticketingSeasonPlan, gameDaySeasonPlan, gameDayIncludeTicketing, executiveAIContext, closedFigures, paceGames, closedCutoff]);
+  }, [viewData, stats, selectedSeasons, selectedLeagues, selectedZones, viewMode, activeModule, filteredGameDayData, filteredGameDayRevForPacing, totalStats, crmStats, ticketingSeasonPlan, gameDaySeasonPlan, gameDayIncludeTicketing, executiveAIContext, closedFigures, paceGames, closedCutoff, ticketingBooksPace, gameDayBooksPace, ticketingGoalTotalViewOnly]);
 
   const lastGame = useMemo(() => {
     if (playedTicketingData.length === 0) return null;
@@ -3414,6 +3492,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                 projectedRevenue={gameDaySeasonPlan.projectedRevenue}
                                 goalUnavailable={gameDaySeasonPlan.goalUnavailable}
                                 goalLoading={corpVerticals.status === 'loading'}
+                                booksPace={gameDayBooksPace}
                                 phaseGoals={closedCutoff && corpVerticals.status === 'ok'
                                     ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.gameday} tone="dark" /> : null}
                             />
@@ -3425,7 +3504,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
                 <UpcomingGames ticketing={upcomingGames} gameDay={upcomingGameDayData} module="gameday" />
                 
-                <GameDayDashboard data={filteredGameDayData} includeTicketing={gameDayIncludeTicketing} />
+                <GameDayDashboard data={filteredGameDayData} includeTicketing={gameDayIncludeTicketing}
+                    target={gameDayBooksPace ? gameDayBooksPace.inPlayTarget : gameDaySeasonPlan.goalUnavailable || !(gameDaySeasonPlan.target > 0) ? null : gameDaySeasonPlan.target}
+                    targetInPlay={!!gameDayBooksPace} />
                 </>)}
               </div>
           ) : activeModule === 'ticketing' ? (
@@ -3472,6 +3553,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                     totalGamesInSeason={ticketingSeasonPlan.games}
                                     goalUnavailable={ticketingSeasonPlan.goalUnavailable}
                                     goalLoading={corpVerticals.status === 'loading'}
+                                    booksPace={ticketingBooksPace}
+                                    goalAppliesToTotalView={ticketingGoalTotalViewOnly}
                                     phaseGoals={closedCutoff && corpVerticals.status === 'ok'
                                         ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.ticketing} tone="dark" /> : null}
                                 />

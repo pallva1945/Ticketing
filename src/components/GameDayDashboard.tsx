@@ -8,10 +8,16 @@ import { useLanguage } from '../contexts/LanguageContext';
 interface GameDayDashboardProps {
   data: GameDayData[];
   includeTicketing?: boolean;
+  /** Goal for the figure shown (books / season plan); null hides the target text. */
+  target?: number | null;
+  /** The target is the in-play target (qualification phases not yet reached left out). */
+  targetInPlay?: boolean;
 }
 
-export const GameDayDashboard: React.FC<GameDayDashboardProps> = ({ data, includeTicketing = false }) => {
+export const GameDayDashboard: React.FC<GameDayDashboardProps> = ({ data, includeTicketing = false, target = null, targetInPlay = false }) => {
   const { t } = useLanguage();
+  const targetText = target !== null && target > 0
+      ? ` (${targetInPlay ? t('Target in play') : t('Target')} €${(target / 1e6).toFixed(2)}M)` : '';
   
   const sortedData = useMemo(() => {
       return [...data].sort((a, b) => {
@@ -43,8 +49,8 @@ export const GameDayDashboard: React.FC<GameDayDashboardProps> = ({ data, includ
 
       // "Budget Revenue" / "GameDay Net Revenue" logic
       // According to requirement:
-      // If Toggle ON: 2.9M Target -> Measures Everything (Total Revenue including Tix)
-      // If Toggle OFF: 1.25M Target -> Measures Everything minus Tix (Variable + Spons)
+      // If Toggle ON: measures everything (Total Revenue including Tix)
+      // If Toggle OFF: measures everything minus Tix (Variable + Spons); the target comes from the page (books)
       
       const revenueForBudget = includeTicketing 
           ? (totalVariable + totals.tix + totals.sponsorship)
@@ -163,7 +169,7 @@ export const GameDayDashboard: React.FC<GameDayDashboardProps> = ({ data, includ
                 <KPICard 
                     label={includeTicketing ? t("Total GameDay Rev") : t("GameDay Rev (Net)")}
                     value={stats.avgBudgetRev}
-                    subLabel={includeTicketing ? t("Total Net (Target 2.9M)") : t("Net excl. Tix (Target 1.25M)")}
+                    subLabel={`${includeTicketing ? t('Total Net') : t('Net excl. Tix')}${targetText}`}
                     icon={Coins}
                     color="text-emerald-600 border-emerald-100"
                     borderTop

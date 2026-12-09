@@ -2,6 +2,7 @@ import type { MerchandisingData } from '../src/types/merchandising';
 import { isRecognizedOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
 import { createXShopSnapshotCache } from './xshopSnapshotCache';
 import { xshopSnapshotStore } from './xshopSnapshotStore';
+import { syncXShopSalesMonthly } from './xshopSalesMonthly';
 import { XShopReadError, withXShopRetries, xshopRetryDelay, xshopHttpError } from './xshopRead';
 
 type Row = Record<string, any>;
@@ -111,7 +112,9 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   return snapshot;
 }
 
-const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore);
+// Every committed refresh also writes the monthly totals for the books (finance.xshop_sales_monthly).
+const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore, undefined, undefined, undefined, undefined,
+  snapshot => syncXShopSalesMonthly(snapshot.orders, snapshot.products));
 export const loadXShopData = snapshotCache.load;
 export const clearXShopCache = snapshotCache.clear;
 export const getXShopCacheStatus = snapshotCache.status;

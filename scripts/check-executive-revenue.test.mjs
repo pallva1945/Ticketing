@@ -9,7 +9,7 @@ import { compareRevenueForecast } from '../src/utils/revenueForecast.ts';
 import { getRevenueSeasonGames, getDefaultRevenueLeagues } from '../src/utils/revenueSeasonGames.ts';
 import { isSeason26_27, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from '../src/constants.ts';
 import { getSponsorshipSeasonTarget } from '../src/utils/sponsorshipTargets.ts';
-import { compareWithBooks, corpGoalsFrom, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE } from '../src/utils/corpVerticals.ts';
+import { compareWithBooks, corpGoalsFrom, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast } from '../src/utils/corpVerticals.ts';
 import { CorpPhaseGoals, formatPhaseEuro } from '../src/components/CorpPhaseGoals.tsx';
 
 // 2026/27 goals from the management books (goal_full_year). Competitions share
@@ -54,7 +54,7 @@ function renderExecutive({ season = '26-27', leagues = ['All'], tix = 100000, ti
     useState: initial => [sheetState ? sheetState[hook++] : initial, () => {}],
     useEffect: fn => effects.push(fn),
     compareRevenueForecast, getRevenueSeasonGames, getDefaultRevenueLeagues, isSeason26_27, getSponsorshipSeasonTarget,
-    compareWithBooks, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE, CorpPhaseGoals,
+    compareWithBooks, corpVertical, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, CorpPhaseGoals,
     // Seasons before 2026/27 only (imported from constants.ts in App.tsx).
     HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH,
     AIAvatar: () => null,
@@ -258,10 +258,10 @@ test('same period: every prorated goal on the home page equals the books goal_to
     assert.equal(stream.actual, earned[name], `${id}: actual compared must be earned_to_date`);
   }
   assert.equal(context.paceThrough, '2026-11-01');
-  // Games-paced projections extend the closed-month earned over the books' 7 home games.
+  // Projection = in-play target × (1 + pace); without phase rows the in-play target is the full-year goal.
   const tix = context.streams.find(v => v.id === 'ticketing');
   assert.equal(tix.gamesPlayed, 7);
-  assert.ok(Math.abs(tix.projectedFinish - 688839 / 7 * 19) < 0.01);
+  assert.ok(Math.abs(tix.projectedFinish - GOALS.Ticketing * 688839 / 721131.43) < 0.01);
   assert.match(html, /7 of 19 games played/);
   assert.match(html, /through November 2026/);
   assert.doesNotMatch(html, /December 2026/);
@@ -312,4 +312,136 @@ test('revenue home grand total = sum of the books earned_to_date of the PV verti
     assert.ok(data.arenaMerchandise.earned_to_date <= data.verticals.GameDay.earned_to_date);
     assert.equal(cents(shown.find(v => v.id === 'merchandising').actual), cents(data.verticals.Merchandising.earned_to_date));
   }
+});
+
+// One forecast rule for every vertical and the total, from the live route (no literals).
+const LIVE_IDS = { sponsorship: 'Sponsorship', ticketing: 'Ticketing', gameday: 'GameDay', sg: 'Varese Basketball',
+  bops: 'BOps', venue_ops: 'Venue Operations', merchandising: 'Merchandising' };
+function renderLive() {
+  const v = corpRoute.verticals;
+  const corp = corpState({ closedPeriods: corpRoute.closedPeriods, homeGames: v.Ticketing.home_games_to_date, phases: corpRoute.phases,
+    earned: Object.fromEntries(Object.values(LIVE_IDS).map(n => [n, v[n].earned_to_date])),
+    goalToDate: Object.fromEntries(Object.values(LIVE_IDS).map(n => [n, v[n].goal_to_date])) });
+  return renderExecutive({ corp, tix: v.Ticketing.earned_to_date, tixGames: v.Ticketing.home_games_to_date,
+    gd: v.GameDay.earned_to_date, gdGames: v.Ticketing.home_games_to_date, sponsorship: 2300000, sponsorData: true,
+    merch: v.Merchandising.earned_to_date, sheetState: [true, 1, 1, 1, true, corpRoute.closedPeriods.length] });
+}
+
+test('forecast rule: projection = in-play target × (1 + pace); sign(forecast vs target) == sign(pace) for every vertical', () => {
+  const { html, context } = renderLive();
+  const contingentTotal = corpRoute.phases.filter(p => p.contingent).reduce((a, p) => a + p.goal, 0);
+  assert.ok(contingentTotal > 0, 'the route has qualification phases not yet reached');
+  let projSum = 0, targetSum = 0, qualifySum = 0;
+  for (const [id, name] of Object.entries(LIVE_IDS)) {
+    const s = context.streams.find(x => x.id === id);
+    const b = corpRoute.verticals[name];
+    const pace = b.earned_to_date / b.goal_to_date - 1;
+    const share = id === 'ticketing' ? PHASE_GOAL_SHARE.ticketing : id === 'gameday' ? PHASE_GOAL_SHARE.gameday : null;
+    const inPlay = share === null ? b.goal_full_year
+      : corpRoute.phases.filter(p => !p.contingent).reduce((a, p) => a + Math.round(p.goal * share * 100), 0) / 100;
+    const qualify = share === null ? 0 : corpRoute.phases.filter(p => p.contingent).reduce((a, p) => a + Math.round(p.goal * share * 100), 0) / 100;
+    assert.ok(Math.abs(s.target - inPlay) < 0.01, `${id}: in-play target`);
+    assert.ok(Math.abs(s.ifWeQualify - qualify) < 0.01, `${id}: if we qualify`);
+    assert.ok(Math.abs(s.projectedFinish - inPlay * (1 + pace)) < 0.01, `${id}: projection`);
+    assert.ok(Math.abs(s.ytdPacingPercent - pace * 100) < 1e-6, `${id}: pace`);
+    assert.equal(Math.sign(Math.round(s.forecastVsTarget.percent * 1e6)), Math.sign(Math.round(pace * 1e8)), `${id}: forecast sign == pace sign`);
+    assert.ok(Math.abs(s.forecastVsTarget.percent - pace * 100) < 1e-4, `${id}: forecast vs target equals pace`);
+    // Projections never include contingent phases: in-play target + if-we-qualify = full-year goal.
+    if (share !== null) assert.ok(Math.abs(inPlay + qualify - b.goal_full_year) < 5, `${id}: in play + if we qualify = full goal`);
+    // Colour: green for a positive figure, red only below target.
+    const card = cardOf(html, id);
+    const pct = `${s.forecastVsTarget.percent >= 0 ? '+' : ''}${s.forecastVsTarget.percent.toFixed(1)}%`;
+    assert.match(card, new RegExp(`${s.forecastVsTarget.percent >= 0 ? 'text-green-600' : 'text-red-600'}">${pct.replace('+', '\\+')}<`), `${id}: colour of ${pct}`);
+    projSum += s.projectedFinish; targetSum += s.target; qualifySum += s.ifWeQualify;
+  }
+  assert.ok(Math.abs(context.totals.projectedFinish - projSum) < 0.01);
+  assert.ok(Math.abs(context.totals.target - targetSum) < 0.01);
+  assert.ok(Math.abs(context.totals.ifWeQualify - qualifySum) < 0.01);
+  assert.ok(Math.abs(qualifySum - contingentTotal) < 0.05, 'total if-we-qualify = contingent phases');
+  const tg = context.ticketingAndGameDay;
+  const tix = context.streams.find(x => x.id === 'ticketing'), gd = context.streams.find(x => x.id === 'gameday');
+  assert.ok(Math.abs(tg.projectedFinish - (tix.projectedFinish + gd.projectedFinish)) < 0.01);
+  assert.ok(Math.abs(tg.target - (tix.target + gd.target)) < 0.01);
+  assert.match(html, /If we qualify: \+ €/);
+});
+
+test('forecast colours: positive pace/forecast is never red (Ticketing above target is green)', () => {
+  const { html, context } = renderLive();
+  const tix = context.streams.find(x => x.id === 'ticketing');
+  assert.ok(tix.ytdPacingPercent > 0 && tix.forecastVsTarget.percent > 0, 'live Ticketing is above its pace');
+  assert.doesNotMatch(cardOf(html, 'ticketing'), /text-red-600/);
+  const ytd = context.totals.ytdDifference;
+  assert.match(html, new RegExp(`YTD vs Expected: <span class="font-semibold ${ytd >= 0 ? 'text-green-700' : 'text-red-700'}`));
+});
+
+test('detail pacing widget: books rule with in-play target and a muted "If we qualify" line', async () => {
+  const { PacingWidget } = await import('../src/components/PacingWidget.tsx');
+  const b = corpRoute.verticals.Ticketing;
+  const split = phaseTargets(corpRoute.phases, corpRoute.closedPeriods, PHASE_GOAL_SHARE.ticketing);
+  const html = renderToStaticMarkup(React.createElement(PacingWidget, { currentRevenue: b.earned_to_date, seasonTarget: b.goal_full_year,
+    gamesPlayed: 7, totalGamesInSeason: 19, booksPace: { goalToDate: b.goal_to_date, inPlayTarget: split.inPlay, ifQualify: split.ifQualify } }));
+  const pace = b.earned_to_date / b.goal_to_date - 1;
+  const euro = v => `€${v.toLocaleString('en-GB', { maximumFractionDigits: 0 })}`;
+  assert.ok(html.includes(`/ ${euro(split.inPlay)}`), 'in-play target shown');
+  assert.ok(html.includes(euro(Math.round(split.inPlay * (1 + pace) * 100) / 100)), 'projection shown');
+  assert.ok(html.includes(`${pace >= 0 ? '+' : ''}${(pace * 100).toFixed(1)}%`));
+  assert.match(html, new RegExp(pace >= 0 ? 'text-green-400' : 'text-red-400'));
+  if (pace >= 0) assert.doesNotMatch(html, /text-red-400|bg-red-500/);
+  assert.match(html, /data-testid="if-qualify" class="[^"]*text-slate-500[^"]*">If we qualify: \+ €/);
+});
+
+test('detail pacing widgets (Ticketing total view, GameDay with/without Ticketing): in-play rule, never red when pace is positive', async () => {
+  const { PacingWidget } = await import('../src/components/PacingWidget.tsx');
+  const V = corpRoute.verticals;
+  const cases = [
+    ['Ticketing', V.Ticketing.earned_to_date, V.Ticketing.goal_to_date, PHASE_GOAL_SHARE.ticketing],
+    ['GameDay', V.GameDay.earned_to_date, V.GameDay.goal_to_date, PHASE_GOAL_SHARE.gameday],
+    ['GameDay + Ticketing', V.GameDay.earned_to_date + V.Ticketing.earned_to_date, V.GameDay.goal_to_date + V.Ticketing.goal_to_date, PHASE_GOAL_SHARE.gameday + PHASE_GOAL_SHARE.ticketing],
+  ];
+  for (const [label, earned, goalToDate, share] of cases) {
+    const split = phaseTargets(corpRoute.phases, corpRoute.closedPeriods, share);
+    const html = renderToStaticMarkup(React.createElement(PacingWidget, { currentRevenue: earned, seasonTarget: 1, gamesPlayed: 7,
+      totalGamesInSeason: 19, projectedRevenue: 1, booksPace: { goalToDate, inPlayTarget: split.inPlay, ifQualify: split.ifQualify } }));
+    const pace = (earned / goalToDate - 1) * 100;
+    const shown = `${pace >= 0 ? '+' : ''}${pace.toFixed(1)}%`;
+    assert.ok(html.includes(`<p class="text-lg font-bold">${shown}</p>`), `${label}: forecast vs target = pace ${shown}`);
+    if (pace >= 0) assert.doesNotMatch(html, /text-red-400|bg-red-500/, `${label}: no red while pace is positive`);
+    const variance = split.inPlay * pace / 100;
+    assert.ok(html.includes(`${variance >= 0 ? '+' : '-'}€${(Math.abs(variance) / 1000).toFixed(0)}k`), `${label}: variance vs in-play target`);
+  }
+});
+
+test('Ticketing "GameDay Only" view is never compared with the whole Ticketing goal', async () => {
+  const { PacingWidget } = await import('../src/components/PacingWidget.tsx');
+  const html = renderToStaticMarkup(React.createElement(PacingWidget, { currentRevenue: 194372, seasonTarget: routeGoal('Ticketing'),
+    gamesPlayed: 7, totalGamesInSeason: 19, projectedRevenue: 527581, goalAppliesToTotalView: true }));
+  assert.match(html, /data-testid="goal-total-view" class="[^"]*text-slate-500[^"]*">Goal applies to Total view</);
+  assert.doesNotMatch(html, /Forecast vs Target|vs season target|%|text-red/);
+  assert.match(source, /goalAppliesToTotalView=\{ticketingGoalTotalViewOnly\}/);
+  assert.match(source, /ticketingGoalTotalViewOnly = viewMode !== 'total' && selectedSeasons\.some\(season => isSeason2627\(season\)\)/);
+});
+
+test('GameDay financial overview: target text from the books, no hardcoded 1.25M / 2.9M', async () => {
+  const gdSource = fs.readFileSync(new URL('../src/components/GameDayDashboard.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(gdSource, /1\.25M|2\.9M|1250000|2900000/);
+  const { GameDayDashboard } = await import('../src/components/GameDayDashboard.tsx');
+  const game = { date: '01/10/2026', season: '26-27', opponent: 'X', attendance: 1, tixRevenue: 1, merchRevenue: 1, fbRevenue: 1, hospitalityRevenue: 0,
+    parkingRevenue: 0, expRevenue: 0, sponsorshipRevenue: 0, totalRevenue: 3 };
+  const split = phaseTargets(corpRoute.phases, corpRoute.closedPeriods, PHASE_GOAL_SHARE.gameday);
+  let html = renderToStaticMarkup(React.createElement(GameDayDashboard, { data: [game], target: split.inPlay, targetInPlay: true }));
+  assert.ok(html.includes(`Net excl. Tix (Target in play €${(split.inPlay / 1e6).toFixed(2)}M)`));
+  html = renderToStaticMarkup(React.createElement(GameDayDashboard, { data: [game], target: null }));
+  assert.ok(html.includes('>Net excl. Tix<') && !/Target/.test(html.match(/Net excl\. Tix[^<]*/)[0]));
+});
+
+test('Merchandising banner: the big figure is the books earned; XShop is an info line with the difference', () => {
+  const merch = fs.readFileSync(new URL('../src/components/MerchandisingView.tsx', import.meta.url), 'utf8');
+  assert.match(merch, /booksMerchFigure = closedMerch && merchBooks && !excludeVB \? merchBooks\.earned_to_date : null/);
+  assert.match(merch, /data-testid="merch-current" className="text-2xl font-bold">\{formatCurrency\(bannerRevenue\)\}/);
+  assert.match(merch, /bannerRevenue \/ adjustedSeasonGoal \* 100/);
+  assert.match(merch, /adjustedSeasonGoal - bannerRevenue/);
+  assert.match(merch, /XShop, same months'\)\}: \{formatCurrency\(closedMerch\.forBooks\)\}, \{t\('differs from the books by'\)\}/);
+  assert.match(merch, /Live, includes/);
+  const m = corpRoute.verticals.Merchandising;
+  assert.ok(m.earned_to_date / m.goal_full_year * 100 > 0);
 });

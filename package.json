@@ -16,6 +16,7 @@
     "start": "NODE_ENV=production npx tsx server/index.ts",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
+    "check:xshop-monthly": "node --import tsx --test scripts/check-xshop-sales-monthly.test.mjs scripts/check-merch-gameday-view.test.mjs",
     "check:corp": "node --import tsx --test scripts/check-corp-verticals.test.mjs scripts/check-ticketing-targets.test.mjs scripts/check-gameday-targets.test.mjs scripts/check-sponsorship-targets.test.mjs scripts/check-executive-revenue.test.mjs"
   },
   "dependencies": {

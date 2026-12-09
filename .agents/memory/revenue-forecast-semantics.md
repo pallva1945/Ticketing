@@ -44,3 +44,9 @@ GameDay multi-competition forecasts must add the individual competition forecast
 **Why:** Different revenue levels and unequal numbers of played fixtures produced a red combined forecast even when every individual league was green.
 
 **How to apply:** Extrapolate each competition's completed-game average against its own guaranteed fixture count, then sum forecasts and budgets. If a selected competition has no completed-game data, show a neutral unavailable forecast rather than inventing revenue. Keep historical budgets intact.
+
+**Superseded for 2026/27 with the books (Dec 2026):** projections no longer extrapolate by games or straight months. One rule for every vertical and the total: projection = in-play target × (1 + YTD pace vs goal_to_date), compared with the in-play target, so forecast vs target always has the pace's sign. Qualification phases not yet reached stay out of targets and projections and are shown apart as "If we qualify".
+
+**Why:** Luis saw Ticketing "+19.6% pace" next to a red "-15.0% forecast vs target"; the full-year goal included unreached BCL/playoff phases and games/months extrapolation ignored the budget's monthly phasing ("we are clearly above, it can't be red").
+
+**How to apply:** Any new forecast surface uses the same helpers; never compare a projection with a goal that includes contingent phases; never colour a positive figure red. The games-based rules above still apply to earlier seasons and filtered detail views.

@@ -52,6 +52,8 @@ export function createXShopSnapshotCache(
   pollWaitMs = 20000,
   coordination = { leaseTtlMs: XSHOP_LEASE_TTL, heartbeatMs: 30000, followPollMs: 1000 },
   refreshTimeoutMs = XSHOP_REFRESH_MAX_MS,
+  /** Runs after a refreshed snapshot is committed (scheduled refresh and the Refresh button); must not throw. */
+  afterCommit: ((snapshot: MerchandisingData) => Promise<unknown>) | null = null,
 ) {
   const storageTimeoutMs = Math.min(10000, refreshTimeoutMs);
   let cache: MerchandisingData | null = null;
@@ -216,6 +218,7 @@ export function createXShopSnapshotCache(
         attempt.outcome = 'success';
         attempt.lastSuccessfulSnapshotAt = snapshot.lastUpdated;
         attempt.recognizedOrderCount = snapshot.orders.length;
+        if (afterCommit) await afterCommit(snapshot).catch(() => {});
         return snapshot;
       } finally {
         clearInterval(timer);

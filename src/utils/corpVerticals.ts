@@ -41,6 +41,44 @@ export interface CorpPhaseSummary {
 /** Share of each combined phase goal shown on each page (Ticketing 51.064%, GameDay 48.936%). */
 export const PHASE_GOAL_SHARE = { ticketing: 0.51064, gameday: 0.48936 } as const;
 
+/**
+ * A phase counts as in play when the books say it is not contingent, or as soon as
+ * any of its months has closed (reaching a phase makes it part of the target).
+ */
+export function phaseInPlay(phase: CorpPhaseSummary, closedPeriods: readonly string[]): boolean {
+  return !phase.contingent || closedPeriods.some(p => p >= phase.first_period && p <= phase.last_period);
+}
+
+/**
+ * Goal of the phases in play and of the qualification phases not yet reached, at a
+ * page's share of the combined Ticketing + GameDay phase goal. Null when the phases
+ * could not be read (no split is invented).
+ */
+export function phaseTargets(phases: CorpPhaseSummary[] | null | undefined, closedPeriods: readonly string[], share: number) {
+  if (!phases?.length) return null;
+  let inPlay = 0;
+  let ifQualify = 0;
+  for (const phase of phases) {
+    if (phaseInPlay(phase, closedPeriods)) inPlay += cents(phase.goal * share);
+    else ifQualify += cents(phase.goal * share);
+  }
+  return { inPlay: inPlay / 100, ifQualify: ifQualify / 100 };
+}
+
+/**
+ * One rule for every vertical and for the total (2026/27, books):
+ *   pace = earned to date ÷ goal to date − 1 (closed months only)
+ *   projection = in-play target × (1 + pace)
+ *   forecast vs target = projection ÷ in-play target − 1 (same sign as the pace)
+ * Null before the first closed month (nothing to pace against).
+ */
+export function inPlayForecast(earnedToDate: number, goalToDate: number, inPlayTarget: number) {
+  if (!(goalToDate > 0) || !(inPlayTarget > 0) || !Number.isFinite(earnedToDate)) return null;
+  const pace = earnedToDate / goalToDate - 1;
+  const projection = Math.round(inPlayTarget * (1 + pace) * 100) / 100;
+  return { pacePct: pace * 100, projection, inPlayTarget };
+}
+
 export function summariseArenaMerchandise(rows: { closed_month: boolean; earned_revenue: number | null }[]) {
   const earned = rows.filter(row => row.closed_month).reduce((sum, row) => sum + cents(row.earned_revenue ?? 0), 0) / 100;
   return { earned_to_date: earned, counted_in: 'GameDay' as const };

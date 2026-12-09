@@ -15,6 +15,8 @@ import { formatMerchDate } from '../utils/merchandisingDate';
 import { readMerchandisingResponse } from '../utils/merchandisingResponse';
 import { buildMerchCustomers, merchCustomerKey, normalizeMerchEmail } from '../utils/merchandisingCustomers';
 import { MERCH_FAMILIES, buildMerchFamilyRevenue, productFamily, scopeMerchOrders } from '../utils/merchandisingFamilies';
+import { buildGameDayMerchTable, filterMerchGameDayView, homeGamesBySeason, MERCH_GAMEDAY_VIEWS } from '../utils/merchandisingGameDay';
+import type { MerchGameDayView } from '../utils/merchandisingGameDay';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend, LineChart, Line } from 'recharts';
 
 const COLORS = ['#dc2626', '#ea580c', '#d97706', '#ca8a04', '#65a30d', '#16a34a', '#0d9488', '#0891b2', '#0284c7', '#2563eb', '#7c3aed', '#c026d3'];
@@ -65,10 +67,13 @@ export const MerchandisingView: React.FC<{
   const selectedMonthLabel = selectedMonth
     ? new Date(selectedMonth).toLocaleDateString(dateLocale, { month: 'short', year: 'numeric' }) : null;
   const [excludeGameDayMerchSetting, setExcludeGameDayMerch] = useState(true);
-  // 2026/27: arena merchandise is booked in GameDay (as in the management books), so it is
-  // always deducted here — no double counting — and the toggle is hidden.
+  // 2026/27: arena merchandise is booked in GameDay (as in the management books), so the goal
+  // comparison always leaves it out — no double counting. The old toggle is replaced by a
+  // view-only game-day filter on the analytics (never on the goal banner or the home card).
   const arenaInGameDay = isSeason2627(selectedSeason);
   const excludeGameDayMerch = excludeGameDayMerchSetting || arenaInGameDay;
+  const [gameDayViewSetting, setGameDayView] = useState<MerchGameDayView>('all');
+  const gameDayView: MerchGameDayView = arenaInGameDay ? gameDayViewSetting : 'all';
   const [excludeVB, setExcludeVB] = useState(false);
   
   const [topProductCategoryFilter, setTopProductCategoryFilter] = useState<string>('all');
@@ -175,7 +180,8 @@ export const MerchandisingView: React.FC<{
     return Array.from(seasons).sort().reverse();
   }, [data]);
 
-  const baseFilteredOrders = useMemo(() => {
+  // Season, month and VB filters only: the goal banner reads these, never the game-day view.
+  const scopeOrders = useMemo(() => {
     if (!data) return [];
     let orders = data.orders.filter(order => getSeasonFromDate(order.processedAt) === selectedSeason);
     
@@ -193,6 +199,11 @@ export const MerchandisingView: React.FC<{
     
     return orders;
   }, [data, selectedSeason, selectedMonth, excludeVB]);
+  const homeGames = useMemo(() => homeGamesBySeason(gameDayData, selectedSeason), [gameDayData, selectedSeason]);
+  const baseFilteredOrders = useMemo(() => filterMerchGameDayView(scopeOrders, gameDayView, homeGames),
+    [scopeOrders, gameDayView, homeGames]);
+  const goalScopeOrders = useMemo(() => scopeMerchOrders(scopeOrders, data?.products || [], selectedFamily),
+    [scopeOrders, data, selectedFamily]);
   const filteredOrders = useMemo(() => scopeMerchOrders(baseFilteredOrders, data?.products || [], selectedFamily),
     [baseFilteredOrders, data, selectedFamily]);
   const scopedProducts = useMemo(() => (data?.products || [])
@@ -200,13 +211,13 @@ export const MerchandisingView: React.FC<{
   const unifiedCustomers = useMemo(() => data ? buildMerchCustomers(data.customers, data.orders) : [], [data]);
   const scopedCustomers = useMemo(() => {
     if (!data) return [];
-    if (selectedFamily === 'all') return unifiedCustomers;
+    if (selectedFamily === 'all' && gameDayView === 'all') return unifiedCustomers;
     return unifiedCustomers.flatMap(customer => {
       const orders = filteredOrders.filter(order => isMerchSale(order) && merchCustomerKey(order) === customer.id);
       return orders.length ? [{ ...customer, ordersCount: orders.length,
         totalSpent: orders.reduce((sum, order) => sum + order.totalPrice - order.totalTax, 0) }] : [];
     });
-  }, [data, unifiedCustomers, filteredOrders, selectedFamily]);
+  }, [data, unifiedCustomers, filteredOrders, selectedFamily, gameDayView]);
 
   const gameDayMerchByMonth = useMemo(() => {
     const merchByMonth: Record<string, number> = {};
@@ -251,12 +262,19 @@ export const MerchandisingView: React.FC<{
   const merchBooks = booksSeason ? corpVertical(corpVerticals, 'Merchandising') : null;
   const closedMerch = useMemo(() => {
     if (!cutoff) return null;
-    const sales = filteredOrders.filter(order => isMerchSale(order) && withinClosed(order.processedAt, cutoff));
+    const sales = goalScopeOrders.filter(order => isMerchSale(order) && withinClosed(order.processedAt, cutoff));
     const net = sales.reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
     const gameDayClosed = cutoff.periods.reduce((sum, period) => sum + (gameDayMerchByMonth[period.slice(0, 7)] || 0), 0);
     const deduction = excludeGameDayMerch && selectedFamily === 'all' ? gameDayClosed : 0;
     return { revenue: Math.max(0, net - deduction), forBooks: net - gameDayClosed };
-  }, [cutoff, filteredOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily]);
+  }, [cutoff, goalScopeOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily]);
+  // Live figure for the goal banner (includes the open month), independent of the game-day view.
+  const bannerLive = useMemo(() => {
+    const net = goalScopeOrders.filter(isMerchSale).reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
+    return Math.max(0, net - (excludeGameDayMerch && selectedFamily === 'all' ? totalGameDayMerch : 0));
+  }, [goalScopeOrders, excludeGameDayMerch, selectedFamily, totalGameDayMerch]);
+  // Earlier seasons only: the aggregate GameDay-sheet deduction from the analytics (2026/27 filters real orders instead).
+  const aggregateGameDayDeduction = excludeGameDayMerch && selectedFamily === 'all' && !arenaInGameDay;
 
   const adjustedSeasonGoal = useMemo(() => {
     if (baseSeasonGoal === null) return 0;
@@ -309,7 +327,7 @@ export const MerchandisingView: React.FC<{
     const grossRevenueWithTax = salesOrders.reduce((sum, o) => sum + o.totalPrice, 0);
     const totalIVA = salesOrders.reduce((sum, o) => sum + (o.totalTax || 0), 0);
     const grossRevenue = grossRevenueWithTax - totalIVA;
-    const gameDayDeduction = excludeGameDayMerch && selectedFamily === 'all' ? totalGameDayMerch : 0;
+    const gameDayDeduction = aggregateGameDayDeduction ? totalGameDayMerch : 0;
     const totalRevenue = Math.max(0, grossRevenue - gameDayDeduction);
     const totalOrders = salesOrders.length;
     const avgOrderValue = totalOrders > 0 ? grossRevenue / totalOrders : 0;
@@ -342,8 +360,8 @@ export const MerchandisingView: React.FC<{
     const getOrderDate = (order: MerchOrder) => new Date(order.processedAt);
     
     const monthlyRevenue: Record<string, number> = {};
-    const allSeasonOrders = scopeMerchOrders(data.orders.filter(order => getSeasonFromDate(order.processedAt) === selectedSeason
-      && (!excludeVB || !order.customerName.toLowerCase().includes('varese basketball'))), data.products, selectedFamily);
+    const allSeasonOrders = scopeMerchOrders(filterMerchGameDayView(data.orders.filter(order => getSeasonFromDate(order.processedAt) === selectedSeason
+      && (!excludeVB || !order.customerName.toLowerCase().includes('varese basketball'))), gameDayView, homeGames), data.products, selectedFamily);
     allSeasonOrders.forEach(order => {
       const d = getOrderDate(order);
       const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -371,7 +389,7 @@ export const MerchandisingView: React.FC<{
         const displayMonth = current.toLocaleDateString(dateLocale, { year: 'numeric', month: 'short' });
         const totalMonthRevenue = monthlyRevenue[monthKey] || 0;
         const gameDayMerch = selectedFamily === 'all' ? gameDayMerchByMonth[monthKey] || 0 : 0;
-        const onlineRevenue = excludeGameDayMerch && selectedFamily === 'all' ? Math.max(0, totalMonthRevenue - gameDayMerch) : totalMonthRevenue;
+        const onlineRevenue = aggregateGameDayDeduction ? Math.max(0, totalMonthRevenue - gameDayMerch) : totalMonthRevenue;
         allMonths.push({ 
           month: displayMonth, 
           revenue: totalMonthRevenue,
@@ -399,9 +417,17 @@ export const MerchandisingView: React.FC<{
       monthlyData: allMonths,
       topCustomers,
       goalProgress,
-      giveawayClients
+      giveawayClients,
+      gameDayTable: gameDayView === 'gameday' ? buildGameDayMerchTable(filteredOrders, homeGames, data.products) : [],
     };
-  }, [data, filteredOrders, baseFilteredOrders, scopedProducts, scopedCustomers, selectedFamily, excludeVB, selectedSeason, excludeGameDayMerch, totalGameDayMerch, gameDayMerchByMonth, adjustedSeasonGoal, dateLocale]);
+  }, [data, filteredOrders, baseFilteredOrders, scopedProducts, scopedCustomers, selectedFamily, excludeVB, selectedSeason, aggregateGameDayDeduction, totalGameDayMerch, gameDayMerchByMonth, adjustedSeasonGoal, dateLocale, gameDayView, homeGames]);
+
+  // 2026/27 banner: the big figure is the books' earned (same as the home card); XShop is an info line.
+  // GOAL BANNER INPUTS — never the game-day view (checked by check-merch-gameday-view).
+  const booksMerchFigure = closedMerch && merchBooks && !excludeVB ? merchBooks.earned_to_date : null;
+  const bannerRevenue = booksMerchFigure ?? (closedMerch ? closedMerch.revenue : bannerLive);
+  const bannerProgress = adjustedSeasonGoal > 0 ? bannerRevenue / adjustedSeasonGoal * 100 : 0;
+  // END GOAL BANNER INPUTS
 
   const filteredProducts = useMemo(() => {
     if (!data) return [];
@@ -1004,6 +1030,24 @@ export const MerchandisingView: React.FC<{
         </div>
       </div>
 
+      {arenaInGameDay && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div role="radiogroup" aria-label={t('Game days')} data-testid="merch-gameday-view"
+          className="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 p-0.5">
+          {MERCH_GAMEDAY_VIEWS.map(view => (
+            <button key={view} role="radio" aria-checked={gameDayView === view}
+              onClick={() => { setGameDayView(view); setSelectedOrderId(null); setSelectedCustomerId(null); setSelectedProductId(null); }}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${gameDayView === view
+                ? 'bg-white dark:bg-gray-900 text-orange-700 dark:text-orange-300 shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>
+              {view === 'all' ? t('Whole store') : view === 'gameday' ? t('Game days only') : t('Excluding game days')}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-gray-500 dark:text-gray-400">{t('View only. Arena sales count toward the GameDay goal.')}</span>
+        {gameDayView !== 'all' && <span className="text-xs text-gray-500 dark:text-gray-400">· {t('Game-day sales: till (POS) orders on home game dates.')}</span>}
+        {gameDayView !== 'all' && homeGames.size === 0 && <span role="alert" className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{t('Home game dates unavailable; game-day sales cannot be identified yet.')}</span>}
+      </div>}
+
       {selectedFamily !== 'all' && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-800 dark:bg-orange-900/20">
         <button onClick={() => setSelectedFamily('all')} className="flex items-center gap-2 text-sm font-semibold text-orange-700 dark:text-orange-300">
           <X size={14} /> {t('Product Family')}: {t(selectedFamily)} · {t('Clear Filter')}
@@ -1106,23 +1150,23 @@ export const MerchandisingView: React.FC<{
                 </div>
               </div>
               <div className="text-right">
-                <p className="text-sm text-white/80">{t('Current Revenue')}{closedMerch && cutoff && <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>}</p>
-                <p className="text-2xl font-bold">{formatCurrency(closedMerch ? closedMerch.revenue : stats.totalRevenue)}</p>
-                {closedMerch && cutoff && <p className="text-[10px] text-white/70">{t('Live, includes')} {openMonthName(cutoff, language)} ({t('not closed')}): {formatCurrency(stats.totalRevenue)}</p>}
+                <p className="text-sm text-white/80">{booksMerchFigure !== null ? t('Earned (books)') : t('Current Revenue')}{closedMerch && cutoff && <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>}</p>
+                <p data-testid="merch-current" className="text-2xl font-bold">{formatCurrency(bannerRevenue)}</p>
+                {closedMerch && cutoff && <p className="text-[10px] text-white/70">{t('Live, includes')} {openMonthName(cutoff, language)} ({t('not closed')}): {formatCurrency(bannerLive)}</p>}
               </div>
             </div>
             <div className="relative h-4 bg-white dark:bg-gray-900/20 rounded-full overflow-hidden">
               <div 
                 className="absolute inset-y-0 left-0 bg-white dark:bg-gray-900 rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(closedMerch ? (adjustedSeasonGoal > 0 ? closedMerch.revenue / adjustedSeasonGoal * 100 : 0) : stats.goalProgress, 100)}%` }}
+                style={{ width: `${Math.min(bannerProgress, 100)}%` }}
               />
             </div>
             <div className="flex justify-between mt-2 text-sm">
-              <span className="text-white/80">{(closedMerch ? (adjustedSeasonGoal > 0 ? closedMerch.revenue / adjustedSeasonGoal * 100 : 0) : stats.goalProgress).toFixed(1)}% {t('achieved')}</span>
-              <span className="text-white/80">{goalUnavailable ? '—' : formatCurrency(Math.max(0, adjustedSeasonGoal - (closedMerch ? closedMerch.revenue : stats.totalRevenue)))} {t('remaining')}</span>
+              <span data-testid="merch-achieved" className="text-white/80">{bannerProgress.toFixed(1)}% {t('achieved')}</span>
+              <span data-testid="merch-remaining" className="text-white/80">{goalUnavailable ? '—' : formatCurrency(Math.max(0, adjustedSeasonGoal - bannerRevenue))} {t('remaining')}</span>
             </div>
             {closedMerch && cutoff && merchBooks && <p data-testid="merch-goal-to-date" className="mt-2 text-xs text-white/80">
-              {t('Goal to date')}: {formatCurrency(merchBooks.goal_to_date)} · {t('XShop net of GameDay merch, same months')}: {formatCurrency(closedMerch.forBooks)} · {t('Earned (books)')}: {formatCurrency(merchBooks.earned_to_date)}
+              {t('Goal to date')}: {formatCurrency(merchBooks.goal_to_date)} · {t('XShop, same months')}: {formatCurrency(closedMerch.forBooks)}, {t('differs from the books by')} {formatCurrency(Math.abs(closedMerch.forBooks - merchBooks.earned_to_date))}
               <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>
             </p>}
             {/* Information only: the arena part is already in GameDay and is never added to Merchandising. */}
@@ -1131,6 +1175,36 @@ export const MerchandisingView: React.FC<{
                 ? <>{t('Sold at the arena on game days')}: {formatCurrency(corpVerticals.data.arenaMerchandise.earned_to_date)} — {t('counted in GameDay')} · {t('Whole store')}: {formatCurrency(merchBooks.earned_to_date + corpVerticals.data.arenaMerchandise.earned_to_date)}</>
                 : t('Arena merchandise from the books unavailable')}
             </p>}
+          </div>}
+          {gameDayView === 'gameday' && <div data-testid="merch-gameday-table" className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">
+            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Sales by home game')}</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('Revenue excluding VAT. Arena sales count toward the GameDay goal.')}</p>
+            {stats.gameDayTable.length ? <div className="overflow-x-auto mt-3">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-800/50 text-gray-700 dark:text-gray-200">
+                  <tr>
+                    <th className="text-left px-3 py-2 font-semibold">{t('Game')}</th>
+                    <th className="text-left px-3 py-2 font-semibold">{t('Date')}</th>
+                    <th className="text-right px-3 py-2 font-semibold">{t('Orders')}</th>
+                    <th className="text-right px-3 py-2 font-semibold">{t('Revenue')}</th>
+                    <th className="text-right px-3 py-2 font-semibold">{t('Avg Order Value')}</th>
+                    <th className="text-right px-3 py-2 font-semibold">{t('Units')}</th>
+                    <th className="text-left px-3 py-2 font-semibold">{t('Top product')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800 text-gray-700 dark:text-gray-300">
+                  {stats.gameDayTable.map(game => <tr key={game.day}>
+                    <td className="px-3 py-2">{game.opponent} <span className="text-xs text-gray-500 dark:text-gray-400">· {game.league}</span></td>
+                    <td className="px-3 py-2 whitespace-nowrap">{new Date(`${game.day}T12:00:00`).toLocaleDateString(dateLocale, { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                    <td className="px-3 py-2 text-right">{game.orders.toLocaleString()}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(game.revenue)}</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(game.avgOrderValue)}</td>
+                    <td className="px-3 py-2 text-right">{game.units.toLocaleString()}</td>
+                    <td className="px-3 py-2 max-w-[16rem] truncate" title={game.topProduct?.title}>{game.topProduct ? `${game.topProduct.title} (${formatCurrency(game.topProduct.revenue)})` : '—'}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div> : <p className="py-6 text-center text-sm text-gray-500">{t('No game-day sales for this selection.')}</p>}
           </div>}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">
@@ -1180,7 +1254,7 @@ export const MerchandisingView: React.FC<{
                   </li>
                 ))}
               </ul>
-              {excludeGameDayMerch && totalGameDayMerch > 0 && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('Before the aggregate GameDay deduction; no product-level allocation is available.')}</p>}
+              {aggregateGameDayDeduction && totalGameDayMerch > 0 && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('Before the aggregate GameDay deduction; no product-level allocation is available.')}</p>}
               {stats.familyRevenue.allocatedTaxOrders > 0 && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 {stats.familyRevenue.allocatedTaxOrders} {t('imported orders: actual order VAT allocated proportionally to products and shipping.')}
               </p>}
@@ -1196,7 +1270,7 @@ export const MerchandisingView: React.FC<{
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Monthly Revenue Trend')}</h3>
-                  {excludeGameDayMerch && selectedFamily === 'all' && totalGameDayMerch > 0 && (
+                  {aggregateGameDayDeduction && totalGameDayMerch > 0 && (
                     <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                       <span className="inline-block w-2 h-2 bg-red-400 rounded mr-1"></span>
                       {t('GameDay merch shown in red (excluded from totals)')}
@@ -1216,7 +1290,7 @@ export const MerchandisingView: React.FC<{
                       name === 'Online Sales' ? 'Online' : name === 'GameDay Sales' ? 'GameDay' : 'Revenue'
                     ]}
                   />
-                  {excludeGameDayMerch && selectedFamily === 'all' ? (
+                  {aggregateGameDayDeduction ? (
                     <>
                       <Bar 
                         dataKey="onlineRevenue" 
@@ -1265,7 +1339,7 @@ export const MerchandisingView: React.FC<{
                       ))}
                     </Bar>
                   )}
-                  {excludeGameDayMerch && selectedFamily === 'all' && <Legend />}
+                  {aggregateGameDayDeduction && <Legend />}
                 </BarChart>
               </ResponsiveContainer>
             </div>

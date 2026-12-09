@@ -15,7 +15,7 @@
 - [Preview authentication diagnostics](preview-auth-diagnostics.md) — diagnose Google sign-in at the real HTTPS preview origin; localhost capture errors can be misleading.
 - [Preview hot-reload verification](preview-hot-reload.md) — shared translation edits can briefly fail during hot reload; distinguish those errors from fresh-load failures.
 - [Played-game performance](played-game-performance.md) — upcoming games stay accessible for sales monitoring but must not distort Ticketing, GameDay, or Executive performance.
-- [Revenue forecast semantics](revenue-forecast-semantics.md) — compare forecasts with season targets; 2026/27 Ticketing and GameDay have 19 baseline revenue fixtures.
+- [Revenue forecast semantics](revenue-forecast-semantics.md) — 2026/27: projection = in-play target × (1 + pace); unreached qualification phases shown apart; never red when positive.
 - [Sponsor European reconciliation](sponsor-european-reconciliation.md) — European revenue is already in GameDay; split it only in Sponsor reconciliation and details without double counting.
 - [Merchandising provider transition](merchandising-provider-transition.md) — user reports sales moved to XShop; migrate analytics, not the storefront or checkout.
 - [Imported XShop line VAT](xshop-imported-line-vat.md) — imported line totals can include VAT despite zero line taxes; reconcile before category and product reporting.
@@ -29,3 +29,4 @@
 - [Finance explicit-only access](finance-access.md) — Finance permission works like Bookkeeping: explicit grant only, admins excluded, never sent to AI.
 - [Finance stored copies](finance-fast-copies.md) — reads use `_t` copies plus a live overlay of recent writes; reads inside writes stay on the views.
 - [Corporate goals from the books](corp-books-goals.md) — 26/27 goals/earned from corp_screen_monthly; goal and actual always cover the same closed months.
+- [XShop monthly feed for the books](xshop-books-feed.md) — books read XShop monthly sales per product (not only merch); no arena tag exists, arena = till orders on home game dates.
