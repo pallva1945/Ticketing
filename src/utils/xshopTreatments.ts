@@ -19,8 +19,8 @@ export const UNSPLIT_PRODUCT_NAME = '(order total not split by product)';
 export const COUNTED_ELSEWHERE: { treatment: XShopTreatment; label: string; countsIn: string }[] = [
   { treatment: 'venue_ops', label: 'Birthday parties', countsIn: 'Venue Ops' },
   { treatment: 'ebp', label: 'Coaches Club', countsIn: 'EBP' },
-  { treatment: 'gameday_experience', label: 'Game-day experiences', countsIn: 'GameDay' },
-  { treatment: 'gameday_hospitality', label: 'Lounge and hospitality access', countsIn: 'GameDay' },
+  { treatment: 'gameday_experience', label: 'Game-day experiences', countsIn: 'GameDay (entered by hand in the Gameday Revenue sheet)' },
+  { treatment: 'gameday_hospitality', label: 'Lounge and hospitality access', countsIn: 'GameDay (entered by hand in the Gameday Revenue sheet)' },
   { treatment: 'gift_card', label: 'Gift cards', countsIn: 'Not revenue until redeemed' },
   { treatment: 'ticket_glitch', label: 'Tickets sold on XShop by mistake', countsIn: 'To be refunded' },
 ];
@@ -66,6 +66,19 @@ export function scopeOrdersToTreatment(orders: MerchOrder[], map: XShopProductMa
       shippingRevenue: 0, feeRevenue: 0, unallocatedRevenue: pending,
     }];
   });
+}
+
+/**
+ * Shipping charged to customers, ex VAT, after refunds, per Rome month (YYYY-MM-01) — the feed's
+ * Shipping rows. Shipping is Merchandising revenue in the books (its own ledger row).
+ */
+export function shippingByMonth(orders: MerchOrder[], periodOf: (date: string) => string | null): Record<string, number> {
+  const cents: Record<string, number> = {};
+  for (const order of orders) {
+    const period = periodOf(order.processedAt);
+    if (period && order.shippingRevenue) cents[period] = (cents[period] || 0) + Math.round(order.shippingRevenue * 100);
+  }
+  return Object.fromEntries(Object.entries(cents).map(([period, value]) => [period, value / 100]));
 }
 
 /** Net (ex VAT) and units per treatment, with the unsplit order totals mapped like the feed does. */

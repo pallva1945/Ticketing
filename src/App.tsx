@@ -1324,6 +1324,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [sponsorLastUpdated, setSponsorLastUpdated] = useState<string | null>(null);
   const [merchRevenue, setMerchRevenue] = useState<number>(0);
   const [merchByMonth, setMerchByMonth] = useState<Record<string, number> | null>(null);
+  const [merchShippingByMonth, setMerchShippingByMonth] = useState<Record<string, number> | null>(null);
   const [merchSnapshot, setMerchSnapshot] = useState<{ lastUpdated: string; snapshotStatus: MerchSnapshotStatus } | null>(null);
   const [merchError, setMerchError] = useState<string | null>(null);
   const handleMerchSnapshot = React.useCallback((snapshot: MerchandisingData | null, error: string | null) => {
@@ -1347,6 +1348,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       }
       setMerchRevenue(result.revenue);
       setMerchByMonth(result.byMonth && typeof result.byMonth === 'object' ? result.byMonth : null);
+      setMerchShippingByMonth(result.shippingByMonth && typeof result.shippingByMonth === 'object' ? result.shippingByMonth : null);
       setMerchSnapshot({ lastUpdated: result.lastUpdated, snapshotStatus: result.snapshotStatus });
       setMerchError(null);
       saveToLocalCache('merch-xshop-26-27', result.revenue);
@@ -2653,12 +2655,14 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       return {
           ticketing: data.length ? sum(tixGames.map(game => game.totalRevenue)) : null,
           gameday: gameDayData.length ? sum(gdGames.map(game => game.totalRevenue - game.tixRevenue)) : null,
-          // Merchandise products only (Luis's mapping, applied by the server) minus the books' arena merchandise.
-          merchandising: merchByMonth && corpVerticals.data.arenaMerchandise
-              ? Math.round((sum([...closed].map(period => merchByMonth[period] || 0)) - corpVerticals.data.arenaMerchandise.earned_to_date) * 100) / 100
+          // Merchandise products only (Luis's mapping, applied by the server) + shipping charged to
+          // customers (its own Merchandising ledger row) − the books' arena merchandise.
+          merchandising: merchByMonth && merchShippingByMonth && corpVerticals.data.arenaMerchandise
+              ? Math.round((sum([...closed].map(period => (merchByMonth[period] || 0) + (merchShippingByMonth[period] || 0)))
+                  - corpVerticals.data.arenaMerchandise.earned_to_date) * 100) / 100
               : null,
       };
-  }, [corpVerticals, playedTicketingData, gameDayData, performanceDay, data.length, merchByMonth]);
+  }, [corpVerticals, playedTicketingData, gameDayData, performanceDay, data.length, merchByMonth, merchShippingByMonth]);
 
   // YoY Comparison Stats (4 Seasons with current-season projections) - LBA only (excludes FEC)
   const yoyComparisonStats = useMemo(() => {

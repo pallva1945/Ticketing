@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compileProductMap, treatmentOf, scopeOrdersToTreatment, netByTreatment, UNSPLIT_PRODUCT_NAME, COUNTED_ELSEWHERE } from '../src/utils/xshopTreatments.ts';
+import { compileProductMap, treatmentOf, scopeOrdersToTreatment, netByTreatment, shippingByMonth, UNSPLIT_PRODUCT_NAME, COUNTED_ELSEWHERE } from '../src/utils/xshopTreatments.ts';
+import { periodOf } from '../src/utils/corpVerticals.ts';
 import { mapXShopOrder, mapPendingOrder, isPendingPaymentOrder } from '../server/xshopMapping.ts';
 import { summariseXShopMonthly } from '../server/xshopSalesMonthly.ts';
 
@@ -112,4 +113,24 @@ test('live BigQuery: the mapped view sums by treatment to the table, row for row
   const { map } = await readXShopProductMap();
   const [names] = await bq.query({ location: 'EU', query: `SELECT DISTINCT product_name, treatment FROM \`ticketing-migration.finance.xshop_products_mapped\`` });
   for (const row of names) assert.equal(treatmentOf(row.product_name, map), row.treatment, row.product_name);
+});
+
+test('shipping by month is the feed Shipping rows (shipping net after refunds)', () => {
+  const rows = summariseXShopMonthly(orders, [], new Set(), new Date('2026-12-09T10:00:00Z'));
+  const feed = rows.filter(r => r.row_type === 'shipping').reduce((s, r) => s + r.shipping_net, 0);
+  assert.deepEqual(shippingByMonth(orders, periodOf), { '2026-09-01': 8 });
+  assert.equal(feed, 8);
+});
+
+const route = await fetch('http://localhost:5000/api/corp/verticals').then(r => r.ok ? r.json() : null).catch(() => null);
+test('live: Merchandising books = feed merchandise + shipping − books arena, same closed months (within €5)',
+  { skip: (!process.env.GOOGLE_CLOUD_CREDENTIALS || !route) && 'needs BigQuery and the Dev Server' }, async () => {
+  const { getBigQueryClient } = await import('../src/services/bigQueryService.ts');
+  const [[row]] = await getBigQueryClient().query({ location: 'EU', params: { closed: route.closedPeriods }, query: `
+    SELECT CAST((SELECT SUM(net_revenue) FROM \`ticketing-migration.finance.xshop_products_mapped\` WHERE treatment = 'merchandise' AND CAST(period AS STRING) IN UNNEST(@closed)) AS FLOAT64) AS merch,
+      CAST((SELECT SUM(shipping_net) FROM \`ticketing-migration.finance.xshop_sales_monthly\` WHERE row_type = 'shipping' AND CAST(period AS STRING) IN UNNEST(@closed)) AS FLOAT64) AS shipping` });
+  const page = Math.round((row.merch + row.shipping - route.arenaMerchandise.earned_to_date) * 100) / 100;
+  const books = route.verticals.Merchandising.earned_to_date;
+  console.log(`# Merchandising through ${route.closedThrough}: merchandise ${row.merch} + shipping ${row.shipping} - arena ${route.arenaMerchandise.earned_to_date} = ${page}; books ${books}`);
+  assert.ok(Math.abs(page - books) < 5, `page ${page} vs books ${books}`);
 });

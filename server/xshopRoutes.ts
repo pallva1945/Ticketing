@@ -3,7 +3,7 @@ import { authenticateUser } from './adminRoutes';
 import { loadXShopData, getXShopRefreshHistory } from './xshopApi';
 import { getMerchSeason, isMerchSale } from '../src/types/merchandising';
 import { periodOf } from '../src/utils/corpVerticals';
-import { scopeOrdersToTreatment } from '../src/utils/xshopTreatments';
+import { scopeOrdersToTreatment, shippingByMonth } from '../src/utils/xshopTreatments';
 import { readXShopProductMap } from './xshopProductMap';
 
 export function hasMerchandisingAccess(user: { role?: string; accessLevel?: string; permissions?: string[] }) {
@@ -80,6 +80,8 @@ export function registerXShopRoutes(app: express.Application) {
       // Merchandise products only (Luis's mapping), net ex VAT per Rome calendar month (YYYY-MM-01),
       // for comparison with the books' closed months. No mapping → no comparison (never all products).
       let byMonth: Record<string, number> | null = null;
+      // Shipping charged to customers is Merchandising revenue in the books (feed Shipping rows).
+      const shipping = shippingByMonth(orders, periodOf);
       let mappingError: string | null = null;
       try {
         const { map } = await readXShopProductMap();
@@ -93,7 +95,7 @@ export function registerXShopRoutes(app: express.Application) {
         mappingError = 'The XShop product mapping could not be read';
       }
       res.setHeader('Cache-Control', 'private, no-store');
-      res.json({ success: true, source: data.source, complete: data.complete, byMonth, mappingError,
+      res.json({ success: true, source: data.source, complete: data.complete, byMonth, shippingByMonth: shipping, mappingError,
         revenue: Math.round(orders.reduce((sum, order) => sum + order.totalPrice - order.totalTax, 0) * 100) / 100,
         orderCount: orders.length, season, lastUpdated: data.lastUpdated, snapshotStatus: data.snapshotStatus });
     } catch (error) {
