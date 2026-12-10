@@ -20,8 +20,8 @@ const GOOD = '#2F6B4F'; // muted green: better for the club than budget
 const BAD = '#9B2C2C'; // muted red: worse for the club than budget
 
 const PAGE = { w: 841.89, h: 595.28 };
-/** Club crest drawn at the top left of every page (the same image the app and comparison report use). */
-const LOGO_PATH = fileURLToPath(new URL('../public/favicon.png', import.meta.url));
+/** Traditional club crest (same image as the app's PV logo) drawn at the top left of every page. */
+const LOGO_PATH = fileURLToPath(new URL('../public/pv-logo.png', import.meta.url));
 const LOGO_H = 30;
 let logoCache: Buffer | null = null;
 const pvLogo = () => (logoCache ??= readFileSync(LOGO_PATH));
