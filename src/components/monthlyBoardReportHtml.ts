@@ -39,7 +39,7 @@ const varPct = (v: number | null, base: number | null) => {
 };
 
 const CSS = `<style>
-  .mbr { counter-reset: pg; } .mbr .page { counter-increment: pg; } .mbr footer::after { content: " · pagina " counter(pg); }
+  body { counter-reset: pg; } .page { counter-increment: pg; } .page footer::after { content: " · pagina " counter(pg); }
   .cover .hd h1 { font-size: 26px; } .cover .kicker { font-size: 9px; letter-spacing: .18em; text-transform: uppercase; color: var(--red); font-weight: 700; margin: 6mm 0 0; }
   .toc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
   .toc div { border: 1px solid #dcdcdc; border-top: 3px solid var(--red); padding: 6px 9px; } .toc b { display: block; font-size: 11px; } .toc span { font-size: 8px; color: #555; }
@@ -199,7 +199,7 @@ export function monthlyBoardReportHtml(input: MonthlyBoardInput) {
     ['BOps', 'advanced report', 1],
     ['Bilancio', 'conto economico, stato patrimoniale, flussi di cassa', financePageCount(input.finance)],
   ] as const) { toc.push({ title, note, page }); page += count; }
-  const body = `${CSS}<div class="mbr">${cover(input, toc)}${gd}${mc}${bopsPage(input)}${financePages(input)}</div>`;
+  const body = `${CSS}${cover(input, toc)}${gd}${mc}${bopsPage(input)}${financePages(input)}`;
   return reportDocument(`Pallacanestro_Varese_Report_mensile_${input.month}`, body);
 }
 

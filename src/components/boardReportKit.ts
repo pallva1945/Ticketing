@@ -140,8 +140,9 @@ export const REPORT_CSS = `
   :root { --red: #e30613; }
   * { box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body { margin: 0; font-family: Inter, 'Helvetica Neue', Arial, sans-serif; color: #141414; font-size: 9px; }
-  .page { width: 210mm; height: 297mm; padding: 11mm 11mm 15mm; display: flex; flex-direction: column; gap: 3.2mm; position: relative; break-after: page; overflow: hidden; }
-  .page:last-child { break-after: auto; }
+  .page { width: 210mm; height: 296.5mm; padding: 11mm 11mm 15mm; display: flex; flex-direction: column; gap: 3.2mm; position: relative; break-after: page; overflow: hidden; }
+  .page:last-of-type { break-after: auto; }
+  @media print { html, body { width: 210mm; } .page { page-break-inside: avoid; break-inside: avoid; } }
   .hd { display: flex; align-items: center; gap: 10px; }
   .hd img { width: 38px; height: 46px; object-fit: contain; }
   .hd h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; }
