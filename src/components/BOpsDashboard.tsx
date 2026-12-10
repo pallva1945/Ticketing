@@ -6,6 +6,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Toolti
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
+import { BOpsMembershipSection } from './BOpsMembershipSection';
 
 const MODULE_KEY = 'bops';
 const SHEET_CONTROLS_ENABLED = false;
@@ -283,6 +284,10 @@ export const BOpsDashboard: React.FC = () => {
     [monthlyRevenue]
   );
 
+  // Membership CRM "Accrued to date": the ledger's own Membership line, through the last published month.
+  const membershipLine = monthlyRevenue.find(item => item.name.trim().toLowerCase() === 'membership');
+  const membershipAccrued = membershipLine ? membershipLine.values.reduce((s, v) => s + v, 0) : null;
+
   const cardClass = `rounded-xl border shadow-sm p-5 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-100'}`;
   const labelClass = `text-xs font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'}`;
 
@@ -472,6 +477,8 @@ export const BOpsDashboard: React.FC = () => {
           </div>
         ))}
       </div>
+
+      <BOpsMembershipSection accrued={membershipAccrued} accruedThrough={SEASON_MONTHS[lastActiveMonth] || '—'} />
 
       {SHEET_CONTROLS_ENABLED && isAdmin && showSheetConfig && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100]" onClick={() => setShowSheetConfig(false)}>
