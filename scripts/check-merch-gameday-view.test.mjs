@@ -59,9 +59,18 @@ test('banner: each game-day view has its own books goal; whole store = store + a
   assert.match(inputs, /gameDayView === 'outside'\) return store/);
   assert.match(inputs, /gameDayView === 'gameday'\) return arena/);
   assert.match(inputs, /goal: add\(store\.goal, arena\.goal\), goalToDate: add\(store\.goalToDate, arena\.goalToDate\), earned: add\(store\.earned, arena\.earned\)/);
-  const bannerStart = view.indexOf("{selectedFamily === 'all' && <div className=\"bg-gradient-to-r");
+  const bannerStart = view.indexOf("{selectedFamily === 'all' && <div data-testid=\"merch-goal-banner\"");
   const banner = view.slice(bannerStart, view.indexOf("{gameDayView === 'gameday' && <div data-testid=\"merch-gameday-table\""));
-  assert.ok(banner.length > 0 && banner.length < 10000, 'banner block located');
+  assert.ok(banner.length > 0 && banner.length < 14000, 'banner block located');
+  // Pace mark at goal to date / season goal of the selected view; green at or beyond it, red behind.
+  assert.match(inputs, /position: Math\.min\(100, bannerBooksView\.goalToDate \/ bannerBooksView\.goal \* 100\)/);
+  assert.match(inputs, /ahead: bannerBooksView\.earned >= bannerBooksView\.goalToDate/);
+  for (const id of ['merch-pace-mark', 'merch-pace-label', 'merch-pace-status', 'merch-banner-details-toggle']) assert.ok(banner.includes(id), id);
+  // Secondary lines live inside the collapsed Details section; its state is not reset by the toggle.
+  const details = banner.slice(banner.indexOf('data-testid="merch-banner-details"'));
+  for (const id of ['merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-shipping', 'merch-arena-info']) assert.ok(details.includes(id), `${id} in Details`);
+  assert.match(view, /const \[bannerDetailsOpen, setBannerDetailsOpen\] = useState\(false\)/);
+  assert.doesNotMatch(view, /setGameDayView\([^)]*\);[^}]*setBannerDetailsOpen/);
   for (const id of ['merch-goal', 'merch-current', 'merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-arena-info', 'merch-banner-view']) assert.ok(banner.includes(id), id);
   assert.match(banner, /Sold at the arena on game days[\s\S]*counted in GameDay[\s\S]*Whole store/);
   assert.doesNotMatch(banner, /baseFilteredOrders|filteredOrders|\bstats\b/, 'banner JSX reads books figures only');

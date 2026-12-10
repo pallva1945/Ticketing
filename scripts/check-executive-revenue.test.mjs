@@ -437,7 +437,7 @@ test('GameDay financial overview: target text from the books, no hardcoded 1.25M
 test('Merchandising banner: the big figure is the books earned of the selected view; XShop is an info line with the difference', () => {
   const merch = fs.readFileSync(new URL('../src/components/MerchandisingView.tsx', import.meta.url), 'utf8');
   assert.match(merch, /booksMerchFigure = closedMerch && merchBooks && !excludeVB \? merchBooks\.earned_to_date : null/);
-  assert.match(merch, /data-testid="merch-current" className="text-2xl font-bold">\{bannerBooks === 'unavailable' \? '—' : formatCurrency\(bannerRevenue\)\}/);
+  assert.match(merch, /data-testid="merch-current" className="text-xl font-bold">\{bannerBooks === 'unavailable' \? '—' : formatCurrency\(bannerRevenue\)\}/);
   assert.match(merch, /bannerRevenue \/ bannerGoal \* 100/);
   assert.match(merch, /bannerGoal - bannerRevenue/);
   // Each view has its own books goal: store (Merchandising), arena (GameDay component), whole = store + arena.
