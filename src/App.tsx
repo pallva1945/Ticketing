@@ -52,6 +52,7 @@ import { getExecutiveRevenue } from './utils/executiveRevenue';
 import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
 import TicketingReportDialog from './components/TicketingReportDialog';
 import GameDayReportDialog from './components/GameDayReportDialog';
+import MerchReportDialog from './components/MerchReportDialog';
 import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
@@ -1320,6 +1321,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [data, setData] = useState<GameData[]>([]);
   const [showTicketingReport, setShowTicketingReport] = useState(false);
   const [showGameDayReport, setShowGameDayReport] = useState(false);
+  const [showMerchReport, setShowMerchReport] = useState(false);
   const [gameDayData, setGameDayData] = useState<GameDayData[]>([]);
   const [sponsorData, setSponsorData] = useState<SponsorData[]>([]);
   const [crmData, setCrmData] = useState<CRMRecord[]>([]);
@@ -3158,6 +3160,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       </div>
 
       {/* Sidebar - Contextual */}
+      {showMerchReport && (
+        <MerchReportDialog gameDays={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowMerchReport(false)} />
+      )}
       {showGameDayReport && (
         <GameDayReportDialog games={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowGameDayReport(false)} />
       )}
@@ -3260,6 +3265,15 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             {gameDayIncludeTicketing ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
                         </button>
                     </div>
+                </div>
+            )}
+
+            {activeModule === 'merchandising' && (
+                <div className="animate-in slide-in-from-left-2 duration-300 space-y-1">
+                    <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3 px-2">{t('Merchandising Tools')}</p>
+                    <button onClick={() => { setShowMerchReport(true); setIsMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent transition-all mb-4 text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800">
+                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
+                    </button>
                 </div>
             )}
 

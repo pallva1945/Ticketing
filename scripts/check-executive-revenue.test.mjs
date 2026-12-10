@@ -434,12 +434,16 @@ test('GameDay financial overview: target text from the books, no hardcoded 1.25M
   assert.ok(html.includes('>Net excl. Tix<') && !/Target/.test(html.match(/Net excl\. Tix[^<]*/)[0]));
 });
 
-test('Merchandising banner: the big figure is the books earned; XShop is an info line with the difference', () => {
+test('Merchandising banner: the big figure is the books earned of the selected view; XShop is an info line with the difference', () => {
   const merch = fs.readFileSync(new URL('../src/components/MerchandisingView.tsx', import.meta.url), 'utf8');
   assert.match(merch, /booksMerchFigure = closedMerch && merchBooks && !excludeVB \? merchBooks\.earned_to_date : null/);
-  assert.match(merch, /data-testid="merch-current" className="text-2xl font-bold">\{formatCurrency\(bannerRevenue\)\}/);
-  assert.match(merch, /bannerRevenue \/ adjustedSeasonGoal \* 100/);
-  assert.match(merch, /adjustedSeasonGoal - bannerRevenue/);
+  assert.match(merch, /data-testid="merch-current" className="text-2xl font-bold">\{bannerBooks === 'unavailable' \? '—' : formatCurrency\(bannerRevenue\)\}/);
+  assert.match(merch, /bannerRevenue \/ bannerGoal \* 100/);
+  assert.match(merch, /bannerGoal - bannerRevenue/);
+  // Each view has its own books goal: store (Merchandising), arena (GameDay component), whole = store + arena.
+  assert.match(merch, /const store = \{ goal: merchBooks\.goal_full_year, goalToDate: merchBooks\.goal_to_date, earned: merchBooks\.earned_to_date \}/);
+  const a = corpRoute.arenaMerchandise;
+  assert.ok(a && a.goal_full_year > 0 && a.goal_to_date <= a.goal_full_year, 'arena goal from the books');
   // XShop merchandise products only (BigQuery mapping) + shipping charged to customers − the books' arena merchandise; tick within €5.
   assert.match(merch, /data-testid="merch-shipping"[\s\S]*Shipping charged to customers[\s\S]*included/);
   assert.match(merch, /XShop merchandise \+ shipping, same months, less arena'\)\}: \{closedMerch\.forBooks === null \? '—' : <>\{formatCurrency\(closedMerch\.forBooks\)\}\{compareWithBooks\(merchBooks\.earned_to_date, closedMerch\.forBooks\)\.matches/);

@@ -110,9 +110,9 @@ export async function fetchCorpPhaseGoals(): Promise<import('../utils/corpVertic
 }
 
 /** Arena merchandise sold on game days, per month (booked inside GameDay in the books). */
-export async function fetchCorpArenaMerchandise(): Promise<{ period: string; closed_month: boolean; earned_revenue: number | null }[]> {
+export async function fetchCorpArenaMerchandise(): Promise<{ period: string; closed_month: boolean; goal_revenue: number; earned_revenue: number | null }[]> {
   const rows = await queryFast(getBigQueryClient(), {
-    query: `SELECT period, closed_month, earned_revenue
+    query: `SELECT period, closed_month, goal_revenue, earned_revenue
       FROM \`ticketing-migration.finance.corp_gameday_components_monthly\`
       WHERE component = 'Arena merchandise'
       ORDER BY period`,
@@ -123,10 +123,11 @@ export async function fetchCorpArenaMerchandise(): Promise<{ period: string; clo
     const period = typeof row.period === 'string' ? row.period : row.period?.value;
     const raw = row.earned_revenue;
     const earned = raw === null || raw === undefined ? null : Number(raw?.value ?? raw);
-    if (!/^\d{4}-\d{2}-01$/.test(period || '') || (earned !== null && !Number.isFinite(earned))) {
+    const goal = Number(row.goal_revenue?.value ?? row.goal_revenue ?? 0);
+    if (!/^\d{4}-\d{2}-01$/.test(period || '') || (earned !== null && !Number.isFinite(earned)) || !Number.isFinite(goal)) {
       throw new Error('Invalid arena merchandise row in finance.corp_gameday_components_monthly');
     }
-    return { period, closed_month: row.closed_month === true, earned_revenue: earned };
+    return { period, closed_month: row.closed_month === true, goal_revenue: goal, earned_revenue: earned };
   });
 }
 

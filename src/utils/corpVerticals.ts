@@ -79,9 +79,20 @@ export function inPlayForecast(earnedToDate: number, goalToDate: number, inPlayT
   return { pacePct: pace * 100, projection, inPlayTarget };
 }
 
-export function summariseArenaMerchandise(rows: { closed_month: boolean; earned_revenue: number | null }[]) {
-  const earned = rows.filter(row => row.closed_month).reduce((sum, row) => sum + cents(row.earned_revenue ?? 0), 0) / 100;
-  return { earned_to_date: earned, counted_in: 'GameDay' as const };
+/**
+ * Arena merchandise (GameDay component): season goal, and goal/earned to date over the books' closed
+ * months — the same cut-off as every vertical (`closedPeriods`; the component's own flag when not given).
+ */
+export function summariseArenaMerchandise(rows: { period?: string; closed_month: boolean; goal_revenue?: number; earned_revenue: number | null }[], closedPeriods?: readonly string[]) {
+  const closed = (row: typeof rows[number]) => (closedPeriods && row.period ? closedPeriods.includes(row.period) : row.closed_month);
+  const sum = (list: typeof rows, value: (row: typeof rows[number]) => number) => list.reduce((total, row) => total + cents(value(row)), 0) / 100;
+  const closedRows = rows.filter(closed);
+  return {
+    goal_full_year: sum(rows, row => row.goal_revenue ?? 0),
+    goal_to_date: sum(closedRows, row => row.goal_revenue ?? 0),
+    earned_to_date: sum(closedRows, row => row.earned_revenue ?? 0),
+    counted_in: 'GameDay' as const,
+  };
 }
 
 export function summarisePhaseGoals(rows: CorpPhaseGoalRow[]): CorpPhaseSummary[] {
@@ -112,7 +123,7 @@ export interface CorpVerticalsPayload {
    * Arena merchandise sold on game days, closed months only. Already inside GameDay's
    * earned_to_date: information only, never added to Merchandising or any total.
    */
-  arenaMerchandise: { earned_to_date: number; counted_in: 'GameDay' } | null;
+  arenaMerchandise: { goal_full_year: number; goal_to_date: number; earned_to_date: number; counted_in: 'GameDay' } | null;
   verticals: Record<string, CorpVerticalSummary>;
   /** Last closed month across the season (YYYY-MM-01), or null before the first close. */
   closedThrough: string | null;

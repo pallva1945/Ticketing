@@ -15,3 +15,6 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 **GameDay board report (Dec 2026):** same concept and dialog as Ticketing, button in the GameDay left menu. Revenue = total − Ticketing (what the GameDay goal measures), goals = in-play phases × GameDay share. Games whose operational streams are not entered yet count toward the goal but stay out of averages and comparisons, never read as zero.
 **Why:** user asked for "a similar report of Game Day, same concept"; the sheet often has sponsorship/tix before operational figures.
 **How to apply:** keep both reports on the shared report kit so layout changes apply to both.
+
+**Merchandising report (YTD/Monthly only, no Game tab):** compares the same calendar dates one year earlier; only `merchandise`-treatment products in both seasons; goal panel = books Merchandising (outside arena), arena tills shown apart (counted in GameDay). 15/08/2025 had two team-kit supply orders (~€71K, ROBUR + VB) that dwarf the season: they are flagged as "ordini straordinari" (relative rule: > 50× median order) and set aside in the monthly chart, never silently removed from totals.
+**Why:** a board member would otherwise read a −45% YTD that is really +134% like for like.

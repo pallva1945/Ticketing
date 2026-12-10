@@ -47,24 +47,39 @@ const declaration = name => {
 };
 const VIEW_DEPENDENT = /gameDayView|baseFilteredOrders|filteredOrders|\bstats\b|setGameDayView/;
 
-test('banner and home card figures do not change with the game-day toggle', () => {
-  // Everything the orange goal banner reads is computed without the view-filtered collections.
+test('banner: each game-day view has its own books goal; whole store = store + arena', () => {
+  // Analytics-independent inputs stay free of the view-filtered collections.
   for (const name of ['scopeOrders', 'goalScopeOrders', 'closedMerch', 'bannerLive', 'adjustedSeasonGoal', 'cutoff', 'merchBooks', 'baseSeasonGoal']) {
     assert.doesNotMatch(declaration(name), VIEW_DEPENDENT, `${name} must not depend on the game-day view`);
   }
   const inputs = view.slice(view.indexOf('// GOAL BANNER INPUTS'), view.indexOf('// END GOAL BANNER INPUTS'));
-  assert.ok(inputs.includes('bannerRevenue') && inputs.includes('bannerProgress'));
-  assert.doesNotMatch(inputs, VIEW_DEPENDENT);
+  assert.ok(inputs.includes('bannerRevenue') && inputs.includes('bannerProgress') && inputs.includes('bannerGoal'));
+  // The toggle only picks which books figures feed the banner; never XShop-filtered orders.
+  assert.doesNotMatch(inputs, /baseFilteredOrders|filteredOrders|\bstats\b|setGameDayView/);
+  assert.match(inputs, /gameDayView === 'outside'\) return store/);
+  assert.match(inputs, /gameDayView === 'gameday'\) return arena/);
+  assert.match(inputs, /goal: add\(store\.goal, arena\.goal\), goalToDate: add\(store\.goalToDate, arena\.goalToDate\), earned: add\(store\.earned, arena\.earned\)/);
   const bannerStart = view.indexOf("{selectedFamily === 'all' && <div className=\"bg-gradient-to-r");
   const banner = view.slice(bannerStart, view.indexOf("{gameDayView === 'gameday' && <div data-testid=\"merch-gameday-table\""));
-  assert.ok(banner.length > 0 && banner.length < 8000, 'banner block located');
-  for (const id of ['merch-current', 'merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-arena-info']) assert.ok(banner.includes(id), id);
+  assert.ok(banner.length > 0 && banner.length < 10000, 'banner block located');
+  for (const id of ['merch-goal', 'merch-current', 'merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-arena-info', 'merch-banner-view']) assert.ok(banner.includes(id), id);
   assert.match(banner, /Sold at the arena on game days[\s\S]*counted in GameDay[\s\S]*Whole store/);
-  assert.doesNotMatch(banner, VIEW_DEPENDENT, 'banner JSX must read only toggle-independent figures');
+  assert.doesNotMatch(banner, /baseFilteredOrders|filteredOrders|\bstats\b/, 'banner JSX reads books figures only');
   // The home card reads the books from /api/corp/verticals; nothing in the app shell knows the toggle.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /\bgameDayView\b|setGameDayView|merchandisingGameDay/);
   assert.match(view, /View only\. Arena sales count toward the GameDay goal\./);
+});
+
+test('arena merchandise summary uses the books cut-off for goal and earned', async () => {
+  const { summariseArenaMerchandise } = await import('../src/utils/corpVerticals.ts');
+  const rows = [
+    { period: '2026-10-01', closed_month: true, goal_revenue: 100.1, earned_revenue: 90.2 },
+    { period: '2026-11-01', closed_month: true, goal_revenue: 50, earned_revenue: 70 },
+    { period: '2026-12-01', closed_month: false, goal_revenue: 30, earned_revenue: null },
+  ];
+  assert.deepEqual(summariseArenaMerchandise(rows, ['2026-10-01']), { goal_full_year: 180.1, goal_to_date: 100.1, earned_to_date: 90.2, counted_in: 'GameDay' });
+  assert.deepEqual(summariseArenaMerchandise(rows), { goal_full_year: 180.1, goal_to_date: 150.1, earned_to_date: 160.2, counted_in: 'GameDay' });
 });
 
 test('the books feed and the page use the same arena rule', () => {
