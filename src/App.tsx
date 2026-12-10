@@ -51,6 +51,7 @@ import { processGameData, processGameDayData, processSponsorData, processCRMData
 import { getExecutiveRevenue } from './utils/executiveRevenue';
 import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
 import TicketingReportDialog from './components/TicketingReportDialog';
+import GameDayReportDialog from './components/GameDayReportDialog';
 import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
@@ -1318,6 +1319,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   // Data State
   const [data, setData] = useState<GameData[]>([]);
   const [showTicketingReport, setShowTicketingReport] = useState(false);
+  const [showGameDayReport, setShowGameDayReport] = useState(false);
   const [gameDayData, setGameDayData] = useState<GameDayData[]>([]);
   const [sponsorData, setSponsorData] = useState<SponsorData[]>([]);
   const [crmData, setCrmData] = useState<CRMRecord[]>([]);
@@ -3156,6 +3158,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       </div>
 
       {/* Sidebar - Contextual */}
+      {showGameDayReport && (
+        <GameDayReportDialog games={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowGameDayReport(false)} />
+      )}
       {showTicketingReport && (
         <TicketingReportDialog games={data} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowTicketingReport(false)} />
       )}
@@ -3238,10 +3243,13 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     <button onClick={() => { setGameDayTab('dashboard'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'dashboard' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <LayoutDashboard size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Dashboard')}</span>
                     </button>
-                    <button onClick={() => { setGameDayTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all mb-4 ${gameDayTab === 'comparison' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
+                    <button onClick={() => { setGameDayTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'comparison' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <ArrowLeftRight size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Comparison')}</span>
                     </button>
-                    
+                    <button onClick={() => { setShowGameDayReport(true); setIsMobileMenuOpen(false); }} disabled={gameDayData.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent transition-all mb-4 text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
+                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
+                    </button>
+
                     <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
                         <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">{t('View Configuration')}</p>
                         <button 

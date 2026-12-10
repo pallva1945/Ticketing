@@ -11,3 +11,7 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 
 **Why:** user accepted these proposals ("Sugestions are fine") on 2026-12-10.
 **How to apply:** keep these semantics when changing the report or adding scopes.
+
+**GameDay board report (Dec 2026):** same concept and dialog as Ticketing, button in the GameDay left menu. Revenue = total − Ticketing (what the GameDay goal measures), goals = in-play phases × GameDay share. Games whose operational streams are not entered yet count toward the goal but stay out of averages and comparisons, never read as zero.
+**Why:** user asked for "a similar report of Game Day, same concept"; the sheet often has sponsorship/tix before operational figures.
+**How to apply:** keep both reports on the shared report kit so layout changes apply to both.
