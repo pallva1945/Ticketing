@@ -44,6 +44,9 @@ export default function MerchReportDialog({ gameDays, asOf, corpVerticals, onClo
   const download = () => {
     if (!data) return;
     setError(null);
+    // Open the print window inside the click, before building the report, so pop-up blockers allow it.
+    const popup = window.open('', '_blank');
+    if (!popup) { setError(t('Please allow pop-ups to save the report as a PDF.')); return; }
     try {
       const books = corpVerticals.status === 'ok' ? {
         merch: corpVerticals.data.verticals.Merchandising ?? null, rows: corpVerticals.data.rows,
@@ -53,9 +56,10 @@ export default function MerchReportDialog({ gameDays, asOf, corpVerticals, onClo
         orders: data.orders, products: data.products, productMap: map === 'error' ? null : map,
         gameDays, books, asOf: through, scope: kind === 'ytd' ? { kind } : { kind, month },
       });
-      if (!printMerchReport(report)) { setError(t('Please allow pop-ups to save the report as a PDF.')); return; }
+      printMerchReport(report, popup);
       onClose();
     } catch (e) {
+      popup.close();
       setError((e as Error).message);
     }
   };

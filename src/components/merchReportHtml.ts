@@ -182,8 +182,8 @@ export function merchReportHtml(r: MerchReport) {
   return reportDocument(r.fileName, `${EXTRA_CSS}${page1(r)}${page2(r)}`);
 }
 
-export function printMerchReport(r: MerchReport): boolean {
-  return printReportHtml(merchReportHtml(r));
+export function printMerchReport(r: MerchReport, opened?: Window | null): boolean {
+  return printReportHtml(merchReportHtml(r), opened);
 }
 
 export type { MerchPeriod };

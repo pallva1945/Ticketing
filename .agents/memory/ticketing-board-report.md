@@ -18,3 +18,5 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 
 **Merchandising report (YTD/Monthly only, no Game tab):** compares the same calendar dates one year earlier; only `merchandise`-treatment products in both seasons; goal panel = books Merchandising (outside arena), arena tills shown apart (counted in GameDay). 15/08/2025 had two team-kit supply orders (~€71K, ROBUR + VB) that dwarf the season: they are flagged as "ordini straordinari" (relative rule: > 50× median order) and set aside in the monthly chart, never silently removed from totals.
 **Why:** a board member would otherwise read a −45% YTD that is really +134% like for like.
+
+**Print window and build time:** browsers block `window.open` once the click's user activation expires (~5 s). Open the print window first, then build the report into it; and never call Rome-date formatting per order inside per-period loops (the Merchandising report took 12 s that way, so the download silently failed).

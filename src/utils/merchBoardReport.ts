@@ -100,7 +100,9 @@ export function buildMerchReport(input: MerchReportInput): MerchReport {
   const catalog = new Map(input.products.map(p => [p.id, p]));
   const sales = input.orders.filter(isMerchSale);
   const merch = input.productMap ? scopeOrdersToTreatment(sales, input.productMap, 'merchandise') : sales;
-  const dayOf = (o: MerchOrder) => romeDay(o.processedAt);
+  // Rome day of each order, computed once (Intl date formatting is slow and every period re-reads it).
+  const days = new Map<MerchOrder, string>();
+  const dayOf = (o: MerchOrder) => { let d = days.get(o); if (d === undefined) { d = romeDay(o.processedAt); days.set(o, d); } return d; };
   const homeDays = new Map<string, { opponent: string; league: string; merch: number }>();
   for (const g of input.gameDays) {
     const d = gameDayIsoDate(g.date);

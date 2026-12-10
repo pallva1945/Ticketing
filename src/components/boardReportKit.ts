@@ -202,8 +202,9 @@ export function reportDocument(title: string, pages: string) {
 }
 
 /** Opens the report in a pop-up and starts printing once the crest has loaded (user picks "Save as PDF"). */
-export function printReportHtml(html: string): boolean {
-  const popup = window.open('', '_blank');
+/** Opens the print window. Pass a window opened at the click when the report takes time to build (pop-up blockers). */
+export function printReportHtml(html: string, opened?: Window | null): boolean {
+  const popup = opened ?? window.open('', '_blank');
   if (!popup) return false;
   popup.document.write(html);
   popup.document.close();
