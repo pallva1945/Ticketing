@@ -33,3 +33,4 @@
 - [XShop product mapping](xshop-product-mapping.md) — feed rows must hold one product for the BigQuery mapping; books follow feed changes only after Luis rebuilds.
 - [XShop webhooks instead of polling](xshop-webhooks.md) — XShop pushes orders; all data incl. customers goes to ticketing_migration; finance stays PII-free.
 - [Board reports: Ticketing, GameDay, Merch](ticketing-board-report.md) — goals from books; same calendar positions; merch flags bulk supply orders; exclusions only when ticked.
+- [BigQuery DATE params](bigquery-date-params.md) — use bq.date() objects; typed plain-string DATE params silently return zero rows.

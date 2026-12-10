@@ -1321,6 +1321,123 @@ test('finance board report: 3-page PDF for an authorised user, 401/403 otherwise
   } finally { console.error = orig; server.close(); }
 });
 
+// ---- P&L cell detail (/api/finance/pl-detail) ----------------------------------------
+import { resolvePlDetail } from '../server/financeReports.ts';
+import { fetchFinancePl, fetchFinancePlDetail, PL_DETAIL_QUERY } from '../src/services/bigQueryService.ts';
+import { plLineLabel } from '../src/utils/plLabels.ts';
+
+const PL_VB_ROWS = [
+  ...PL_ROWS,
+  PLR('2026-07-01', 'Varese Basketball Rev', 'Revenue', 'Revenue', 20, 15, true),
+  PLR('2026-07-01', 'Varese Basketball', 'Cost of sales', 'Cost', -7, -5, true),
+  PLR('2026-08-01', 'Varese Basketball SG&A', 'SG&A', 'Cost', -3, -4, true),
+];
+
+test('P&L: Varese Basketball lines sit in their sections and count in every total; display labels only', () => {
+  const r = shapePl(PL_VB_ROWS);
+  assert.ok(r.revenue.lines.some(l => l.label === 'Varese Basketball Rev'));
+  assert.ok(r.costs.find(c => c.title === 'Cost of sales').lines.some(l => l.label === 'Varese Basketball'));
+  assert.ok(r.costs.find(c => c.title === 'SG&A').lines.some(l => l.label === 'Varese Basketball SG&A'));
+  assert.equal(r.revenue.subtotal.ytd.actual, 150 + 20);
+  assert.equal(r.ebitda.ytd.actual, 150 + 20 - 100 - 7 - 10 - 3);
+  assert.equal(r.net.ytd.actual, 150 + 20 - 100 - 7 - 10 - 3 - 6);
+  assert.equal(plLineLabel('Varese Basketball Rev'), 'Varese Basketball – Sales');
+  assert.equal(plLineLabel('Varese Basketball'), 'Varese Basketball – Cost of sales');
+  assert.equal(plLineLabel('Varese Basketball SG&A'), 'Varese Basketball – SG&A');
+  assert.equal(plLineLabel('GameDay Rev'), 'GameDay Rev');
+});
+
+test('P&L detail: cells resolve to the P&L grouping; unknown lines and open months are refused', () => {
+  const r = shapePl(PL_VB_ROWS);
+  assert.deepEqual(resolvePlDetail(r, 'GameDay Rev', '2026-07'), { lines: ['GameDay Rev'], months: ['2026-07'] });
+  assert.deepEqual(resolvePlDetail(r, 'GameDay Rev', 'ytd').months, ['2026-07', '2026-08']);
+  assert.deepEqual(resolvePlDetail(r, '__all_revenue__', 'ytd').lines.sort(), ['GameDay Rev', 'Varese Basketball Rev']);
+  assert.deepEqual(resolvePlDetail(r, '__section__', '2026-07', 'SG&A').lines.sort(), ['Office', 'Varese Basketball SG&A']);
+  const ebitda = resolvePlDetail(r, '__ebitda__', 'ytd').lines;
+  assert.ok(!ebitda.includes('Financial') && !ebitda.includes('Interest (below EBIT)') && ebitda.includes('Varese Basketball'));
+  assert.equal(resolvePlDetail(r, '__all__', 'ytd').lines.length, ebitda.length + 2);
+  assert.deepEqual(resolvePlDetail(r, 'Nope', '2026-07'), { error: 'bad_line' });
+  assert.deepEqual(resolvePlDetail(r, '__section__', '2026-07', 'Nope'), { error: 'bad_line' });
+  assert.deepEqual(resolvePlDetail(r, 'GameDay Rev', '2026-09'), { error: 'bad_month' });
+  // Fixed SQL: parameters only.
+  assert.match(PL_DETAIL_QUERY, /report_line IN UNNEST\(@lines\) AND period IN UNNEST\(@periods\)/);
+  assert.match(PL_DETAIL_QUERY, /LIMIT @limit/);
+});
+
+test('P&L detail route: explicit finance permission, no-store, 400 on bad input, sums match the cell, code-only failures', async () => {
+  let fail = false; const calls = [];
+  const entry = (period, reportLine, amount, description) => ({ period, reportLine, entryType: 'Purchase', bookedDate: null, company: 'PV', description, sourceText: null, documentRef: null, accountCode: null, accountName: null, businessUnit: null, category: null, subcategory: null, accrualRule: null, ruleSource: null, amountBooked: amount, amount, movementKey: null });
+  const ENTRIES = [entry('2026-07-01', 'GameDay Rev', 60, 'SYNTHETIC ROW A'), entry('2026-07-01', 'GameDay Rev', 40, 'SYNTHETIC ROW B'), entry('2026-08-01', 'GameDay Rev', 50, 'SYNTHETIC ROW C'), entry('2026-07-01', 'Varese Basketball Rev', 20, 'SYNTHETIC VB')];
+  const app = express();
+  registerFinanceReportRoutes(app, {
+    authenticateUser: req => (req.headers['x-test-user'] ? { email: req.headers['x-test-user'], permissions: ['finance'], accessLevel: 'full' } : null),
+    getUserByEmail: async email => FIN_USERS[email] ?? null,
+    getUserPermissions: async id => Object.values(FIN_USERS).find(u => u.id === id)?.perms ?? [],
+    loadPl: async () => PL_VB_ROWS, loadBs: async () => [], loadCf: async () => [],
+    loadPlDetail: async (lines, months) => {
+      calls.push([lines, months]);
+      if (fail) throw Object.assign(new Error('SYNTHETIC ROW TEXT'), { code: 'boom' });
+      const rows = ENTRIES.filter(e => lines.includes(e.reportLine) && months.includes(e.period.slice(0, 7)));
+      return { total: rows.reduce((s, r) => s + r.amount, 0), count: rows.length, truncated: false, rows };
+    },
+    loadSiteStatus: async () => ({ publishedThrough: '2026-08', dataAsOf: null }),
+    fastRefresh: { rebuildNow: async () => {}, onRefreshed: () => {} },
+    now: () => Date.now(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const errors = []; const logs = []; const origE = console.error; const origL = console.log;
+  console.error = (...a) => errors.push(a.join(' ')); console.log = (...a) => logs.push(a.join(' '));
+  const F = 'fin@example.invalid';
+  try {
+    const path = '/api/finance/pl-detail?line=GameDay%20Rev&month=2026-07';
+    assert.equal((await get(base, path)).status, 401);
+    assert.equal((await get(base, path, 'admin@example.invalid')).status, 403);
+    assert.equal((await get(base, path, 'finext@example.invalid')).status, 403);
+    assert.equal(calls.length, 0);
+    assert.equal((await get(base, '/api/finance/pl-detail?line=Nope&month=2026-07', F)).status, 400);
+    assert.equal((await get(base, '/api/finance/pl-detail?line=GameDay%20Rev&month=2026-09', F)).status, 400);
+    assert.equal((await get(base, '/api/finance/pl-detail?line=GameDay%20Rev&month=july', F)).status, 400);
+    assert.equal(calls.length, 0);
+
+    const res = await get(base, path, F);
+    assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    const body = await res.json();
+    const pl = await (await get(base, '/api/finance/pl', F)).json();
+    const cellValue = pl.revenue.lines.find(l => l.label === 'GameDay Rev').actual[0];
+    assert.ok(Math.abs(body.rows.reduce((s, r) => s + r.amount, 0) - cellValue) < 0.01, 'rows add up to the P&L cell');
+    assert.equal(body.total, cellValue); assert.equal(body.count, 2); assert.equal(body.line, 'GameDay Rev'); assert.equal(body.month, '2026-07');
+
+    const rev = await (await get(base, '/api/finance/pl-detail?line=__all_revenue__&month=ytd', F)).json();
+    assert.ok(Math.abs(rev.total - pl.revenue.subtotal.ytd.actual) < 0.01, 'Total revenue YTD incl. Varese Basketball');
+
+    const n = calls.length; await get(base, path, F); assert.equal(calls.length, n, 'cached for 10 minutes');
+    await get(base, '/api/finance/data-status?refresh=1', F);
+    fail = true;
+    const bad = await get(base, path, F);
+    assert.equal(bad.status, 503); assert.deepEqual(await bad.json(), { success: false, code: 'pl_detail_unavailable' });
+    fail = false;
+    assert.equal((await get(base, path, F)).status, 200, 'failures are not cached');
+    assert.ok(![...errors, ...logs].join('\n').includes('SYNTHETIC'), 'row contents never logged');
+  } finally { console.error = origE; console.log = origL; server.close(); }
+});
+
+const hasBq = !!process.env.GOOGLE_CLOUD_CREDENTIALS;
+test('P&L detail (live BigQuery): entries for a line/month add up to the P&L cell within €0.01', { skip: !hasBq && 'no BigQuery credentials' }, async () => {
+  const pl = shapePl(await fetchFinancePl());
+  const month = pl.closedMonths.at(-1);
+  assert.ok(month, 'at least one closed month');
+  const lines = [...pl.revenue.lines, ...pl.costs.flatMap(c => c.lines)];
+  for (const name of ['Merchandising Rev', 'Varese Basketball Rev', 'Varese Basketball', 'Varese Basketball SG&A']) {
+    const row = lines.find(l => l.label === name);
+    assert.ok(row, `${name} is on the P&L`);
+    const i = pl.months.findIndex(m => m.month === month);
+    const detail = await fetchFinancePlDetail([name], [month]);
+    assert.ok(Math.abs(detail.total - row.actual[i]) < 0.01, `${name} ${month}: entries ${detail.total} vs cell ${row.actual[i]}`);
+    if (!detail.truncated) assert.ok(Math.abs(detail.rows.reduce((s, r) => s + r.amount, 0) - row.actual[i]) < 0.01);
+  }
+});
+
 test('finance permission is explicit-only, like bookkeeping', () => {
   const all = ['hub', 'cost', BOOKKEEPING_PAGE, FINANCE_PAGE];
   assert.deepEqual(impliedPages(all), ['hub', 'cost']);

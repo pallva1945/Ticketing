@@ -7,7 +7,7 @@ import { loadFinanceLedger } from './financeLedgerStore';
 import { renderFinancePdf, reportFileName, safeTimeZone } from './financePdf';
 import { checkExplicitPageAccess, FINANCE_PAGE, type BookkeepingAccessDeps } from './bookkeepingAccess';
 import {
-  fetchFinanceBs, fetchFinanceCf, fetchFinancePl, type FinBsRow, type FinCfRow, type FinPlRow,
+  fetchFinanceBs, fetchFinanceCf, fetchFinancePl, fetchFinancePlDetail, type FinBsRow, type FinCfRow, type FinPlDetail, type FinPlRow,
 } from '../src/services/bigQueryService';
 
 /**
@@ -131,6 +131,32 @@ export function shapePl(rows: FinPlRow[]): PlReport {
   };
 }
 
+// ---- P&L detail (ledger entries behind a cell) ----------------------------------------
+
+/** Subtotal cells: `line=__section__&section=<title>`, Total revenue, EBITDA, Net result. */
+export const PL_DETAIL_TOKENS = { section: '__section__', revenue: '__all_revenue__', ebitda: '__ebitda__', all: '__all__' } as const;
+export type PlDetailTarget = { lines: string[]; months: string[] } | { error: 'bad_line' | 'bad_month' };
+
+/**
+ * Resolves a clicked cell to report lines and closed months, with exactly the grouping
+ * the P&L table uses. Anything not on the current P&L is refused (no free-text query input).
+ */
+export function resolvePlDetail(pl: PlReport, line: string, month: string, section?: string): PlDetailTarget {
+  const months = month === 'ytd' ? pl.closedMonths : pl.closedMonths.includes(month) ? [month] : null;
+  if (!months) return { error: 'bad_month' };
+  const labels = (s: PlSection) => s.lines.map(l => l.label);
+  const above = [...labels(pl.revenue), ...pl.costs.flatMap(labels)];
+  let lines: string[] | null = null;
+  if (line === PL_DETAIL_TOKENS.revenue) lines = labels(pl.revenue);
+  else if (line === PL_DETAIL_TOKENS.ebitda) lines = above;
+  else if (line === PL_DETAIL_TOKENS.all) lines = [...above, ...labels(pl.below)];
+  else if (line === PL_DETAIL_TOKENS.section) {
+    const s = [pl.revenue, ...pl.costs, pl.below].find(x => x.title === section);
+    lines = s ? labels(s) : null;
+  } else if ([...above, ...labels(pl.below)].includes(line)) lines = [line];
+  return lines ? { lines, months } : { error: 'bad_line' };
+}
+
 // ---- Balance sheet -------------------------------------------------------------
 
 export interface BsLine { ord: number; line: string; values: (number | null)[]; change: number; }
@@ -238,6 +264,7 @@ interface Deps extends BookkeepingAccessDeps {
   loadPl: () => Promise<FinPlRow[]>;
   loadBs: () => Promise<FinBsRow[]>;
   loadCf: () => Promise<FinCfRow[]>;
+  loadPlDetail: (lines: string[], months: string[]) => Promise<FinPlDetail>;
   loadSiteStatus: () => Promise<SiteStatus>;
   fastRefresh: Pick<FastRefresher, 'rebuildNow' | 'onRefreshed'>;
   clearLedgerCache?: () => void;
@@ -245,7 +272,7 @@ interface Deps extends BookkeepingAccessDeps {
 }
 const defaultDeps: Deps = {
   authenticateUser, getUserByEmail, getUserPermissions,
-  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, loadSiteStatus, fastRefresh: financeFastRefresher, clearLedgerCache: () => loadFinanceLedger.clear(), now: () => Date.now(),
+  loadPl: fetchFinancePl, loadBs: fetchFinanceBs, loadCf: fetchFinanceCf, loadPlDetail: fetchFinancePlDetail, loadSiteStatus, fastRefresh: financeFastRefresher, clearLedgerCache: () => loadFinanceLedger.clear(), now: () => Date.now(),
 };
 
 export function registerFinanceReportRoutes(app: express.Application, overrides: Partial<Deps> = {}) {
@@ -279,7 +306,9 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
 
   // Data status + Refresh: refresh=1 drops the three report caches so the reloaded tabs read BigQuery.
   const siteStatus = createReadCache(() => deps.loadSiteStatus(), deps.now, 60_000, 0);
-  const clearAll = () => { plCache.clear(); bsCache.clear(); cfCache.clear(); siteStatus.clear(); deps.clearLedgerCache?.(); };
+  // Entries behind one P&L cell: 10 minutes per (line, month, section); failures are not cached.
+  const detailCache = new Map<string, { at: number; value: FinPlDetail }>();
+  const clearAll = () => { detailCache.clear(); plCache.clear(); bsCache.clear(); cfCache.clear(); siteStatus.clear(); deps.clearLedgerCache?.(); };
   deps.fastRefresh.onRefreshed(clearAll);
   registerDataStatusRoute(app, '/api/finance/data-status', guarded, {
     clearAll,
@@ -293,9 +322,29 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
 
   app.get('/api/finance/pl', guarded(async (req, res) => {
     try {
+      if (refresh(req)) detailCache.clear();
       const { at, value } = await plCache(refresh(req));
       res.json({ success: true, updatedAt: stamp(at), ...shapePl(value) });
     } catch (error) { fail(res, 'pl_unavailable', error); }
+  }));
+
+  // Ledger entries behind one P&L cell. Rows are never logged and never reach the AI.
+  app.get('/api/finance/pl-detail', guarded(async (req, res) => {
+    const q = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : '');
+    const line = q('line'); const month = q('month'); const section = q('section') || undefined;
+    if (!line || !/^(\d{4}-\d{2}|ytd)$/.test(month)) { res.status(400).json({ success: false, code: 'bad_request' }); return; }
+    try {
+      const target = resolvePlDetail(shapePl((await plCache(false)).value), line, month, section);
+      if ('error' in target) { res.status(400).json({ success: false, code: target.error }); return; }
+      const key = JSON.stringify([line, month, section ?? '']);
+      let hit = detailCache.get(key);
+      if (!hit || deps.now() - hit.at >= TTL_MS) {
+        hit = { at: deps.now(), value: await deps.loadPlDetail(target.lines, target.months) };
+        detailCache.set(key, hit);
+      }
+      const { total, count, truncated, rows } = hit.value;
+      res.json({ success: true, updatedAt: stamp(hit.at), line, month, ...(section ? { section } : {}), total, count, ...(truncated ? { truncated: true } : {}), rows });
+    } catch (error) { fail(res, 'pl_detail_unavailable', error); }
   }));
 
   app.get('/api/finance/bs', guarded(async (req, res) => {

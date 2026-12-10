@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { BsReport, CfReport, PlReport, PlRow } from './financeReports';
+import { plLineLabel } from '../src/utils/plLabels';
 
 /**
  * Board-ready management accounts: one A4 landscape page each for the P&L, balance
@@ -72,7 +73,7 @@ export function plStatement(pl: PlReport): Statement {
   const rows: Row[] = [];
   const section = (s: PlReport['revenue']) => {
     rows.push({ kind: 'heading', label: s.title, cells: [] });
-    for (const l of s.lines) rows.push({ kind: 'line', label: l.label, cells: cells(l) });
+    for (const l of s.lines) rows.push({ kind: 'line', label: plLineLabel(l.label), cells: cells(l) });
     rows.push({ kind: 'subtotal', label: s.subtotal.label, cells: cells(s.subtotal) });
   };
   section(pl.revenue);
@@ -89,7 +90,7 @@ export function plStatement(pl: PlReport): Statement {
     bandTitle: 'Year to date',
     rows,
     caption: 'Euro. Revenue positive, costs in parentheses. Variance = actual minus budget: green is better for the club, red is worse.',
-    basis: 'Management ledger of Pallacanestro Varese (Varese Basketball excluded). November payroll estimated from October pending the final payroll.',
+    basis: 'Management ledger of Pallacanestro Varese, including Varese Basketball (sales, cost of sales and SG&A). November payroll estimated from October pending the final payroll.',
   };
 }
 

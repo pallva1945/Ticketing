@@ -162,6 +162,48 @@ export async function fetchFinancePl(): Promise<FinPlRow[]> {
   }));
 }
 
+/** One ledger entry behind a P&L cell (`finance.fin_pl_detail`). Descriptions arrive already masked. */
+export interface FinPlDetailRow {
+  period: string; reportLine: string; entryType: string | null; bookedDate: string | null; company: string | null;
+  description: string | null; sourceText: string | null; documentRef: string | null; accountCode: string | null; accountName: string | null;
+  businessUnit: string | null; category: string | null; subcategory: string | null; accrualRule: string | null; ruleSource: string | null;
+  amountBooked: number | null; amount: number; movementKey: string | null;
+}
+export interface FinPlDetail { total: number; count: number; truncated: boolean; rows: FinPlDetailRow[]; }
+export const PL_DETAIL_LIMIT = 2000;
+/** Fixed query; only parameters vary. Total and count cover the full set, before the row cap. */
+export const PL_DETAIL_QUERY = `SELECT period, report_line, entry_type, booked_date, company, description, source_text, document_ref,
+    account_code, account_name, business_unit, category, subcategory, accrual_rule, rule_source, amount_booked, amount, movement_key,
+    SUM(amount) OVER () AS total_amount, COUNT(*) OVER () AS total_count
+  FROM \`ticketing-migration.finance.fin_pl_detail\`
+  WHERE report_line IN UNNEST(@lines) AND period IN UNNEST(@periods)
+  ORDER BY ABS(amount) DESC, period, report_line, booked_date
+  LIMIT @limit`;
+
+/** `lines` = report_line values, `months` = 'YYYY-MM' (already validated against the P&L by the caller). */
+export async function fetchFinancePlDetail(lines: string[], months: string[]): Promise<FinPlDetail> {
+  if (!lines.length || !months.length) return { total: 0, count: 0, truncated: false, rows: [] };
+  const bq = getBigQueryClient();
+  // DATE values must be BigQuery date objects: typed plain strings silently match nothing.
+  const [rows] = await bq.query({
+    query: PL_DETAIL_QUERY, location: 'EU',
+    params: { lines, periods: months.map(m => bq.date(`${m}-01`)), limit: PL_DETAIL_LIMIT },
+    types: { lines: ['STRING'], limit: 'INT64' },
+  });
+  const str = (v: any) => (v === null || v === undefined ? null : String(v));
+  const date = (v: any) => (v === null || v === undefined ? null : finDate(v));
+  const out = (rows as any[]).map((r): FinPlDetailRow => ({
+    period: finDate(r.period), reportLine: String(r.report_line ?? ''), entryType: str(r.entry_type), bookedDate: date(r.booked_date),
+    company: str(r.company), description: str(r.description), sourceText: str(r.source_text), documentRef: str(r.document_ref),
+    accountCode: str(r.account_code), accountName: str(r.account_name), businessUnit: str(r.business_unit), category: str(r.category),
+    subcategory: str(r.subcategory), accrualRule: str(r.accrual_rule), ruleSource: str(r.rule_source),
+    amountBooked: finNum(r.amount_booked), amount: finNum(r.amount) ?? 0, movementKey: str(r.movement_key),
+  }));
+  const first = (rows as any[])[0];
+  const count = first ? Number(finNum(first.total_count) ?? 0) : 0;
+  return { total: first ? Math.round((finNum(first.total_amount) ?? 0) * 100) / 100 : 0, count, truncated: count > out.length, rows: out };
+}
+
 export async function fetchFinanceBs(): Promise<FinBsRow[]> {
   const rows = await finQuery(`SELECT month_end, ord, side, block, line, amount
     FROM \`ticketing-migration.finance.fin_bs_monthly\` ORDER BY month_end, ord`);
