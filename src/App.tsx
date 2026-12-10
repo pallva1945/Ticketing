@@ -3156,6 +3156,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       </div>
 
       {/* Sidebar - Contextual */}
+      {showTicketingReport && (
+        <TicketingReportDialog games={data} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowTicketingReport(false)} />
+      )}
       <aside className={`bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 w-64 md:w-24 lg:w-64 flex-shrink-0 flex flex-col fixed left-0 top-16 bottom-0 z-40 overflow-y-auto transform transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
         
         {/* Module Specific Tools */}
@@ -3192,6 +3195,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             </button>
                     <button onClick={() => { setActiveTab('simulator'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'simulator' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <Calculator size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Simulator')}</span>
+                    </button>
+                    <button onClick={() => { setShowTicketingReport(true); setIsMobileMenuOpen(false); }} disabled={data.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
+                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
                     </button>
 
                     {(activeTab === 'dashboard' || activeTab === 'comparison') && (
@@ -3571,16 +3577,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
                     {/* Filter Bar */}
                     <FilterBar />
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
-                        <button onClick={() => setShowTicketingReport(true)} disabled={data.length === 0}
-                            className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50">
-                            <FileText size={16} /> {t('Download report')}
-                        </button>
-                    </div>
-                    {showTicketingReport && (
-                        <TicketingReportDialog games={data} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowTicketingReport(false)} />
-                    )}
+                    <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
                     <UpcomingGames ticketing={upcomingGames} module="ticketing" viewMode={viewMode} />
                     
                     {isLoadingData && data.length === 0 ? (
