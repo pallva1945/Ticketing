@@ -50,6 +50,7 @@ import { processGameData, processGameDayData, processSponsorData, processCRMData
 // Client-safe CSV converters (avoid importing server-side BigQuery code)
 import { getExecutiveRevenue } from './utils/executiveRevenue';
 import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
+import TicketingReportDialog from './components/TicketingReportDialog';
 import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
@@ -1316,6 +1317,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   
   // Data State
   const [data, setData] = useState<GameData[]>([]);
+  const [showTicketingReport, setShowTicketingReport] = useState(false);
   const [gameDayData, setGameDayData] = useState<GameDayData[]>([]);
   const [sponsorData, setSponsorData] = useState<SponsorData[]>([]);
   const [crmData, setCrmData] = useState<CRMRecord[]>([]);
@@ -3569,7 +3571,16 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
                     {/* Filter Bar */}
                     <FilterBar />
-                    <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
+                        <button onClick={() => setShowTicketingReport(true)} disabled={data.length === 0}
+                            className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50">
+                            <FileText size={16} /> {t('Download report')}
+                        </button>
+                    </div>
+                    {showTicketingReport && (
+                        <TicketingReportDialog games={data} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowTicketingReport(false)} />
+                    )}
                     <UpcomingGames ticketing={upcomingGames} module="ticketing" viewMode={viewMode} />
                     
                     {isLoadingData && data.length === 0 ? (

@@ -3,6 +3,18 @@ import React, { createContext, useContext, useState } from 'react';
 type Language = 'en' | 'it';
 
 const translations: Record<string, Record<Language, string>> = {
+  "Download report": { en: "Download report", it: "Scarica report" },
+  "Please allow pop-ups to save the report as a PDF.": { en: "Please allow pop-ups to save the report as a PDF.", it: "Consenti i pop-up per salvare il report in PDF." },
+  "No games played yet this season.": { en: "No games played yet this season.", it: "Nessuna gara ancora giocata in questa stagione." },
+  "Period": { en: "Period", it: "Periodo" },
+  "Monthly": { en: "Monthly", it: "Mensile" },
+  "Played games of": { en: "Played games of", it: "Solo gare giocate del" },
+  "only. Report in Italian, two A4 pages; choose \"Save as PDF\" in the print window.": { en: "only. Report in Italian, two A4 pages; choose \"Save as PDF\" in the print window.", it: "· Report in italiano, due pagine A4; scegli \"Salva come PDF\" nella finestra di stampa." },
+  "Leave out of comparisons": { en: "Leave out of comparisons", it: "Escludi dai confronti" },
+  "Ticked earlier-season games are left out of every average they would enter.": { en: "Ticked earlier-season games are left out of every average they would enter.", it: "Le gare spuntate delle stagioni precedenti sono escluse da tutte le medie." },
+  "Goals could not be read from the books; the report will show them as unavailable.": { en: "Goals could not be read from the books; the report will show them as unavailable.", it: "Obiettivi non leggibili dai libri contabili: il report li mostrerà come non disponibili." },
+  "Loading goals…": { en: "Loading goals…", it: "Caricamento obiettivi…" },
+  "Download": { en: "Download", it: "Scarica" },
   'Arena': { en: 'Arena', it: 'Arena' },
   'A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.': { en: 'A new 800-place standing terrace in the Curva Nord, taking the arena to 6,500.', it: "Una nuova gradinata in piedi da 800 posti in Curva Nord, che porta l'arena a 6.500." },
   'Agreed — signature pending': { en: 'Agreed — signature pending', it: 'Concordato — firma in corso' },
