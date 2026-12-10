@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "6X_WKHcz_65U9_iugKELZ"
+uri = "file://generated-artifacts/bops-pace.png"
+type = "image"
+title = "BOps pace card"
+description = "BOps revenue page with the new pace card from the books (through November 2026)."
+logical_id = "30382790-fdd2-48c2-877e-abba37993415"
+content_hash = "sha256:fd3220ac835234ca8c291f0bc51974d3d4ce3d3474b05f714b390a3f8fcab45f"
+size = 74910
+mtime_ms = 1796918520138
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/30382790-fdd2-48c2-877e-abba37993415/bfd7f9cf-266e-4e99-bda7-d19a8c0b00f6"
+storage_version_token = "1796918527630351"
+content_type = "image/png"

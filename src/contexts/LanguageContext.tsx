@@ -3,6 +3,16 @@ import React, { createContext, useContext, useState } from 'react';
 type Language = 'en' | 'it';
 
 const translations: Record<string, Record<Language, string>> = {
+  "Year to date vs budget": { en: "Year to date vs budget", it: "Progressivo vs budget" },
+  "goal to date": { en: "goal to date", it: "obiettivo a oggi" },
+  "Ahead of budget": { en: "Ahead of budget", it: "Sopra il budget" },
+  "Behind budget": { en: "Behind budget", it: "Sotto il budget" },
+  "of goal to date": { en: "of goal to date", it: "dell’obiettivo a oggi" },
+  "Books, closed months": { en: "Books, closed months", it: "Libri, mesi chiusi" },
+  "Season goal": { en: "Season goal", it: "Obiettivo stagione" },
+  "Still to earn": { en: "Still to earn", it: "Ancora da incassare" },
+  "Month vs monthly goal": { en: "Month vs monthly goal", it: "Mese vs obiettivo mensile" },
+  "No closed months yet": { en: "No closed months yet", it: "Nessun mese chiuso" },
   "Membership": { en: "Membership", it: "Membership" },
   "Members CRM": { en: "Members CRM", it: "CRM soci" },
   "Loading members…": { en: "Loading members…", it: "Caricamento soci…" },

@@ -7,6 +7,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { BOpsMembershipSection } from './BOpsMembershipSection';
+import { BOpsPaceCard } from './BOpsPaceCard';
+import { bopsPace } from '../utils/bopsPace';
 
 const MODULE_KEY = 'bops';
 const SHEET_CONTROLS_ENABLED = false;
@@ -284,6 +286,9 @@ export const BOpsDashboard: React.FC = () => {
     [monthlyRevenue]
   );
 
+  // Pace from the books: closed months only, goal to date over exactly the same months.
+  const pace = useMemo(() => bopsPace(booksRow, corpVerticals.status === 'ok' ? corpVerticals.data.rows : []), [booksRow, corpVerticals]);
+
   // Membership CRM "Accrued to date": the ledger's own Membership line, through the last published month.
   const membershipLine = monthlyRevenue.find(item => item.name.trim().toLowerCase() === 'membership');
   const membershipAccrued = membershipLine ? membershipLine.values.reduce((s, v) => s + v, 0) : null;
@@ -385,6 +390,8 @@ export const BOpsDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {pace && <BOpsPaceCard pace={pace} closedThrough={cutoff?.closedThrough ?? null} />}
 
       <div className={cardClass}>
         <h3 className={`text-sm font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>{t('Monthly Revenue Breakdown')}</h3>
