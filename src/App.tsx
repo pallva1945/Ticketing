@@ -3291,18 +3291,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                         <FileText size={16} /> <span className="inline md:hidden lg:inline text-sm">{t('Monthly board report')}</span>
                     </button>
                     
-                    <a 
-                        href="https://shareholders.pallacanestrovarese.club/" 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-white border border-gray-200 text-gray-600 font-medium shadow-sm hover:border-red-200 hover:text-red-700 transition-all group dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300 dark:hover:border-red-800 dark:hover:text-red-400"
-                    >
-                        <div className="p-1.5 bg-gray-100 dark:bg-gray-700 rounded-md group-hover:bg-red-50 dark:group-hover:bg-red-900/30 transition-colors">
-                            <FileText size={16} />
-                        </div>
-                        <span className="inline md:hidden lg:inline text-sm">{t('Monthly Reports')}</span>
-                        <ExternalLink size={12} className="ml-auto opacity-50 group-hover:opacity-100" />
-                    </a>
                 </div>
             )}
         </div>
