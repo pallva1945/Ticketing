@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { BsReport, CfReport, PlReport, PlRow } from './financeReports';
 
@@ -18,6 +20,11 @@ const GOOD = '#2F6B4F'; // muted green: better for the club than budget
 const BAD = '#9B2C2C'; // muted red: worse for the club than budget
 
 const PAGE = { w: 841.89, h: 595.28 };
+/** Club crest drawn at the top left of every page (the same image the app and comparison report use). */
+const LOGO_PATH = fileURLToPath(new URL('../public/favicon.png', import.meta.url));
+const LOGO_H = 30;
+let logoCache: Buffer | null = null;
+const pvLogo = () => (logoCache ??= readFileSync(LOGO_PATH));
 const MARGIN = { x: 48, top: 40, bottom: 36 };
 const MIN_FONT = 7;
 const MAX_FONT = 9.5;
@@ -185,10 +192,13 @@ function spread(m: Fit & { w: number }, width: number): Fit {
 
 interface PageInfo { n: number; of: number; period: string; generated: string; dataAsOf: string; }
 
-function drawFrame(doc: PDFKit.PDFDocument, title: string, p: PageInfo) {
+function drawFrame(doc: PDFKit.PDFDocument, title: string, p: PageInfo, logo: Buffer) {
   const left = MARGIN.x; const right = PAGE.w - MARGIN.x; const width = right - left;
   const y = MARGIN.top;
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5).text(COMPANY, left, y, { width: width / 3, lineBreak: false });
+  // Crest sits above the red rule, vertically centred on the header text.
+  doc.image(logo, left, y + 17 - LOGO_H, { height: LOGO_H });
+  const logoW = LOGO_H * 0.82 + 8;
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(9.5).text(COMPANY, left + logoW, y, { width: width / 4 - logoW + width / 12, lineBreak: false });
   doc.font('Helvetica-Bold').fontSize(14).text(title, left + width / 4, y - 2.5, { width: width / 2, align: 'center', lineBreak: false });
   doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(p.period, left + width * 0.55, y + 1, { width: width * 0.45, align: 'right', lineBreak: false });
   doc.moveTo(left, y + 20).lineTo(right, y + 20).lineWidth(1.2).strokeColor(ACCENT).stroke();
@@ -201,8 +211,8 @@ function drawFrame(doc: PDFKit.PDFDocument, title: string, p: PageInfo) {
   doc.text(`Page ${p.n} of ${p.of}`, left + (width * 2) / 3, fy, { width: width / 3, align: 'right', lineBreak: false });
 }
 
-function drawStatement(doc: PDFKit.PDFDocument, s: Statement, p: PageInfo) {
-  drawFrame(doc, s.title, p);
+function drawStatement(doc: PDFKit.PDFDocument, s: Statement, p: PageInfo, logo: Buffer) {
+  drawFrame(doc, s.title, p, logo);
   const left = MARGIN.x; const right = PAGE.w - MARGIN.x; const width = right - left;
   const top = MARGIN.top + 34;
   const notesH = 34;
@@ -299,6 +309,8 @@ export function renderFinancePdf(input: FinancePdfInput): Promise<Buffer> {
   const generated = fmtDate(input.now, input.timeZone);
   const dataAsOf = input.dataAsOf ? fmtDateTime(new Date(input.dataAsOf), input.timeZone) : 'unknown';
   const statements = [plStatement(input.pl), bsStatement(input.bs), cfStatement(input.cf)];
+  let logo: Buffer;
+  try { logo = pvLogo(); } catch { return Promise.reject(Object.assign(new Error('PV logo missing'), { code: 'logo_missing' })); }
 
   const doc = new PDFDocument({
     size: 'A4', layout: 'landscape', margin: 0, autoFirstPage: false,
@@ -312,7 +324,7 @@ export function renderFinancePdf(input: FinancePdfInput): Promise<Buffer> {
   });
   statements.forEach((s, i) => {
     doc.addPage();
-    drawStatement(doc, s, { n: i + 1, of: statements.length, period, generated, dataAsOf });
+    drawStatement(doc, s, { n: i + 1, of: statements.length, period, generated, dataAsOf }, logo);
   });
   doc.end();
   return done;
