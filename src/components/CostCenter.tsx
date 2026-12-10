@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Flag, Activity, Landmark, ShoppingBag, Users, GraduationCap, Construction, Sun, Moon, PieChart, TrendingUp, Briefcase, Building2, HardHat, Check, Loader2, Settings, X, FileSpreadsheet } from 'lucide-react';
+import { Calendar, Flag, Activity, Landmark, ShoppingBag, Users, GraduationCap, Construction, Sun, Moon, PieChart, TrendingUp, Briefcase, Building2, HardHat, Check, Loader2, Settings, X, FileSpreadsheet, FileText } from 'lucide-react';
 import { ResponsiveContainer, PieChart as RePieChart, Pie, Cell, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend } from 'recharts';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -15,6 +15,7 @@ import { SGACombinedDashboard } from './SGACombinedDashboard';
 import { parseVbPnlSheetData, VbPnlData } from './VareseBasketballDashboard';
 import { readFinanceLedger, financePeriodLabel } from '../utils/financeLedgerClient';
 import { formatEuro } from '../utils/currency';
+import MonthlyBoardReportDialog from './MonthlyBoardReportDialog';
 import { costCenterTotals, costLineSubtitle, GENERAL_ADMIN_GROUPS, type BopsFinancials, type LaborFinancials } from '../utils/costFinancials';
 
 const SHEET_CONTROLS_ENABLED = false; // These costs now come exclusively from the finance ledger.
@@ -60,6 +61,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [showSheetConfig, setShowSheetConfig] = useState(false);
+  const [showMonthlyReport, setShowMonthlyReport] = useState(false);
   const [sheetId, setSheetId] = useState('');
   const [sheetName, setSheetName] = useState('SG&A (No Labor)');
   const [sheetConfigured, setSheetConfigured] = useState(false);
@@ -180,6 +182,7 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
 
   return (
     <div className={`min-h-screen ${isDark ? 'dark bg-gray-950 text-white' : 'bg-gray-50 text-gray-900'}`}>
+      {showMonthlyReport && <MonthlyBoardReportDialog onClose={() => setShowMonthlyReport(false)} />}
       <div className="fixed top-0 left-0 w-full bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 z-50 px-4 shadow-sm">
         <div className="flex items-center justify-between py-1.5">
           <div className="flex items-center gap-3 min-w-0">
@@ -279,6 +282,10 @@ export const CostCenter: React.FC<CostCenterProps> = ({ onBackToLanding, onHome 
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t('Season')} 2026/27</p>
               </div>
               <div className="flex items-center gap-2">
+                <button onClick={() => setShowMonthlyReport(true)}
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-all">
+                  <FileText size={14} /> {t('Monthly board report')}
+                </button>
                 {SHEET_CONTROLS_ENABLED && isAdmin && (
                   <button
                     onClick={sheetConfigured ? handleSyncSheet : () => setShowSheetConfig(true)}

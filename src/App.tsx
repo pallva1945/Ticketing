@@ -52,6 +52,7 @@ import { getExecutiveRevenue } from './utils/executiveRevenue';
 import { useCorpVerticals, refreshCorpVerticals } from './hooks/useCorpVerticals';
 import TicketingReportDialog from './components/TicketingReportDialog';
 import GameDayReportDialog from './components/GameDayReportDialog';
+import MonthlyBoardReportDialog from './components/MonthlyBoardReportDialog';
 import MerchReportDialog from './components/MerchReportDialog';
 import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
@@ -1321,6 +1322,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [data, setData] = useState<GameData[]>([]);
   const [showTicketingReport, setShowTicketingReport] = useState(false);
   const [showGameDayReport, setShowGameDayReport] = useState(false);
+  const [showMonthlyReport, setShowMonthlyReport] = useState(false);
   const [showMerchReport, setShowMerchReport] = useState(false);
   const [gameDayData, setGameDayData] = useState<GameDayData[]>([]);
   const [sponsorData, setSponsorData] = useState<SponsorData[]>([]);
@@ -3163,6 +3165,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       {showMerchReport && (
         <MerchReportDialog gameDays={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowMerchReport(false)} />
       )}
+      {showMonthlyReport && <MonthlyBoardReportDialog onClose={() => setShowMonthlyReport(false)} />}
       {showGameDayReport && (
         <GameDayReportDialog games={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowGameDayReport(false)} />
       )}
@@ -3283,6 +3286,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                         <PieChart size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
                         <p className="text-xs text-gray-500 dark:text-gray-400">{t('Global Overview Mode')}</p>
                     </div>
+
+                    <button onClick={() => { setShowMonthlyReport(true); setIsMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-red-600 text-white font-medium shadow-sm hover:bg-red-700 transition-all">
+                        <FileText size={16} /> <span className="inline md:hidden lg:inline text-sm">{t('Monthly board report')}</span>
+                    </button>
                     
                     <a 
                         href="https://shareholders.pallacanestrovarese.club/" 

@@ -14,6 +14,7 @@
     "check:finance-fast": "node --import tsx --test scripts/check-finance-fast.test.mjs",
     "check:ticketing-report": "node --import tsx --test scripts/check-ticketing-report.test.mjs",
     "check:gameday-report": "node --import tsx --test scripts/check-gameday-report.test.mjs",
+    "check:monthly-report": "node --import tsx --test scripts/check-monthly-report.test.mjs",
     "check:merch-report": "node --import tsx --test scripts/check-merch-report.test.mjs",
     "check:gameday": "node --import tsx --test scripts/check-gameday-comparison.test.mjs",
     "start": "NODE_ENV=production npx tsx server/index.ts",

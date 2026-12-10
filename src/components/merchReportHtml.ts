@@ -178,8 +178,13 @@ function page2(r: MerchReport) {
     ${footer('Merchandising', r.generatedOn)}</article>`;
 }
 
+/** The two report pages (with their extra styles) without the document wrapper (monthly board report). */
+export function merchReportPages(r: MerchReport) {
+  return `${EXTRA_CSS}${page1(r)}${page2(r)}`;
+}
+
 export function merchReportHtml(r: MerchReport) {
-  return reportDocument(r.fileName, `${EXTRA_CSS}${page1(r)}${page2(r)}`);
+  return reportDocument(r.fileName, merchReportPages(r));
 }
 
 export function printMerchReport(r: MerchReport, opened?: Window | null): boolean {

@@ -3,6 +3,14 @@ import React, { createContext, useContext, useState } from 'react';
 type Language = 'en' | 'it';
 
 const translations: Record<string, Record<Language, string>> = {
+  "Month": { en: "Month", it: "Mese" },
+  "Monthly board report": { en: "Monthly board report", it: "Report mensile al Consiglio" },
+  "Loading data…": { en: "Loading data…", it: "Caricamento dati…" },
+  "Months closed in the books. GameDay, Merchandising, BOps and financial statements in one report in Italian; choose \"Save as PDF\" in the print window.": { en: "Months closed in the books. GameDay, Merchandising, BOps and financial statements in one report in Italian; choose \"Save as PDF\" in the print window.", it: "Mesi chiusi nei libri contabili. GameDay, Merchandising, BOps e bilancio in un unico report in italiano; scegli \"Salva come PDF\" nella finestra di stampa." },
+  "The books could not be read: no closed months to report on.": { en: "The books could not be read: no closed months to report on.", it: "I libri contabili non sono leggibili: nessun mese chiuso disponibile." },
+  "Financial statements are included only for users with Finance access; your report will show the section as restricted.": { en: "Financial statements are included only for users with Finance access; your report will show the section as restricted.", it: "Il bilancio è incluso solo per gli utenti con accesso Finance; nel tuo report la sezione risulterà riservata." },
+  "The financial statements could not be read; the report will show the section as unavailable.": { en: "The financial statements could not be read; the report will show the section as unavailable.", it: "Il bilancio non è leggibile; nel report la sezione risulterà non disponibile." },
+  "Some data could not be read; those sections will show as unavailable.": { en: "Some data could not be read; those sections will show as unavailable.", it: "Alcuni dati non sono leggibili; quelle sezioni risulteranno non disponibili." },
   "Download report": { en: "Download report", it: "Scarica report" },
   "Please allow pop-ups to save the report as a PDF.": { en: "Please allow pop-ups to save the report as a PDF.", it: "Consenti i pop-up per salvare il report in PDF." },
   "No games played yet this season.": { en: "No games played yet this season.", it: "Nessuna gara ancora giocata in questa stagione." },

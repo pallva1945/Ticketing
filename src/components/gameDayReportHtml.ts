@@ -148,8 +148,13 @@ function page2(r: GameDayReport) {
     ${footer('GameDay', r.generatedOn)}</article>`;
 }
 
+/** The two report pages without the document wrapper (used by the monthly board report). */
+export function gameDayReportPages(r: GameDayReport) {
+  return `${page1(r)}${page2(r)}`;
+}
+
 export function gameDayReportHtml(r: GameDayReport) {
-  return reportDocument(r.fileName, `${page1(r)}${page2(r)}`);
+  return reportDocument(r.fileName, gameDayReportPages(r));
 }
 
 export function printGameDayReport(r: GameDayReport): boolean {

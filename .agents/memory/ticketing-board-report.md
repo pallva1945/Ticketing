@@ -20,3 +20,8 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 **Why:** a board member would otherwise read a −45% YTD that is really +134% like for like.
 
 **Print window and build time:** browsers block `window.open` once the click's user activation expires (~5 s). Open the print window first, then build the report into it; and never call Rome-date formatting per order inside per-period loops (the Merchandising report took 12 s that way, so the download silently failed).
+
+## Monthly board report (Executive Overview, Revenue and Cost)
+- One combined Italian report for a closed month of the books: cover (books by area), GameDay, Merchandising, BOps "advanced report", P&L/BS/CF.
+- BOps section is a placeholder until the club portal's advanced-report-27 page (behind Cognito login) can be read; user said they will arrange access — never ask for credentials in chat.
+- Financial pages only for explicit Finance access; otherwise a "restricted" page and no financial figure anywhere in the document (cover tiles included).
