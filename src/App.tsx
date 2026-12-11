@@ -1667,7 +1667,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     try {
       // Phase 1: Load stats only (fast) - this is what dashboard needs
       if (!crmStatsLoadedRef.current) {
-        const statsResponse = await fetch('/api/crm/bigquery');
+        const statsResponse = await fetch('/api/crm/bigquery', { credentials: 'include' });
         if (statsResponse && statsResponse.ok) {
           const statsResult = await statsResponse.json();
           assertCompleteCRMResponse(statsResult);
@@ -1695,7 +1695,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           for (let attempt = 1; attempt <= retries; attempt++) {
             try {
               console.log(`CRM full data fetch attempt ${attempt}/${retries}`);
-              const crmResponse = await fetch('/api/crm/bigquery?full=true');
+              const crmResponse = await fetch('/api/crm/bigquery?full=true', { credentials: 'include' });
               console.log('CRM full data fetch response:', crmResponse.status, crmResponse.ok);
               
               if (crmResponse && crmResponse.ok) {
@@ -1938,7 +1938,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const refreshCRMFromBigQuery = async () => {
     setIsRefreshingCRM(true);
     try {
-      const response = await fetch('/api/crm/bigquery?refresh=true&full=true');
+      const response = await fetch('/api/crm/bigquery?refresh=true&full=true', { credentials: 'include' });
       if (response.ok) {
         const result = await response.json();
         assertCompleteCRMResponse(result, true);
@@ -1981,7 +1981,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       
       const [ticketingRes, crmRes, gameDayRes, sponsorRes] = await Promise.all([
         fetch('/api/ticketing?refresh=true'),
-        fetch('/api/crm/bigquery?refresh=true&full=true'),
+        fetch('/api/crm/bigquery?refresh=true&full=true', { credentials: 'include' }),
         fetch('/api/gameday/bigquery?refresh=true'),
         fetch('/api/sponsorship/bigquery?refresh=true')
       ]);

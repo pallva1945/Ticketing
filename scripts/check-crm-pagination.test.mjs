@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as crmHolder from '../src/utils/crmHolder.ts';
 import ts from 'typescript';
 import { readCompleteCRMQuery, CRM_PAGE_SIZE } from '../src/services/crmPagination.ts';
 import { assertCompleteCRMResponse } from '../src/utils/crmResponse.ts';
@@ -20,7 +21,7 @@ ${declarations}
 globalThis.api = { computeCRMStats, slimCRMRows, loadCRMCache, cache: () => crmCache };
 `, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
 function server(fetchCRMFromBigQuery = async () => { throw new Error('unused'); }) {
-  const context = vm.createContext({ isRowFixedCapacity, fetchCRMFromBigQuery });
+  const context = vm.createContext({ isRowFixedCapacity, fetchCRMFromBigQuery, ...crmHolder });
   vm.runInContext(compiled, context);
   return context.api;
 }

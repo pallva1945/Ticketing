@@ -1,5 +1,6 @@
 import { GameData, GameDayData, CRMRecord, SalesChannel, SalesDataPoint, SponsorData, TicketTypeBreakdown, TicketZone } from '../types';
 import { CAPACITIES_26_27, isSeason26_27 } from '../constants';
+import { hasHolderData, isFlagSet } from './crmHolder';
 
 // --- HELPERS ---
 
@@ -619,6 +620,16 @@ export const processCRMData = (csvContent: string): CRMRecord[] => {
   const giveawayTypeIdx = getIdx(['giveawaytype', 'giveaway_type', 'tipo_omaggio']);
   const discountTypeIdx = getIdx(['discount_type', 'discounttype', 'tipo_sconto']);
   const seasonIdx = getIdx(['season', 'stagione']);
+  const competitionIdx = getIdx(['competition']);
+  const buyerGenderIdx = getIdx(['buyer_gender']);
+  const holderLastNameIdx = getIdx(['user_last_name']);
+  const holderFirstNameIdx = getIdx(['user_name']);
+  const holderGenderIdx = getIdx(['user_gender']);
+  const holderEmailIdx = getIdx(['user_email']);
+  const holderDobIdx = getIdx(['user_dob']);
+  const holderProvinceIdx = getIdx(['user_province']);
+  const packageIdx = getIdx(['package']);
+  const hasMemIdx = getIdx(['has_mem']);
 
   const parseBuyDate = (dateStr: string): Date | null => {
     if (!dateStr) return null;
@@ -733,6 +744,17 @@ export const processCRMData = (csvContent: string): CRMRecord[] => {
       giveawayType: getVal(giveawayTypeIdx),
       discountType: getVal(discountTypeIdx),
       season: getVal(seasonIdx),
+      competition: getVal(competitionIdx),
+      buyerGender: getVal(buyerGenderIdx).toUpperCase(),
+      holderLastName: getVal(holderLastNameIdx),
+      holderFirstName: getVal(holderFirstNameIdx),
+      holderGender: getVal(holderGenderIdx).toUpperCase(),
+      holderEmail: getVal(holderEmailIdx),
+      holderDob: getVal(holderDobIdx),
+      holderProvince: getVal(holderProvinceIdx),
+      package: getVal(packageIdx),
+      hasMembership: isFlagSet(getVal(hasMemIdx)),
+      hasHolderData: hasHolderData(getVal(holderLastNameIdx), getVal(holderFirstNameIdx)),
       age: (() => {
         const dob = getVal(dobIdx);
         if (!dob) return undefined;
@@ -837,10 +859,10 @@ const convertBigQueryRowsToCRMCSV = (rows: any[]): string => {
   
   // Collect ALL unique column names from ALL rows (not just first row)
   // Some fields like 'group' only exist on certain records
+  // Scan every row: the buyer/holder columns are filled only on recent rows, so a sample can miss them.
   const columnSet = new Set<string>();
-  const sampleSize = Math.min(rows.length, 1000);
-  for (let i = 0; i < sampleSize; i++) {
-    Object.keys(rows[i]).forEach(key => columnSet.add(key));
+  for (let i = 0; i < rows.length; i++) {
+    for (const key in rows[i]) columnSet.add(key);
   }
   const columns = Array.from(columnSet);
   

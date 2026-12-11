@@ -11,9 +11,9 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { syncTicketingToBigQuery, testBigQueryConnection, fetchTicketingFromBigQuery, fetchCRMFromBigQuery, fetchSponsorshipFromBigQuery, convertBigQueryRowsToSponsorCSV, fetchGameDayFromBigQuery, convertBigQueryRowsToGameDayCSV, fetchVBDataFromBigQuery, fetchVBProfilesFromBigQuery, fetchVBProspectsFromBigQuery, fetchVBIndGamesFromBigQuery, fetchVBTeamGamesFromBigQuery, fetchEuropeanMarketFromBigQuery } from "../src/services/bigQueryService";
 import { initDatabase, upsertUser, getUserByEmail, getUserPermissions, createAccessRequest, getAccessRequestByEmail, saveCostCenterData, getLatestCostCenterData, getSetting, setSetting } from "./db.js";
 import { getUncachableGoogleSheetClient } from "./googleSheets.js";
-import { registerAdminRoutes } from "./adminRoutes.js";
+import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
-import { registerMembershipRoutes } from "./membershipRoutes.js";
+import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
 import { registerBookkeepingRoutes } from "./bookkeepingRoutes.js";
 import { financeFastRefresher } from "./financeFastRefresh.js";
 import { registerFinanceReportRoutes } from "./financeReports.js";
@@ -28,6 +28,7 @@ import { registerXShopWebhook } from "./xshopWebhook.js";
 import aiRoutes from "./aiRoutes.js";
 import crypto from "crypto";
 import { isRowFixedCapacity } from "../src/utils/crmCapacity";
+import { checkUnder18, hasHolderData, holderKey, normalizeGender } from "../src/utils/crmHolder";
 
 const SHOPIFY_STORE = process.env.SHOPIFY_STORE_NAME || 'pallacanestro-varese';
 const SHOPIFY_ACCESS_TOKEN = process.env.SHOPIFY_ACCESS_TOKEN;
@@ -774,7 +775,10 @@ const slimCRMRows = (rawRows: any[]): any[] => {
     'discount_type', 'Discount_Type', 'DISCOUNT_TYPE', 'discountType', 'DiscountType',
     'buy_date', 'Buy_Date', 'BUY_DATE', 'buyDate', 'BuyDate',
     'Gm_Date_time', 'gm_date_time', 'GM_DATE_TIME', 'gmDateTime', 'GmDateTime',
-    'payment', 'Payment', 'PAYMENT', 'payment_method', 'Payment_Method', 'PAYMENT_METHOD'
+    'payment', 'Payment', 'PAYMENT', 'payment_method', 'Payment_Method', 'PAYMENT_METHOD',
+    // Buyer vs ticket holder (only what the CRM page shows)
+    'competition', 'buyer_gender', 'user_last_name', 'user_name', 'user_gender', 'user_email', 'user_dob', 'user_province',
+    'package', 'has_mem'
   ];
   
   return rawRows.map(row => {
@@ -810,18 +814,18 @@ const computeCRMStats = (rawRows: any[]) => {
   const paymentBreakdown: Record<string, { count: number; revenue: number }> = {};
   const discountBreakdown: Record<string, { count: number; revenue: number }> = {};
   
-  // Fake 18 tracking: under-18 discount but person is 18+ at game date
-  const fake18Set = new Set<string>();
+  // Fake 18 tracking: Under 18 discount but the TICKET HOLDER is 18+ on the game date.
+  // Rows without holder data cannot be verified and are counted apart, never as fake.
+  const fake18HolderSet = new Set<string>();
+  const fake18BuyerSet = new Set<string>();
   let fake18Tickets = 0;
   let fake18OpportunityCost = 0;
-  const parseDob = (dob: string): Date | null => {
-    if (!dob || !dob.includes('/')) return null;
-    const parts = dob.split('/').map(Number);
-    if (parts.length < 3 || parts.some(isNaN)) return null;
-    const [d, m, y] = parts;
-    const fullYear = y < 100 ? (y > 30 ? 1900 + y : 2000 + y) : y;
-    return new Date(fullYear, m - 1, d);
-  };
+  let unverifiable18Tickets = 0;
+  // Ticket-holder demographics (fall back to the buyer when a row has no holder data)
+  const holderAgeBreakdown: Record<string, { count: number; value: number }> = {};
+  const holderLocationBreakdown: Record<string, { count: number; value: number }> = {};
+  const genderBreakdown: { buyers: Record<string, number>; holders: Record<string, number> } = { buyers: {}, holders: {} };
+  let holderDataTickets = 0;
   const parseGameDate = (s: string): Date | null => {
     if (!s || !s.includes('/')) return null;
     const [datePart] = s.split(' ');
@@ -829,12 +833,7 @@ const computeCRMStats = (rawRows: any[]) => {
     if ([d, m, y].some(isNaN)) return null;
     return new Date(y, m - 1, d);
   };
-  const ageAtDate = (dob: Date, ref: Date): number => {
-    let age = ref.getFullYear() - dob.getFullYear();
-    const monthDiff = ref.getMonth() - dob.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && ref.getDate() < dob.getDate())) age--;
-    return age;
-  };
+
 
   // Corporate breakdown
   const corpBreakdown: Record<string, { count: number; revenue: number; value: number; zones: Record<string, number> }> = {};
@@ -1006,6 +1005,22 @@ const computeCRMStats = (rawRows: any[]) => {
     locationBreakdown[location].count += qty;
     locationBreakdown[location].value += rowRevenue;
     
+    // Ticket holders: holder data when the row has it, otherwise the buyer
+    const rowHasHolder = hasHolderData(row.user_last_name, row.user_name);
+    if (rowHasHolder) holderDataTickets += qty;
+    const holderAgeGroup = rowHasHolder ? getAgeGroup(row.user_dob || '') : ageGroup;
+    if (!holderAgeBreakdown[holderAgeGroup]) holderAgeBreakdown[holderAgeGroup] = { count: 0, value: 0 };
+    holderAgeBreakdown[holderAgeGroup].count += qty;
+    holderAgeBreakdown[holderAgeGroup].value += rowRevenue;
+    const holderLocation = rowHasHolder ? normalizeLocation(row.user_province || 'Unknown') : location;
+    if (!holderLocationBreakdown[holderLocation]) holderLocationBreakdown[holderLocation] = { count: 0, value: 0 };
+    holderLocationBreakdown[holderLocation].count += qty;
+    holderLocationBreakdown[holderLocation].value += rowRevenue;
+    const buyerGender = normalizeGender(row.buyer_gender);
+    const holderGender = rowHasHolder ? normalizeGender(row.user_gender) : buyerGender;
+    genderBreakdown.buyers[buyerGender] = (genderBreakdown.buyers[buyerGender] || 0) + qty;
+    genderBreakdown.holders[holderGender] = (genderBreakdown.holders[holderGender] || 0) + qty;
+    
     // Zone by age
     if (!zoneByAge[pvZone]) zoneByAge[pvZone] = {};
     zoneByAge[pvZone][ageGroup] = (zoneByAge[pvZone][ageGroup] || 0) + qty;
@@ -1037,25 +1052,23 @@ const computeCRMStats = (rawRows: any[]) => {
     discountBreakdown[discountType].count += qty;
     discountBreakdown[discountType].revenue += rowRevenue;
     
-    // Fake 18 detection: under-18 discount type but person is 18+ at game date
-    const discLower = discountType.toLowerCase();
-    const isUnder18Discount = discLower.includes('18') || discLower.includes('under') || discLower.includes('ridotto') || discLower.includes('minor');
-    if (isUnder18Discount && row.dob) {
-      const dobDate = parseDob(row.dob);
-      const gmDateStr = row.Gm_Date_time || row.gm_date_time || '';
-      const gmDate = parseGameDate(gmDateStr);
-      if (dobDate && gmDate) {
-        const ageAtGame = ageAtDate(dobDate, gmDate);
-        if (ageAtGame >= 18) {
-          fake18Tickets += qty;
-          fake18Set.add(key);
-          const fullTicketPrice = parseNumber(row.price);
-          const discountedPrice = commercialValue;
-          if (fullTicketPrice > discountedPrice) {
-            fake18OpportunityCost += (fullTicketPrice - discountedPrice) * qty;
-          }
-        }
+    // Fake 18 detection on the ticket holder (see src/utils/crmHolder.ts)
+    const u18 = checkUnder18({
+      discountType,
+      holderLastName: row.user_last_name, holderFirstName: row.user_name, holderDob: row.user_dob,
+      gameDate: parseGameDate(row.Gm_Date_time || row.gm_date_time || ''),
+    });
+    if (u18?.status === 'fake') {
+      fake18Tickets += qty;
+      fake18HolderSet.add(holderKey(row.user_last_name, row.user_name, row.user_dob, row.user_email));
+      fake18BuyerSet.add(key);
+      const fullTicketPrice = parseNumber(row.price);
+      const discountedPrice = commercialValue;
+      if (fullTicketPrice > discountedPrice) {
+        fake18OpportunityCost += (fullTicketPrice - discountedPrice) * qty;
       }
+    } else if (u18?.status === 'unverifiable') {
+      unverifiable18Tickets += qty;
     }
 
     // Purchase time breakdown (skip 00:00 as it indicates missing time data)
@@ -1180,7 +1193,7 @@ const computeCRMStats = (rawRows: any[]) => {
       topSellType,
       topDiscountType,
       discountTypes: Object.keys(c.discountTypes || {}),
-      isFake18: fake18Set.has(c.key),
+      isFake18: fake18BuyerSet.has(c.key),
       avgAdvance,
       gameCount,
       avgPerGame,
@@ -1229,7 +1242,11 @@ const computeCRMStats = (rawRows: any[]) => {
     zoneStats: zoneStatsDetailed,
     paymentBreakdown,
     discountBreakdown,
-    fake18: { count: fake18Set.size, tickets: fake18Tickets, opportunityCost: fake18OpportunityCost },
+    fake18: { count: fake18HolderSet.size, tickets: fake18Tickets, opportunityCost: fake18OpportunityCost, unverifiableTickets: unverifiable18Tickets },
+    holderAgeBreakdown,
+    holderLocationBreakdown,
+    genderBreakdown,
+    holderCoverage: { tickets: totalTickets, withHolderData: holderDataTickets },
     topCorps,
     uniqueCorps,
     corporateTickets,
@@ -1260,7 +1277,15 @@ const loadCRMCache = () => {
   return crmCacheWarmingPromise;
 };
 
+// Personal data (buyer and ticket holder): same rule as the Membership CRM — admin, full access or the
+// Ticketing page, checked in the database on every request; never cached by the browser.
 app.get("/api/crm/bigquery", async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  let access: 401 | 403 | true;
+  try { access = await hasMembershipAccess(req, { authenticateUser, getUserByEmail, getUserPermissions }); }
+  catch { res.status(503).json({ success: false, complete: false, code: 'access_check_failed', message: 'Access could not be checked.' }); return; }
+  if (access === 401) { res.status(401).json({ success: false, complete: false, code: 'not_authenticated', message: 'Not authenticated' }); return; }
+  if (access === 403) { res.status(403).json({ success: false, complete: false, code: 'crm_access_required', message: 'CRM (Ticketing) access required' }); return; }
   try {
     const now = Date.now();
     const forceRefresh = req.query.refresh === 'true';
@@ -1276,7 +1301,9 @@ app.get("/api/crm/bigquery", async (req, res) => {
       cached, message: `Processed ${snapshot.totalRows} CRM records`,
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, complete: false, message: error.message });
+    // Never return or log rows or provider payloads: only that the load failed.
+    console.warn(`CRM data unavailable (${String(error?.errors?.[0]?.reason || error?.code || 'error')})`);
+    res.status(500).json({ success: false, complete: false, code: 'crm_unavailable', message: 'CRM data could not be loaded.' });
   }
 });
 

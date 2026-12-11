@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as crmHolder from '../src/utils/crmHolder.ts';
 import ts from 'typescript';
 import { getCapacityBucket, isFixedCapacityEvent, isRowFixedCapacity } from '../src/utils/crmCapacity.ts';
 import { prepareCRMRecords } from '../src/utils/crmGames.ts';
@@ -22,7 +23,7 @@ const compiled = ts.transpileModule(`${declarations}\nglobalThis.crm = { compute
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
 }).outputText;
 const loadServerFunctions = (predicate = isRowFixedCapacity) => {
-  const context = vm.createContext({ isRowFixedCapacity: predicate });
+  const context = vm.createContext({ isRowFixedCapacity: predicate, ...crmHolder });
   vm.runInContext(compiled, context);
   return context.crm;
 };

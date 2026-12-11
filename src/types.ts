@@ -198,4 +198,17 @@ export interface CRMRecord {
   age?: string;
   city?: string;
   location?: string;
+  // Buyer vs ticket holder (CRM_2526): the fields above are the BUYER; holder* is the person on the
+  // ticket. Empty on older rows — check hasHolderData before using them.
+  competition?: string;     // LBA / BCL
+  buyerGender?: string;     // M / F
+  holderLastName?: string;
+  holderFirstName?: string;
+  holderGender?: string;    // M / F
+  holderEmail?: string;
+  holderDob?: string;       // DD/MM/YYYY, parsed like dob
+  holderProvince?: string;
+  package?: string;         // season-ticket package (All Inclusive, Premium, Base…)
+  hasMembership?: boolean;
+  hasHolderData?: boolean;
 }

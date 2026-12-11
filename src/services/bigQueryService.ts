@@ -1128,7 +1128,24 @@ export async function fetchCRMFromBigQuery(): Promise<Partial<Omit<CompleteCRMRe
       comercial_value as commercial_value,
       game_id, sell, giveawaytype, discount_type, season,
       IFNULL(area, '') as area,
-      IFNULL(CAST(seat AS STRING), '') as seat
+      IFNULL(CAST(seat AS STRING), '') as seat,
+      -- Buyer vs ticket holder (user_*): filled only on recent rows, NULL elsewhere.
+      -- SAFE_CAST so a column type change cannot break the endpoint.
+      SAFE_CAST(competition AS STRING) as competition,
+      SAFE_CAST(buyer_gender AS STRING) as buyer_gender,
+      SAFE_CAST(user_last_name AS STRING) as user_last_name,
+      SAFE_CAST(user_name AS STRING) as user_name,
+      SAFE_CAST(user_gender AS STRING) as user_gender,
+      SAFE_CAST(user_email AS STRING) as user_email,
+      SAFE_CAST(user_dob AS STRING) as user_dob,
+      SAFE_CAST(user_province AS STRING) as user_province,
+      SAFE_CAST(user_cell AS STRING) as user_cell,
+      SAFE_CAST(category AS STRING) as category,
+      SAFE_CAST(package AS STRING) as package,
+      SAFE_CAST(has_lba AS INT64) as has_lba,
+      SAFE_CAST(has_bcl AS INT64) as has_bcl,
+      SAFE_CAST(has_mem AS INT64) as has_mem,
+      SAFE_CAST(type_vivaticket AS STRING) as type_vivaticket
     FROM \`${PROJECT_ID}.${DATASET_ID}.${CRM_TABLE_ID}\``;
     
     const [job] = await client.createQueryJob({ query, useQueryCache: true });
@@ -1141,7 +1158,7 @@ export async function fetchCRMFromBigQuery(): Promise<Partial<Omit<CompleteCRMRe
       message: `Fetched ${rows.length} CRM records from BigQuery`
     };
   } catch (error: any) {
-    console.error('BigQuery CRM fetch error:', error);
+    console.error(`BigQuery CRM fetch error (${String(error?.errors?.[0]?.reason || error?.code || 'error')})`);
     return {
       success: false,
       complete: false,

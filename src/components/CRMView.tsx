@@ -6,6 +6,7 @@ import { MultiSelect } from './MultiSelect';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPie, Pie, Cell, Legend } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
 import { crmGameDate, normalizeCRMSeason, prepareCRMRecords } from '../utils/crmGames';
+import { checkUnder18, holderKey, normalizeGender } from '../utils/crmHolder';
 import { getCapacityBucket } from '../utils/crmCapacity';
 
 const COLORS = ['#dc2626', '#2563eb', '#16a34a', '#ca8a04', '#9333ea', '#0891b2', '#be185d', '#65a30d'];
@@ -69,7 +70,11 @@ interface CRMStats {
   zoneStats?: Record<string, { totalValue: number; totalTickets: number; totalAdvanceDays: number; advanceCount: number }>;
   paymentBreakdown?: Record<string, { count: number; revenue: number }>;
   discountBreakdown?: Record<string, { count: number; revenue: number }>;
-  fake18?: { count: number; tickets: number; opportunityCost: number };
+  fake18?: { count: number; tickets: number; opportunityCost: number; unverifiableTickets?: number };
+  holderAgeBreakdown?: Record<string, { count: number; value: number }>;
+  holderLocationBreakdown?: Record<string, { count: number; value: number }>;
+  genderBreakdown?: { buyers: Record<string, number>; holders: Record<string, number> };
+  holderCoverage?: { tickets: number; withHolderData: number };
   topCorps?: Array<{ name: string; count: number; revenue: number; value: number; principalZone: string; secondaryZone: string }>;
   uniqueCorps?: number;
   corporateTickets?: number;
@@ -115,6 +120,33 @@ const getCustomerKey = (r: CRMRecord): string => {
   return `name:${(r.fullName || 'unknown').trim().toLowerCase()}`;
 };
 
+// Province normalisation used by the client-side demographics (unchanged rule).
+const CLIENT_PROVINCE_NAMES: Record<string, string> = {
+  VA: 'VARESE', MI: 'MILANO', CO: 'COMO', NO: 'NOVARA', MB: 'MONZA', BG: 'BERGAMO', RM: 'ROMA',
+  VS: 'VERCELLI', UD: 'UDINE', NA: 'NAPOLI', VB: 'VERBANO',
+};
+const normalizeClientLocation = (location: string): string => {
+  const loc = (location || '').trim().toUpperCase();
+  return CLIENT_PROVINCE_NAMES[loc] || loc || 'Unknown';
+};
+
+// Under 18 check on the ticket holder (same rule as the server stats).
+const checkRowUnder18 = (r: CRMRecord) => checkUnder18({
+  discountType: r.discountType,
+  holderLastName: r.holderLastName,
+  holderFirstName: r.holderFirstName,
+  holderDob: r.holderDob,
+  gameDate: r.gmDateTime && r.gmDateTime > 0 ? new Date(r.gmDateTime) : null,
+});
+
+const holderDisplayName = (r: CRMRecord): string =>
+  toTitleCase(`${r.holderFirstName || ''} ${r.holderLastName || ''}`.trim());
+
+/** Holder is the buyer: same first + last name (case-insensitive). */
+const holderIsBuyer = (r: CRMRecord): boolean =>
+  (r.holderLastName || '').trim().toLowerCase() === (r.lastName || '').trim().toLowerCase() &&
+  (r.holderFirstName || '').trim().toLowerCase() === (r.firstName || '').trim().toLowerCase();
+
 const normalizeCompanyName = (name: string): string => {
   return (name || '')
     .toLowerCase()
@@ -157,12 +189,15 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
   const [selectedZones, setSelectedZones] = useState<string[]>(['All']);
   const [selectedGames, setSelectedGames] = useState<string[]>(['All']);
   const [selectedSellTypes, setSelectedSellTypes] = useState<string[]>(['All']);
+  // Competition (LBA / BCL): filled only on recent rows; when set, keeps only rows with a matching value.
+  const [selectedCompetitions, setSelectedCompetitions] = useState<string[]>(['All']);
   const [capacityView, setCapacityView] = useState<'all' | 'fixed' | 'flexible'>('all');
   const [activeView, setActiveView] = useState<'overview' | 'demographics' | 'behavior' | 'customers' | 'corporate' | 'giveaways' | 'search'>('overview');
   const [clientSearchQuery, setClientSearchQuery] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<string | null>(null);
   const [selectedDiscountType, setSelectedDiscountType] = useState<string | null>(null);
   const [fake18FilterActive, setFake18FilterActive] = useState(false);
+  const [demoPerson, setDemoPerson] = useState<'buyers' | 'holders'>('buyers');
   const [searchSelectedClient, setSearchSelectedClient] = useState<string | null>(null);
   const [searchGameFilter, setSearchGameFilter] = useState<string>('all');
   const [searchMode, setSearchMode] = useState<'client' | 'seat'>('client');
@@ -182,13 +217,14 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
   const [personaSortCol, setPersonaSortCol] = useState<string>('total');
   const [personaSortDir, setPersonaSortDir] = useState<'asc' | 'desc'>('desc');
 
-  const hasActiveFilter = !selectedSeasons.includes('All') || !selectedZones.includes('All') || !selectedGames.includes('All') || !selectedSellTypes.includes('All') || capacityView !== 'all';
+  const hasActiveFilter = !selectedSeasons.includes('All') || !selectedZones.includes('All') || !selectedGames.includes('All') || !selectedSellTypes.includes('All') || !selectedCompetitions.includes('All') || capacityView !== 'all';
 
   const clearAllFilters = () => {
     setSelectedSeasons(['All']);
     setSelectedZones(['All']);
     setSelectedGames(['All']);
     setSelectedSellTypes(['All']);
+    setSelectedCompetitions(['All']);
     setCapacityView('all');
   };
   
@@ -210,7 +246,8 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
       };
       return getDate(b) - getDate(a);
     });
-    return { seasons, zones, sellTypes, games: ['All', ...sortedGames] };
+    const competitions = ['All', ...[...new Set(data.map(r => (r.competition || '').trim().toUpperCase()).filter(Boolean))].sort()];
+    return { seasons, zones, sellTypes, competitions, games: ['All', ...sortedGames] };
   }, [data, normalizedData]);
 
   const searchSuggestions = useMemo(() => {
@@ -308,9 +345,12 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
     if (capacityView !== 'all') {
       result = result.filter(r => getCapacityBucket(r) === capacityView);
     }
+    if (!selectedCompetitions.includes('All')) {
+      result = result.filter(r => selectedCompetitions.includes((r.competition || '').trim().toUpperCase()));
+    }
     
     return result;
-  }, [data, selectedZones, selectedGames, selectedSellTypes, capacityView]);
+  }, [data, selectedZones, selectedGames, selectedSellTypes, selectedCompetitions, capacityView]);
 
   const sectorLookup = useMemo(() => {
     const lookup: Record<string, { sector: string; sector2?: string }> = {};
@@ -619,7 +659,7 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
   const stats = useMemo(() => {
     // Use server-computed stats when no complex filters (search, zone, event) are active
     // For capacity filter, we can use the pre-computed fixed/flexible stats from server
-    const hasComplexFilter = !selectedSeasons.includes('All') || !selectedZones.includes('All') || !selectedGames.includes('All') || !selectedSellTypes.includes('All');
+    const hasComplexFilter = !selectedSeasons.includes('All') || !selectedZones.includes('All') || !selectedGames.includes('All') || !selectedSellTypes.includes('All') || !selectedCompetitions.includes('All');
     
     if (serverStats && !hasComplexFilter) {
       // Select the appropriate pre-computed stats based on capacityView
@@ -634,8 +674,9 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
         return {
           uniqueEmails: 0, uniqueCustomers: 0, uniqueCorps: 0, totalRevenue: 0, totalCommercialValue: 0,
           corpCommercialValue: 0, totalTickets: 0, zoneBreakdown: {}, eventBreakdown: {}, rawSellTypeBreakdown: {},
-          groupedSellTypeBreakdown: {}, paymentBreakdown: {}, discountBreakdown: {}, fake18: { count: 0, tickets: 0, opportunityCost: 0 }, topCorps: [], allCustomers: [],
-          ageBreakdown: {}, locationBreakdown: {}, zoneStats: {}, purchaseHourBreakdown: {}, purchaseDayBreakdown: {},
+          groupedSellTypeBreakdown: {}, paymentBreakdown: {}, discountBreakdown: {}, fake18: { count: 0, tickets: 0, opportunityCost: 0, unverifiableTickets: 0 }, topCorps: [], allCustomers: [],
+          ageBreakdown: {}, locationBreakdown: {}, holderAgeBreakdown: {}, holderLocationBreakdown: {},
+          genderBreakdown: { buyers: {}, holders: {} }, holderCoverage: { tickets: 0, withHolderData: 0 }, zoneStats: {}, purchaseHourBreakdown: {}, purchaseDayBreakdown: {},
           advanceBookingBreakdown: {}, monthBreakdown: {}, zoneByAge: {}, zoneByLocation: {}, corporateTickets: 0,
           capacityBreakdown: { fixed: { tickets: 0, revenue: 0 }, flexible: { tickets: 0, revenue: 0 } }
         };
@@ -690,7 +731,11 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
         groupedSellTypeBreakdown,
         paymentBreakdown: serverPaymentBreakdown,
         discountBreakdown: statsToUse.discountBreakdown || {} as Record<string, { count: number; revenue: number }>,
-        fake18: { count: statsToUse.fake18?.count || 0, tickets: statsToUse.fake18?.tickets || 0, opportunityCost: (statsToUse.fake18 as any)?.opportunityCost || 0 },
+        fake18: { count: statsToUse.fake18?.count || 0, tickets: statsToUse.fake18?.tickets || 0, opportunityCost: (statsToUse.fake18 as any)?.opportunityCost || 0, unverifiableTickets: statsToUse.fake18?.unverifiableTickets || 0 },
+        holderAgeBreakdown: statsToUse.holderAgeBreakdown || {},
+        holderLocationBreakdown: statsToUse.holderLocationBreakdown || {},
+        genderBreakdown: statsToUse.genderBreakdown || { buyers: {}, holders: {} },
+        holderCoverage: statsToUse.holderCoverage || { tickets: 0, withHolderData: 0 },
         topCorps: statsToUse.topCorps || [],
         allCustomers: statsToUse.topCustomers || [],
         ageBreakdown: statsToUse.ageBreakdown || {},
@@ -877,23 +922,7 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
         if (dt) {
           acc[key].discountTypesMap[dt] = (acc[key].discountTypesMap[dt] || 0) + (Number(r.quantity) || 1);
         }
-        const dtLower = (r.discountType || '').toLowerCase();
-        const isU18Disc = dtLower.includes('18') || dtLower.includes('under') || dtLower.includes('ridotto') || dtLower.includes('minor');
-        if (isU18Disc && r.dob && r.dob.includes('/')) {
-          const dobParts = r.dob.split('/').map(Number);
-          if (dobParts.length >= 3 && !dobParts.some(isNaN)) {
-            const [dd, mm, yy] = dobParts;
-            const fy = yy < 100 ? (yy > 30 ? 1900 + yy : 2000 + yy) : yy;
-            const dobD = new Date(fy, mm - 1, dd);
-            const gmD = r.gmDateTime && r.gmDateTime > 0 ? new Date(r.gmDateTime) : null;
-            if (gmD && !isNaN(gmD.getTime())) {
-              let ageAtGame = gmD.getFullYear() - dobD.getFullYear();
-              const mDiff = gmD.getMonth() - dobD.getMonth();
-              if (mDiff < 0 || (mDiff === 0 && gmD.getDate() < dobD.getDate())) ageAtGame--;
-              if (ageAtGame >= 18) acc[key].isFake18 = true;
-            }
-          }
-        }
+        if (checkRowUnder18(r)?.status === 'fake') acc[key].isFake18 = true;
         acc[key].tickets += Number(r.quantity) || 1;
         acc[key].revenue += Number(r.commercialValue) || 0;
         acc[key].value += Number(r.commercialValue) || 0;
@@ -942,6 +971,10 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
     const zoneByAge: Record<string, Record<string, number>> = {};
     const zoneByLocation: Record<string, Record<string, number>> = {};
     const zoneStats: Record<string, { totalValue: number; totalTickets: number; totalAdvanceDays: number; advanceCount: number }> = {};
+    const holderAgeBreakdown: Record<string, { count: number; value: number }> = {};
+    const holderLocationBreakdown: Record<string, { count: number; value: number }> = {};
+    const genderBreakdown: { buyers: Record<string, number>; holders: Record<string, number> } = { buyers: {}, holders: {} };
+    let holderDataTickets = 0;
     
     const getAgeGroup = (dob: string): string => {
       if (!dob) return 'Unknown';
@@ -973,25 +1006,29 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
 
       // Use only province for location (not pob which is place of birth - could be international)
       // Check multiple possible field names
-      const location = r.province || (r as any).provincia || '';
-      let normalizedLoc = location.trim().toUpperCase();
-      if (normalizedLoc === 'VA') normalizedLoc = 'VARESE';
-      if (normalizedLoc === 'MI') normalizedLoc = 'MILANO';
-      if (normalizedLoc === 'CO') normalizedLoc = 'COMO';
-      if (normalizedLoc === 'NO') normalizedLoc = 'NOVARA';
-      if (normalizedLoc === 'MB') normalizedLoc = 'MONZA';
-      if (normalizedLoc === 'BG') normalizedLoc = 'BERGAMO';
-      if (normalizedLoc === 'RM') normalizedLoc = 'ROMA';
-      if (normalizedLoc === 'VS') normalizedLoc = 'VERCELLI';
-      if (normalizedLoc === 'UD') normalizedLoc = 'UDINE';
-      if (normalizedLoc === 'NA') normalizedLoc = 'NAPOLI';
-      if (normalizedLoc === 'VB') normalizedLoc = 'VERBANO';
-      if (!normalizedLoc) normalizedLoc = 'Unknown';
+      const normalizedLoc = normalizeClientLocation(r.province || (r as any).provincia || '');
       if (normalizedLoc !== 'Unknown') {
         if (!locationBreakdown[normalizedLoc]) locationBreakdown[normalizedLoc] = { count: 0, value: 0 };
         locationBreakdown[normalizedLoc].count += r.quantity;
         locationBreakdown[normalizedLoc].value += r.commercialValue;
       }
+
+      // Ticket holders: holder data when the row has it, otherwise the buyer
+      if (r.hasHolderData) holderDataTickets += r.quantity;
+      const holderAgeGroup = r.hasHolderData ? getAgeGroup(r.holderDob || '') : ageGroup;
+      if (!holderAgeBreakdown[holderAgeGroup]) holderAgeBreakdown[holderAgeGroup] = { count: 0, value: 0 };
+      holderAgeBreakdown[holderAgeGroup].count += r.quantity;
+      holderAgeBreakdown[holderAgeGroup].value += r.commercialValue;
+      const holderLoc = r.hasHolderData ? normalizeClientLocation(r.holderProvince || '') : normalizedLoc;
+      if (holderLoc !== 'Unknown') {
+        if (!holderLocationBreakdown[holderLoc]) holderLocationBreakdown[holderLoc] = { count: 0, value: 0 };
+        holderLocationBreakdown[holderLoc].count += r.quantity;
+        holderLocationBreakdown[holderLoc].value += r.commercialValue;
+      }
+      const buyerGender = normalizeGender(r.buyerGender);
+      const holderGender = r.hasHolderData ? normalizeGender(r.holderGender) : buyerGender;
+      genderBreakdown.buyers[buyerGender] = (genderBreakdown.buyers[buyerGender] || 0) + r.quantity;
+      genderBreakdown.holders[holderGender] = (genderBreakdown.holders[holderGender] || 0) + r.quantity;
 
       const zone = r.pvZone || 'Unknown';
       if (!zoneStats[zone]) zoneStats[zone] = { totalValue: 0, totalTickets: 0, totalAdvanceDays: 0, advanceCount: 0 };
@@ -1084,37 +1121,31 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
       paymentBreakdown,
       discountBreakdown,
       fake18: (() => {
-        const fake18Custs = allCustomers.filter((c: any) => c.isFake18);
+        const holders = new Set<string>();
         let f18Tickets = 0;
         let f18Cost = 0;
+        let unverifiableTickets = 0;
         filteredData.forEach(r => {
-          const dtL = (r.discountType || '').toLowerCase();
-          const isU18 = dtL.includes('18') || dtL.includes('under') || dtL.includes('ridotto') || dtL.includes('minor');
-          if (!isU18 || !r.dob || !r.dob.includes('/')) return;
-          const dp = r.dob.split('/').map(Number);
-          if (dp.length < 3 || dp.some(isNaN)) return;
-          const [dd, mm, yy] = dp;
-          const fy = yy < 100 ? (yy > 30 ? 1900 + yy : 2000 + yy) : yy;
-          const dobD = new Date(fy, mm - 1, dd);
-          const gmD = r.gmDateTime && r.gmDateTime > 0 ? new Date(r.gmDateTime) : null;
-          if (!gmD || isNaN(gmD.getTime())) return;
-          let age = gmD.getFullYear() - dobD.getFullYear();
-          const mD = gmD.getMonth() - dobD.getMonth();
-          if (mD < 0 || (mD === 0 && gmD.getDate() < dobD.getDate())) age--;
-          if (age >= 18) {
-            const qty = Number(r.quantity) || 1;
-            f18Tickets += qty;
-            const fullP = Number((r as any).price) || 0;
-            const discP = Number(r.commercialValue) || 0;
-            if (fullP > discP) f18Cost += (fullP - discP) * qty;
-          }
+          const check = checkRowUnder18(r);
+          const qty = Number(r.quantity) || 1;
+          if (check?.status === 'unverifiable') { unverifiableTickets += qty; return; }
+          if (check?.status !== 'fake') return;
+          f18Tickets += qty;
+          holders.add(holderKey(r.holderLastName, r.holderFirstName, r.holderDob, r.holderEmail));
+          const fullP = Number((r as any).price) || 0;
+          const discP = Number(r.commercialValue) || 0;
+          if (fullP > discP) f18Cost += (fullP - discP) * qty;
         });
-        return { count: fake18Custs.length, tickets: f18Tickets, opportunityCost: f18Cost };
+        return { count: holders.size, tickets: f18Tickets, opportunityCost: f18Cost, unverifiableTickets };
       })(),
       allCustomers,
       topCorps,
       ageBreakdown,
       locationBreakdown,
+      holderAgeBreakdown,
+      holderLocationBreakdown,
+      genderBreakdown,
+      holderCoverage: { tickets: totalTickets, withHolderData: holderDataTickets },
       zoneByAge,
       zoneByLocation,
       zoneStats,
@@ -1126,21 +1157,54 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
   }, [filteredData, sectorLookup, serverStats, hasActiveFilter]);
 
 
+  // Fake 18 drill-down: one row per Under 18 ticket whose holder was 18+ on the game date
+  const fake18Rows = useMemo(() => {
+    if (!fake18FilterActive) return [];
+    const rows: { holder: string; holderAge: number; buyer: string; game: string; zone: string; quantity: number }[] = [];
+    filteredData.forEach(r => {
+      const check = checkRowUnder18(r);
+      if (check?.status !== 'fake' || check.holderAge === null) return;
+      rows.push({
+        holder: holderDisplayName(r) || '—',
+        holderAge: check.holderAge,
+        buyer: toTitleCase(`${r.firstName || ''} ${r.lastName || ''}`.trim() || r.fullName) || '—',
+        game: r.gm || r.game || r.event || '—',
+        zone: r.pvZone || r.zone || '—',
+        quantity: Number(r.quantity) || 1,
+      });
+    });
+    return rows.sort((a, b) => b.holderAge - a.holderAge || a.holder.localeCompare(b.holder));
+  }, [fake18FilterActive, filteredData]);
+
+  // Demographics switch: buyers (default, unchanged numbers) or ticket holders (holder data, buyer fallback)
+  const demoAgeBreakdown = demoPerson === 'holders' ? stats.holderAgeBreakdown : stats.ageBreakdown;
+  const demoLocationBreakdown = demoPerson === 'holders' ? stats.holderLocationBreakdown : stats.locationBreakdown;
+  const genderChartData = useMemo(() => {
+    const src = (demoPerson === 'holders' ? stats.genderBreakdown?.holders : stats.genderBreakdown?.buyers) || {};
+    return [
+      { gender: 'M', tickets: src.M || 0 },
+      { gender: 'F', tickets: src.F || 0 },
+      { gender: t('Unknown'), tickets: src.Unknown || 0 },
+    ];
+  }, [stats.genderBreakdown, demoPerson, t]);
+  const holderCoveragePct = stats.holderCoverage && stats.holderCoverage.tickets > 0
+    ? (stats.holderCoverage.withHolderData / stats.holderCoverage.tickets) * 100 : 0;
+
   const ageChartData = useMemo(() => {
     const order = ['Under 25', '25-44', '45-64', '65+'];
-    return Object.entries(stats.ageBreakdown || {})
+    return Object.entries(demoAgeBreakdown || {})
       .filter(([age]) => age !== 'Unknown')
       .map(([age, val]: [string, any]) => ({ age, tickets: val.count, value: val.value }))
       .sort((a, b) => order.indexOf(a.age) - order.indexOf(b.age));
-  }, [stats.ageBreakdown]);
+  }, [demoAgeBreakdown]);
 
   const locationChartData = useMemo(() => 
-    Object.entries(stats.locationBreakdown || {})
+    Object.entries(demoLocationBreakdown || {})
       .filter(([location]) => location !== 'Unknown')
       .map(([location, val]: [string, any]) => ({ location, tickets: val.count, value: val.value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 10),
-  [stats.locationBreakdown]);
+  [demoLocationBreakdown]);
 
   const hourChartData = useMemo(() => {
     const hours = [];
@@ -1311,7 +1375,7 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
       </div>
 
       {/* Filter Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 ${filterOptions.competitions.length > 1 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-4`}>
         <div><MultiSelect label={t('Season')} options={filterOptions.seasons} selected={selectedSeasons} onChange={(seasons) => {
           setSelectedSeasons(seasons);
           setSelectedGames(['All']);
@@ -1323,6 +1387,9 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
         }} /></div>
         <div><MultiSelect label={t('Game')} options={filterOptions.games} selected={selectedGames} onChange={setSelectedGames} /></div>
         <div><MultiSelect label={t('Zone')} options={filterOptions.zones} selected={selectedZones} onChange={setSelectedZones} /></div>
+        {filterOptions.competitions.length > 1 && (
+          <div><MultiSelect label={t('Competition')} options={filterOptions.competitions} selected={selectedCompetitions} onChange={setSelectedCompetitions} /></div>
+        )}
         {hasActiveFilter && (
           <div className="flex items-end">
             <button onClick={clearAllFilters} className="px-4 py-2 text-sm font-medium text-red-600 hover:text-red-800 underline">
@@ -1514,15 +1581,19 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                       <div className="text-xs text-gray-500 dark:text-gray-400">{fullPriceStats.count.toLocaleString()} {t('tickets')}</div>
                     </div>
                   )}
-                  {(stats.fake18?.count ?? 0) > 0 && (
+                  {((stats.fake18?.count ?? 0) > 0 || (stats.fake18?.unverifiableTickets ?? 0) > 0) && (
                     <div 
                       className={`text-center rounded-lg px-3 py-2 border cursor-pointer transition-all flex flex-col justify-center ${fake18FilterActive ? 'bg-red-50 dark:bg-red-900/30 border-red-300 dark:border-red-700 ring-2 ring-red-400' : 'bg-gray-50 dark:bg-gray-800 border-gray-100 dark:border-gray-700 hover:border-red-300 dark:hover:border-red-700'}`}
                       style={{ minWidth: '7.5rem' }}
+                      title={t('Under 18 tickets whose ticket holder was 18 or older on the game date')}
                       onClick={() => { setFake18FilterActive(prev => !prev); setSelectedDiscountType(null); }}
                     >
                       <div className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">Fake 18</div>
                       <div className="text-xl font-bold text-red-600 dark:text-red-400">{stats.fake18?.count ?? 0} {t('people')}</div>
                       <div className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{(stats.fake18?.tickets ?? 0).toLocaleString()} {t('tickets')}{(stats.fake18?.opportunityCost ?? 0) > 0 ? ` · -${formatCurrency(stats.fake18?.opportunityCost ?? 0)}` : ''}</div>
+                      {(stats.fake18?.unverifiableTickets ?? 0) > 0 && (
+                        <div className="text-[11px] text-gray-400 dark:text-gray-500 whitespace-nowrap mt-0.5">{t('Not verifiable (no ticket-holder data)')}: {(stats.fake18?.unverifiableTickets ?? 0).toLocaleString()}</div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1574,6 +1645,41 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                 <button onClick={() => { setSelectedDiscountType(null); setFake18FilterActive(false); }} className="text-xs text-red-500 hover:text-red-700 ml-2">✕ {t('Clear filter')}</button>
               )}
             </h3>
+            {fake18FilterActive ? (
+              <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
+                {data.length === 0 ? (
+                  <p className="py-8 text-center text-gray-400 dark:text-gray-500 text-sm">{isLoadingSearch ? t('Loading client search data...') : t('No tickets found for this filter')}</p>
+                ) : (
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-white dark:bg-gray-900 z-10">
+                    <tr className="border-b border-gray-200 dark:border-gray-700">
+                      <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Ticket holder')}</th>
+                      <th className="text-center py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Holder age at game')}</th>
+                      <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Bought by')}</th>
+                      <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Game')}</th>
+                      <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Zone')}</th>
+                      <th className="text-center py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Tickets')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fake18Rows.slice(0, 500).map((row, i) => (
+                      <tr key={i} className="border-b border-gray-100 dark:border-gray-800">
+                        <td className="py-2 px-2 font-medium text-gray-800 dark:text-gray-100">{row.holder}</td>
+                        <td className="py-2 px-2 text-center text-red-600 dark:text-red-400 font-semibold">{row.holderAge}</td>
+                        <td className="py-2 px-2 text-gray-600 dark:text-gray-400">{row.buyer}</td>
+                        <td className="py-2 px-2 text-xs text-gray-600 dark:text-gray-400">{row.game}</td>
+                        <td className="py-2 px-2"><span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/20 text-blue-700 rounded text-xs">{row.zone}</span></td>
+                        <td className="py-2 px-2 text-center text-gray-600 dark:text-gray-400">{row.quantity}</td>
+                      </tr>
+                    ))}
+                    {fake18Rows.length === 0 && (
+                      <tr><td colSpan={6} className="py-8 text-center text-gray-400 dark:text-gray-500">{t('No tickets found for this filter')}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+                )}
+              </div>
+            ) : (
             <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-white dark:bg-gray-900 z-10">
@@ -1735,13 +1841,27 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         </>
       )}
 
       {activeView === 'demographics' && (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="flex items-center justify-end">
+            <div className="inline-flex bg-gray-100 dark:bg-gray-800 rounded-lg p-1" role="group" aria-label={t('Demographics based on')}>
+              {([['buyers', t('Buyers')], ['holders', t('Ticket holders')]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setDemoPerson(key)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${demoPerson === key ? 'bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
               <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
                 <Users size={20} className="text-blue-500" />
@@ -1783,7 +1903,35 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                 </ResponsiveContainer>
               </div>
             </div>
+            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
+                <User size={20} className="text-indigo-500" />
+                {t('Gender')}
+              </h3>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={genderChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="gender" tick={{ fontSize: 11 }} />
+                    <YAxis tickFormatter={(v) => v.toLocaleString()} tick={{ fontSize: 11 }} />
+                    <Tooltip
+                      formatter={(value: number) => [value.toLocaleString() + ' tickets']}
+                      contentStyle={{ fontSize: '12px', borderRadius: '8px' }}
+                    />
+                    <Bar dataKey="tickets" radius={[4, 4, 0, 0]}>
+                      {genderChartData.map(entry => (
+                        <Cell key={entry.gender} fill={entry.gender === 'M' ? '#6366f1' : entry.gender === 'F' ? '#a855f7' : '#9ca3af'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
           </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 -mt-2">
+            {t('Ticket-holder data available for')} {holderCoveragePct.toLocaleString(undefined, { maximumFractionDigits: 1 })}% {t('of tickets in this selection.')}
+            {demoPerson === 'holders' && ` ${t('Tickets without it use the buyer.')}`}
+          </p>
 
           <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
             <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
@@ -2877,8 +3025,35 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
           );
         }
         
+        // Ticket holders who did not buy: attach their tickets to the same person key (buyer key shape),
+        // creating a holder-only entry when that person never bought. Search only; customer counts elsewhere are unchanged.
+        const addHolderClients = (acc: Record<string, any>) => {
+          Object.values(acc).forEach((c: any) => { c.usedRecords = []; });
+          data.forEach(r => {
+            if (!r.hasHolderData || holderIsBuyer(r)) return;
+            const hk = holderKey(r.holderLastName, r.holderFirstName, r.holderDob, r.holderEmail);
+            if (!acc[hk]) acc[hk] = {
+              name: holderDisplayName(r) || '—',
+              firstName: toTitleCase(r.holderFirstName),
+              lastName: toTitleCase(r.holderLastName),
+              email: r.holderEmail || '',
+              phone: '', cell: '', address: '', nationality: '', pob: '',
+              dob: r.holderDob || '',
+              province: r.holderProvince || '',
+              records: [] as CRMRecord[],
+              payments: {} as Record<string, number>,
+              leadDays: [] as number[],
+              usedRecords: [] as CRMRecord[],
+              holderOnly: true,
+            };
+            acc[hk].usedRecords.push(r);
+            if (!acc[hk].email && r.holderEmail) acc[hk].email = r.holderEmail;
+          });
+          return acc;
+        };
+
         const allClients = Object.entries(
-          data.reduce((acc, r) => {
+          addHolderClients(data.reduce((acc, r) => {
             const key = getCustomerKey(r);
             if (!acc[key]) acc[key] = {
               name: toTitleCase(`${r.firstName || ''} ${r.lastName || ''}`.trim() || r.fullName),
@@ -2910,7 +3085,7 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
               if (diff >= 0 && diff < 365) acc[key].leadDays.push(diff);
             }
             return acc;
-          }, {} as Record<string, any>)
+          }, {} as Record<string, any>))
         ).map(([key, val]) => {
           const preferredPayment = Object.entries(val.payments).sort((a, b) => (b[1] as number) - (a[1] as number))[0]?.[0] || '—';
           const avgLeadDays = val.leadDays.length > 0 ? Math.round(val.leadDays.reduce((a: number, b: number) => a + b, 0) / val.leadDays.length) : null;
@@ -2972,11 +3147,15 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
         }).slice(0, 20) : [];
 
         const selectedClient = searchSelectedClient ? allClients.find(c => c.key === searchSelectedClient) : null;
-        const clientGames: string[] = selectedClient ? [...new Set(selectedClient.records.map((r: CRMRecord) => r.gm || r.game || r.event).filter(Boolean))] as string[] : [];
+        const clientGames: string[] = selectedClient ? [...new Set([...selectedClient.records, ...(selectedClient.usedRecords || [])].map((r: CRMRecord) => r.gm || r.game || r.event).filter(Boolean))] as string[] : [];
+        const clientPackages: string[] = selectedClient ? [...new Set([...selectedClient.records, ...(selectedClient.usedRecords || [])].map((r: CRMRecord) => (r.package || '').trim()).filter(Boolean))] as string[] : [];
+        const clientHasMembership = !!selectedClient && [...selectedClient.records, ...(selectedClient.usedRecords || [])].some((r: CRMRecord) => r.hasMembership);
 
-        const getTicketRows = () => {
+        const holderLabel = (r: CRMRecord) => !r.hasHolderData ? '—' : holderIsBuyer(r) ? t('same as buyer') : (holderDisplayName(r) || '—');
+        const uniqueJoin = (values: string[]) => [...new Set(values.filter(Boolean))].join(', ');
+        const getTicketRows = (sourceRecords: CRMRecord[]) => {
           if (!selectedClient) return [];
-          let records = selectedClient.records as CRMRecord[];
+          let records = sourceRecords;
           if (searchGameFilter !== 'all') {
             records = records.filter(r => (r.gm || r.game || r.event) === searchGameFilter);
           }
@@ -3017,7 +3196,11 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
               sellType: recs[0].sellType || recs[0].ticketType || '—',
               giveawayType: recs[0].giveawayType || '',
               quantity: recs.length,
-              game: 'Season Package'
+              game: 'Season Package',
+              holder: uniqueJoin(recs.map(holderLabel)) || '—',
+              buyer: uniqueJoin(recs.map(r => toTitleCase(`${r.firstName || ''} ${r.lastName || ''}`.trim() || r.fullName))) || '—',
+              packageName: uniqueJoin(recs.map(r => (r.package || '').trim())),
+              membership: recs.some(r => r.hasMembership)
             });
           });
           otherRecords.forEach(r => {
@@ -3037,7 +3220,11 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
               sellType: r.sell || r.sellType || r.ticketType || '—',
               giveawayType: r.giveawayType || '',
               quantity: Number(r.quantity) || 1,
-              game: r.gm || r.game || r.event || '—'
+              game: r.gm || r.game || r.event || '—',
+              holder: holderLabel(r),
+              buyer: toTitleCase(`${r.firstName || ''} ${r.lastName || ''}`.trim() || r.fullName) || '—',
+              packageName: (r.package || '').trim(),
+              membership: !!r.hasMembership
             });
           });
           return grouped;
@@ -3711,6 +3898,11 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                     <h4 className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-4 flex items-center gap-2">
                       <User size={20} className="text-red-500" />
                       {t('Client Profile')}
+                      {selectedClient.holderOnly && <span className="text-xs font-normal text-gray-500 dark:text-gray-400">({t('ticket holder only')})</span>}
+                      {clientPackages.map(p => (
+                        <span key={p} className="px-2 py-0.5 bg-amber-100 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 rounded text-xs font-medium">{p}</span>
+                      ))}
+                      {clientHasMembership && <span className="px-2 py-0.5 bg-indigo-100 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 rounded text-xs font-medium">{t('Membership')}</span>}
                     </h4>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                       <div>
@@ -3780,45 +3972,69 @@ export const CRMView: React.FC<CRMViewProps> = ({ data: sourceData, sponsorData 
                         </select>
                       </div>
                     </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                            <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Game')}</th>
-                            <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Zone')}</th>
-                            <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Seat(s)')}</th>
-                            <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Sell Type')}</th>
-                            <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Discount')}</th>
-                            <th className="text-right py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Value')}</th>
-                            <th className="text-center py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Days Before')}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {getTicketRows().map((row, i) => (
-                            <tr key={i} className={row.isGrouped ? 'bg-purple-50 dark:bg-purple-900/30' : ''}>
-                              <td className="py-2 px-2 text-xs">{row.game}</td>
-                              <td className="py-2 px-2">
-                                <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-900/20 text-blue-700 rounded text-xs">{row.zone}</span>
-                              </td>
-                              <td className="py-2 px-2 text-xs max-w-24 truncate" title={row.seats}>{row.seats}</td>
-                              <td className="py-2 px-2">
-                                <span className={`px-2 py-0.5 rounded text-xs ${row.isGrouped ? 'bg-purple-100 dark:bg-purple-900/20 text-purple-700' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}>
-                                  {row.sellType}{row.isGrouped ? ` (${row.quantity})` : ''}
-                                </span>
-                              </td>
-                              <td className="py-2 px-2 text-xs text-gray-600 dark:text-gray-400">{row.discountType}</td>
-                              <td className="py-2 px-2 text-right font-medium text-green-600">{formatCurrency(row.value)}</td>
-                              <td className="py-2 px-2 text-center text-xs">{row.leadDays !== null ? row.leadDays : '—'}</td>
-                            </tr>
-                          ))}
-                          {getTicketRows().length === 0 && (
-                            <tr>
-                              <td colSpan={7} className="py-8 text-center text-gray-400 dark:text-gray-500">{t('No tickets found for this filter')}</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                    {([
+                      { title: t('Tickets bought'), records: selectedClient.records as CRMRecord[], showBuyer: false },
+                      { title: t('Tickets used'), records: (selectedClient.usedRecords || []) as CRMRecord[], showBuyer: true },
+                    ]).map(block => {
+                      const rows = getTicketRows(block.records);
+                      return (
+                        <div key={block.title} className="mb-6 last:mb-0">
+                          <h5 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                            {block.title} <span className="font-normal text-gray-400 dark:text-gray-500">({block.records.length})</span>
+                            {block.showBuyer && <span className="ml-2 text-xs font-normal text-gray-400 dark:text-gray-500">{t('This person is the ticket holder; someone else bought')}</span>}
+                          </h5>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Game')}</th>
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Zone')}</th>
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Seat(s)')}</th>
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Sell Type')}</th>
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Discount')}</th>
+                                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{block.showBuyer ? t('Bought by') : t('Ticket holder')}</th>
+                                  <th className="text-right py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Value')}</th>
+                                  <th className="text-center py-2 px-2 font-semibold text-gray-600 dark:text-gray-400">{t('Days Before')}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {rows.map((row, i) => (
+                                  <tr key={i} className={row.isGrouped ? 'bg-purple-50 dark:bg-purple-900/30' : ''}>
+                                    <td className="py-2 px-2 text-xs">
+                                      {row.game}
+                                      {(row.packageName || row.membership) && (
+                                        <span className="ml-1 inline-flex flex-wrap gap-1 align-middle">
+                                          {row.packageName && <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 rounded text-[10px]">{row.packageName}</span>}
+                                          {row.membership && <span className="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 rounded text-[10px]">{t('Membership')}</span>}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-900/20 text-blue-700 rounded text-xs">{row.zone}</span>
+                                    </td>
+                                    <td className="py-2 px-2 text-xs max-w-24 truncate" title={row.seats}>{row.seats}</td>
+                                    <td className="py-2 px-2">
+                                      <span className={`px-2 py-0.5 rounded text-xs ${row.isGrouped ? 'bg-purple-100 dark:bg-purple-900/20 text-purple-700' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}>
+                                        {row.sellType}{row.isGrouped ? ` (${row.quantity})` : ''}
+                                      </span>
+                                    </td>
+                                    <td className="py-2 px-2 text-xs text-gray-600 dark:text-gray-400">{row.discountType}</td>
+                                    <td className="py-2 px-2 text-xs text-gray-600 dark:text-gray-400 max-w-40 truncate" title={block.showBuyer ? row.buyer : row.holder}>{block.showBuyer ? row.buyer : row.holder}</td>
+                                    <td className="py-2 px-2 text-right font-medium text-green-600">{formatCurrency(row.value)}</td>
+                                    <td className="py-2 px-2 text-center text-xs">{row.leadDays !== null ? row.leadDays : '—'}</td>
+                                  </tr>
+                                ))}
+                                {rows.length === 0 && (
+                                  <tr>
+                                    <td colSpan={8} className="py-6 text-center text-gray-400 dark:text-gray-500">{t('No tickets found for this filter')}</td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
