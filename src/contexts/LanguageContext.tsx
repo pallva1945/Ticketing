@@ -45,7 +45,6 @@ const translations: Record<string, Record<Language, string>> = {
   "Counted apart from people": { en: "Counted apart from people", it: "Contate separatamente dalle persone" },
   "Cross-sell lists": { en: "Cross-sell lists", it: "Liste di cross-selling" },
   "Customer Loyalty & RFM Breakdown": { en: "Customer Loyalty & RFM Breakdown", it: "Fedeltà clienti e segmenti RFM" },
-  "Customers moved to CRM": { en: "Customers moved to CRM", it: "I clienti sono stati spostati nel CRM" },
   "Each person counted once, in the exact combination of sources they appear in. Click a bar to list them.": { en: "Each person counted once, in the exact combination of sources they appear in. Click a bar to list them.", it: "Ogni persona è contata una volta, nell'esatta combinazione di fonti in cui compare. Clicca una barra per vederle." },
   "Exactly": { en: "Exactly", it: "Esattamente" },
   "Female": { en: "Female", it: "Donne" },

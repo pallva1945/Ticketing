@@ -959,10 +959,6 @@ export const MerchandisingView: React.FC<{
             {tab === 'giveaways' ? t('Giveaways') : tab === 'overview' ? t('Overview') : tab === 'products' ? t('Products') : tab === 'orders' ? t('Orders') : t('Inventory')}
           </button>
         ))}
-        {/* Customers and Community live in the unified CRM (#crm). */}
-        <a href="#crm?tab=merchandising" className="ml-auto inline-flex items-center gap-1 text-sm font-medium text-teal-700 dark:text-teal-400 hover:underline">
-          <Users size={14} /> {t('Customers moved to CRM')} →
-        </a>
       </div>
 
       {activeTab === 'overview' && (
