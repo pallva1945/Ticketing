@@ -5,6 +5,7 @@ import { WelcomePage } from './components/WelcomePage';
 import { InternalHub, PVUsPage, BOpsHub } from './components/InternalHub';
 import { MarketWatch } from './components/MarketWatch';
 import { VBHub, VBUsPage } from './components/VBHub';
+import { CRMHub } from './components/crm/CRMHub';
 import { FinancialCenter } from './components/FinancialCenter';
 import { CostCenter } from './components/CostCenter';
 import { VerticalsPnL } from './components/VerticalsPnL';
@@ -158,10 +159,16 @@ const Root: React.FC = () => {
     );
   }
 
+  if (currentView === 'crm' || currentView.startsWith('crm?')) {
+    // The page asks the server which customer sources this user may see.
+    return <CRMHub onBack={handleBackToFinancial} onHome={handleBackToWelcome} />;
+  }
+
   if (currentView === 'landing') {
     return <FinancialCenter onNavigate={(section) => {
       // Bookkeeping and Finance are never implied by role/access level; their pages check the server themselves.
-      if (section === 'bookkeeping' || section === 'finance' || canAccessPage(section)) handleNavigate(section);
+      // CRM checks its sources on the server too.
+      if (section === 'bookkeeping' || section === 'finance' || section === 'crm' || canAccessPage(section)) handleNavigate(section);
     }} onHome={handleBackToWelcome} />;
   }
 

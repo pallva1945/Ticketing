@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useCorpVerticals } from '../hooks/useCorpVerticals';
 import { closedCutoffFrom, corpVertical, formatCutoffMonth } from '../utils/corpVerticals';
-import { Activity, Euro, Target, AlertTriangle, TrendingUp, CheckCircle2, FileSpreadsheet, Loader2, Check, Settings, X } from 'lucide-react';
+import { Activity, Euro, Target, AlertTriangle, TrendingUp, CheckCircle2, FileSpreadsheet, Loader2, Check, Settings, X, Users } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { BOpsMembershipSection } from './BOpsMembershipSection';
 import { BOpsPaceCard } from './BOpsPaceCard';
 import { bopsPace } from '../utils/bopsPace';
 
@@ -167,6 +166,15 @@ export function parseBopsSheetData(rows: string[][]): BopsSheetData | null {
   return { monthlyRevenue: items, seasonBudget };
 }
 
+/** Membership "Accrued to date": the ledger's own Membership line, through the last month with any BOps revenue. */
+export function bopsMembershipAccrual(sheet: BopsSheetData | null): { accrued: number | null; through: string } {
+  const items = sheet?.monthlyRevenue || [];
+  let last = -1;
+  for (let i = 11; i >= 0 && last < 0; i--) if (items.reduce((s, item) => s + item.values[i], 0) > 0) last = i;
+  const line = items.find(item => item.name.trim().toLowerCase() === 'membership');
+  return { accrued: line ? line.values.reduce((s, v) => s + v, 0) : null, through: SEASON_MONTHS[last] || '—' };
+}
+
 export const BOpsDashboard: React.FC = () => {
   const { t } = useLanguage();
   const { theme } = useTheme();
@@ -289,9 +297,6 @@ export const BOpsDashboard: React.FC = () => {
   // Pace from the books: closed months only, goal to date over exactly the same months.
   const pace = useMemo(() => bopsPace(booksRow, corpVerticals.status === 'ok' ? corpVerticals.data.rows : []), [booksRow, corpVerticals]);
 
-  // Membership CRM "Accrued to date": the ledger's own Membership line, through the last published month.
-  const membershipLine = monthlyRevenue.find(item => item.name.trim().toLowerCase() === 'membership');
-  const membershipAccrued = membershipLine ? membershipLine.values.reduce((s, v) => s + v, 0) : null;
 
   const cardClass = `rounded-xl border shadow-sm p-5 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-100'}`;
   const labelClass = `text-xs font-medium ${isDark ? 'text-gray-400' : 'text-gray-500'}`;
@@ -485,7 +490,10 @@ export const BOpsDashboard: React.FC = () => {
         ))}
       </div>
 
-      <BOpsMembershipSection accrued={membershipAccrued} accruedThrough={SEASON_MONTHS[lastActiveMonth] || '—'} />
+      {/* The members list lives in the unified CRM (#crm?tab=membership); the ledger row above is unchanged. */}
+      <a href="#crm?tab=membership" className="inline-flex items-center gap-1.5 text-sm font-medium text-teal-700 dark:text-teal-400 hover:underline">
+        <Users size={14} /> {t('Members')} → CRM
+      </a>
 
       {SHEET_CONTROLS_ENABLED && isAdmin && showSheetConfig && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100]" onClick={() => setShowSheetConfig(false)}>

@@ -1,5 +1,6 @@
 import React from 'react';
-import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck, Landmark } from 'lucide-react';
+import { TrendingUp, TrendingDown, BarChart3, ArrowRight, Lock, Shield, Target, BookOpenCheck, Landmark, Users } from 'lucide-react';
+import { useCRMAccess } from './crm/useCRMAccess';
 import { useBookkeepingAccess } from './bookkeeping/useBookkeepingAccess';
 import { useFinanceAccess } from './finance/useFinanceAccess';
 import { useBk } from './bookkeeping/useBk';
@@ -18,7 +19,8 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
   const isDark = theme === 'dark';
   const bookkeeping = useBookkeepingAccess();
   const finance = useFinanceAccess();
-  const accessLoading = bookkeeping === 'loading' || finance === 'loading';
+  const crm = useCRMAccess();
+  const accessLoading = bookkeeping === 'loading' || finance === 'loading' || crm === 'loading';
   const bk = useBk();
 
   const sections: { id: string; title: string; description: string; icon: any; color: string; iconBg: string; iconColor: string; available: boolean; restricted?: boolean }[] = [
@@ -72,6 +74,16 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
       iconColor: 'text-amber-600',
       available: true,
     },
+    ...(crm !== 'loading' && crm.length > 0 ? [{
+      id: 'crm',
+      title: 'CRM',
+      description: t('One customer database across ticketing, merchandising and membership.'),
+      icon: Users,
+      color: 'from-teal-500 to-cyan-600',
+      iconBg: 'bg-teal-100 dark:bg-teal-900/30',
+      iconColor: 'text-teal-600',
+      available: true,
+    }] : []),
     ...(bookkeeping === 'allowed' ? [{
       id: 'bookkeeping',
       title: bk.t('Bookkeeping'),
@@ -95,6 +107,12 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
       restricted: true,
     }] : []),
   ];
+
+  const cardWidth = sections.length > 6
+    ? 'w-[calc((100%-1rem)/2)] md:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-4.5rem)/4)]'
+    : sections.length > 5
+      ? 'w-[calc((100%-1rem)/2)] md:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-3rem)/3)]'
+      : 'w-[calc((100%-1rem)/2)] md:w-[calc((100%-2rem)/3)] lg:w-[calc((100%-6rem)/5)]';
 
   return (
     <div className={`min-h-screen ${isDark ? 'dark bg-gray-950' : 'bg-gray-50'}`}>
@@ -142,7 +160,8 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
         </div>
 
         {/* Wait for the access answer so the grid appears once, already with its final number of cards. */}
-        <div aria-busy={accessLoading} className={`grid grid-cols-2 md:grid-cols-3 ${sections.length > 6 ? 'lg:grid-cols-4' : sections.length > 5 ? 'lg:grid-cols-3' : 'lg:grid-cols-5'} gap-4 sm:gap-6 transition-opacity duration-300 ${accessLoading ? 'invisible opacity-0' : 'opacity-100'}`}>
+        <div aria-busy={accessLoading} className={`flex flex-wrap justify-center gap-4 lg:gap-6 transition-opacity duration-300 ${accessLoading ? 'invisible opacity-0' : 'opacity-100'}`}>
+          {/* 2 / 3 / 4 per row for 7–8 cards, 3 per row for 6, 5 for 5; incomplete rows are centred. */}
           {sections.map((section) => {
             const Icon = section.icon;
             return (
@@ -150,7 +169,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
                 key={section.id}
                 onClick={() => section.available ? onNavigate(section.id) : null}
                 disabled={!section.available}
-                className={`group relative text-left rounded-2xl border transition-all duration-300 overflow-hidden ${
+                className={`group relative text-left rounded-2xl border transition-all duration-300 overflow-hidden ${cardWidth} ${
                   section.available
                     ? 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 hover:shadow-xl cursor-pointer'
                     : 'bg-gray-100 dark:bg-gray-900/50 border-gray-200 dark:border-gray-800/50 cursor-not-allowed opacity-60'

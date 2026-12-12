@@ -9,6 +9,7 @@ import { assertCompleteCRMResponse } from '../src/utils/crmResponse.ts';
 import { isRowFixedCapacity, getCapacityBucket } from '../src/utils/crmCapacity.ts';
 import { convertBigQueryToCRMData } from '../src/utils/dataProcessor.ts';
 import { prepareCRMRecords } from '../src/utils/crmGames.ts';
+import { buildTicketingSource } from '../src/crm/sources/ticketing.ts';
 
 const source = readFileSync(new URL('../server/index.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
@@ -21,7 +22,7 @@ ${declarations}
 globalThis.api = { computeCRMStats, slimCRMRows, loadCRMCache, cache: () => crmCache };
 `, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
 function server(fetchCRMFromBigQuery = async () => { throw new Error('unused'); }) {
-  const context = vm.createContext({ isRowFixedCapacity, fetchCRMFromBigQuery, ...crmHolder });
+  const context = vm.createContext({ isRowFixedCapacity, fetchCRMFromBigQuery, buildTicketingSource, ...crmHolder });
   vm.runInContext(compiled, context);
   return context.api;
 }

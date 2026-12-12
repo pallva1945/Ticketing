@@ -91,4 +91,6 @@ export function registerMembershipRoutes(app: express.Application, overrides: Pa
       res.status(503).json({ success: false, code: 'memberships_unavailable', message: 'Membership data not loaded yet' });
     }
   });
+  // Shared with the unified CRM so both read the same 10-minute copy.
+  return { load };
 }

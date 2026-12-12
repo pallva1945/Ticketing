@@ -14,6 +14,15 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
+import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
+import type { CRMSourceData } from "../src/crm/types";
+import { buildTicketingSource } from "../src/crm/sources/ticketing";
+import { buildMembershipSource } from "../src/crm/sources/membership";
+import { buildMerchandisingSource, xshopAccountDetails } from "../src/crm/sources/merchandising";
+import { readXShopProductMap } from "./xshopProductMap.js";
+import { getMerchSeason } from "../src/types/merchandising";
+import { isSeason2627 } from "../src/utils/corpVerticals";
+import { scopeOrdersToTreatment } from "../src/utils/xshopTreatments";
 import { registerBookkeepingRoutes } from "./bookkeepingRoutes.js";
 import { financeFastRefresher } from "./financeFastRefresh.js";
 import { registerFinanceReportRoutes } from "./financeReports.js";
@@ -82,7 +91,7 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 registerObjectStorageRoutes(app);
 registerAdminRoutes(app);
 registerBopsCostRoutes(app);
-registerMembershipRoutes(app);
+const membershipFeed = registerMembershipRoutes(app);
 registerBookkeepingRoutes(app);
 registerFinanceReportRoutes(app);
 registerXeroRoutes(app);
@@ -715,7 +724,7 @@ app.get("/api/ticketing", async (req, res) => {
 });
 
 // CRM BigQuery endpoint with server-side processing for faster loads
-let crmCache: { rawRows: any[]; processedStats: any; fixedStats: any; flexibleStats: any; timestamp: number; complete: true; totalRows: number } | null = null;
+let crmCache: { rawRows: any[]; processedStats: any; fixedStats: any; flexibleStats: any; unified: CRMSourceData; timestamp: number; complete: true; totalRows: number } | null = null;
 let crmCacheWarmingPromise: Promise<NonNullable<typeof crmCache>> | null = null;
 const CRM_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache — refresh manually or daily
 
@@ -1269,6 +1278,8 @@ const loadCRMCache = () => {
     const nextCache = {
       rawRows: slimCRMRows(result.rawRows),
       processedStats, fixedStats, flexibleStats,
+      // Unified CRM contacts/transactions from the full rows (needs abb_mp_price_gm, which the slim rows drop).
+      unified: buildTicketingSource(result.rawRows),
       timestamp: Date.now(), complete: true as const, totalRows: result.totalRows,
     };
     crmCache = nextCache;
@@ -1820,6 +1831,45 @@ async function fetchAllShopifyCustomers(): Promise<ShopifyCustomer[]> {
 
 // XShop is the sole active merchandising source, including imported historical orders.
 registerXShopRoutes(app);
+
+// Unified CRM (#crm): built from the same caches as the Ticketing CRM, the Merchandising page and Membership.
+{
+  let merchMemo: { key: string; data: CRMSourceData } | null = null;
+  let memberMemo: { at: number; data: CRMSourceData } | null = null;
+  registerCRMUnifiedRoutes(app, {
+    authenticateUser, getUserByEmail, getUserPermissions,
+    loaders: {
+      ticketing: async () => {
+        const fresh = crmCache && Date.now() - crmCache.timestamp < CRM_CACHE_TTL ? crmCache : await loadCRMCache();
+        return fresh.unified;
+      },
+      membership: async (refresh) => {
+        const snapshot = await membershipFeed.load(refresh);
+        if (memberMemo?.at !== snapshot.at) memberMemo = { at: snapshot.at, data: buildMembershipSource(snapshot.rows) };
+        return memberMemo.data;
+      },
+      merchandising: async () => {
+        const data = await loadXShopData(false, false);
+        // Same scope as the Merchandising page: in 2026/27 only `merchandise` products (Luis's mapping).
+        let map: Awaited<ReturnType<typeof readXShopProductMap>>['map'] | null = null;
+        try { map = (await readXShopProductMap()).map; } catch { map = null; }
+        const key = `${data.lastUpdated}|${map ? 'mapped' : 'unmapped'}`;
+        if (merchMemo?.key === key) return merchMemo.data;
+        const in2627 = (o: { processedAt: string }) => isSeason2627(getMerchSeason(o.processedAt));
+        const orders = map
+          ? [...data.orders.filter(o => !in2627(o)), ...scopeOrdersToTreatment(data.orders.filter(in2627), map, 'merchandise')]
+          : data.orders;
+        let accounts: ReturnType<typeof xshopAccountDetails>[] = [];
+        try { accounts = (await xshopStore.loadCustomers()).map(xshopAccountDetails); } catch { accounts = []; }
+        merchMemo = { key, data: buildMerchandisingSource({
+          orders, customers: data.customers, accounts: accounts.filter((a): a is NonNullable<typeof a> => !!a),
+          warnings: map ? [] : ['merch_mapping_unavailable'],
+        }) };
+        return merchMemo.data;
+      },
+    },
+  });
+}
 
 function forceRefresh(req: express.Request): boolean {
   return req.query.refresh === 'true';

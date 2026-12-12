@@ -1298,10 +1298,11 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   useEffect(() => {
     localStorage.setItem('activeModule', activeModule);
   }, [activeModule]);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'comparison' | 'simulator' | 'crm'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'comparison' | 'simulator'>(() => {
     const saved = localStorage.getItem('activeTab');
-    const validTabs = ['dashboard', 'comparison', 'simulator', 'crm'];
-    return validTabs.includes(saved || '') ? (saved as 'dashboard' | 'comparison' | 'simulator' | 'crm') : 'dashboard';
+    // A saved 'crm' (the CRM moved to #crm) falls back to the default tab.
+    const validTabs = ['dashboard', 'comparison', 'simulator'];
+    return validTabs.includes(saved || '') ? (saved as 'dashboard' | 'comparison' | 'simulator') : 'dashboard';
   });
   const [showAIAdvisor, setShowAIAdvisor] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
@@ -1751,7 +1752,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
   // Lazy load CRM when user navigates to CRM or ticketing tabs (discount chart needs CRM data)
   useEffect(() => {
-    if ((activeTab === 'crm' || activeModule === 'ticketing') && !crmLoadedRef.current) {
+    if (activeModule === 'ticketing' && !crmLoadedRef.current) {
       loadCRMData();
     }
   }, [activeTab, activeModule]);
@@ -3200,9 +3201,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             <button onClick={() => { setActiveTab('dashboard'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'dashboard' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                                 <LayoutDashboard size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Overview')}</span>
                             </button>
-                            <button onClick={() => { setActiveTab('crm'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'crm' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
-                                <Users size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('CRM')}</span>
-                            </button>
+                            <a href="#crm?tab=ticketing" onClick={() => setIsMobileMenuOpen(false)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-teal-700 hover:bg-gray-50 dark:text-teal-400 dark:hover:bg-gray-800">
+                                <Users size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Customers moved to CRM')} →</span>
+                            </a>
                             <button onClick={() => { setActiveTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'comparison' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                                 <ArrowLeftRight size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Comparison')}</span>
                             </button>
@@ -3542,7 +3543,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           ) : activeModule === 'ticketing' ? (
             <>
                 {/* EXISTING TICKETING LOGIC */}
-                {activeTab === 'crm' && <CRMView data={crmData} sponsorData={sponsorData} isLoading={isLoadingCRM} isLoadingSearch={isLoadingCRMSearch} serverStats={crmStats} games={data.map(g => ({ id: g.id, opponent: g.opponent, date: g.date, season: g.season }))} viewMode={viewMode} />}
                 {activeTab === 'dashboard' && (
                     <div className="pt-6">
                     {/* DIRECTOR'S NOTE */}
