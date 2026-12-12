@@ -1,5 +1,5 @@
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
-import { normalizeDob, normalizePhone } from '../normalize';
+import { normalizeCity, normalizeDob, normalizePhone, normalizeProvince } from '../normalize';
 import { getMerchSeason, isMerchSale, type MerchCustomer, type MerchOrder } from '../../types/merchandising';
 import { merchCustomerKey, normalizeMerchEmail } from '../../utils/merchandisingCustomers';
 
@@ -26,7 +26,9 @@ export function xshopAccountDetails(payload: any): XShopAccountDetails | null {
   const billing = payload?.billing || {};
   return {
     email, phone: String(billing.phone || meta('telefono') || ''), birthdate: meta('xshop_sso_birthdate'),
-    city: String(billing.city || ''), province: String(billing.state || ''),
+    // Province as a code and placeholder cities ("NA", "-") as unknown; Napoli only when the address supports it.
+    city: normalizeCity(billing.city, { address: billing.address_1, postcode: billing.postcode }),
+    province: normalizeProvince(billing.state, { address: billing.address_1, postcode: billing.postcode, city: billing.city }),
     marketingConsent: consent === '1' ? true : consent === '0' ? false : undefined,
   };
 }

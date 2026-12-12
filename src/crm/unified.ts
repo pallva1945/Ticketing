@@ -26,6 +26,8 @@ export interface PersonRecord {
   name: string; email: string; phone: string; dob: string; age: number | null; gender: 'M' | 'F' | '';
   province: string; city: string;
   roles: CRMRole[]; flags: CRMFlag[];
+  /** E-mails this person uses that are shared by more than SHARED_EMAIL_NAMES names in the same role. */
+  sharedEmails: string[];
   marketingConsent: boolean | undefined;
   contactSources: CRMLiveSourceId[];
   search: string;
@@ -45,6 +47,7 @@ export interface UnifiedDB {
   byId: Map<string, PersonRecord>;
   contacts: CRMContact[];
   transactions: CRMTransaction[];
+  /** Money not linked to a person or company: anonymous sales and rows with no name or e-mail. */
   anonymous: { source: CRMLiveSourceId; season: string; date: string; amountNet: number }[];
   seasons: string[];
   currentSeason: string;
@@ -115,7 +118,8 @@ export function buildUnifiedDB(input: {
   const txByContact = new Map<number, number[]>();
   transactions.forEach((t, i) => {
     const ci = contactIndex.get(`${t.source}|${t.contactRef}`);
-    if (ci === undefined) return;
+    // A transaction whose record is missing is still money of the source: count it as not linked.
+    if (ci === undefined) { anonymous.push({ source: t.source, season: t.season, date: t.date, amountNet: t.amountNet }); return; }
     if (!txByContact.has(ci)) txByContact.set(ci, []);
     txByContact.get(ci)!.push(i);
   });
@@ -153,8 +157,9 @@ export function buildUnifiedDB(input: {
       email: weighted(c => normalizeEmail(c.email)), phone: weighted(c => c.phone), dob,
       age: identity.type === 'person' ? ageFromIso(dob, input.today) : null,
       gender: weighted(c => c.gender) as 'M' | 'F' | '',
+      // Sources already normalise these: province = code or '', city = name or '' (placeholders removed).
       province: weighted(c => c.province.trim().toUpperCase()), city: titleCase(weighted(c => c.city.trim())),
-      roles: [...new Set(cs.map(c => c.role))], flags: identity.flags,
+      roles: [...new Set(cs.map(c => c.role))], flags: identity.flags, sharedEmails: identity.sharedEmails,
       marketingConsent: consents.length ? consents.includes(true) : undefined,
       contactSources,
       search: foldText([...new Set(cs.map(c => `${c.firstName} ${c.lastName}`)), ...new Set(emails), ...new Set(cs.map(c => c.phone))].join(' ')),
@@ -269,6 +274,9 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
   const newPerMonth = new Map<string, Record<string, number>>();
   const top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; total: number }[] = [];
   const crossSell = new Map<string, number>();
+  let provincesUnknown = 0, citiesUnknown = 0, lowConfidence = 0;
+  const sharedEmails = new Set<string>();
+  let peopleOnShared = 0;
   const segments = CROSS_SELL.filter(c => c.needs.every(n => db.visible.includes(n as CRMLiveSourceId)));
 
   for (const p of db.people) {
@@ -288,8 +296,10 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
     age.set(ageBand(p.age), (age.get(ageBand(p.age)) || 0) + 1);
     const g = p.gender || 'Unknown';
     gender.set(g, (gender.get(g) || 0) + 1);
-    if (p.province) provinces.set(p.province, (provinces.get(p.province) || 0) + 1);
-    if (p.city) cities.set(p.city, (cities.get(p.city) || 0) + 1);
+    if (p.province) provinces.set(p.province, (provinces.get(p.province) || 0) + 1); else provincesUnknown++;
+    if (p.city) cities.set(p.city, (cities.get(p.city) || 0) + 1); else citiesUnknown++;
+    if (p.sharedEmails.length) { peopleOnShared++; p.sharedEmails.forEach(e => sharedEmails.add(e)); }
+    if (p.flags.includes('low_confidence')) lowConfidence++;
     if (v!.firstSeen && v!.firstSource) {
       const month = v!.firstSeen.slice(0, 7);
       const row = newPerMonth.get(month) || {};
@@ -300,6 +310,27 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
     for (const seg of segments) if (inSegment(db, p, seg.id, s)) crossSell.set(seg.id, (crossSell.get(seg.id) || 0) + 1);
   }
   const anon = db.anonymous.filter(a => a.source === 'merchandising' && (!s || a.season === s));
+
+  // Per source: people + companies + not linked = source total (all visible people, chips ignored).
+  const bySource = db.visible.map(source => {
+    // Summed from the transactions (unrounded), so rounding each person to the cent cannot open a gap.
+    let people = 0, companies = 0;
+    for (const p of db.people) {
+      for (const ti of p.txs) {
+        const t = db.transactions[ti];
+        if (t.source !== source || (s && t.season !== s) || !t.amountNet) continue;
+        if (p.type === 'company') companies += t.amountNet; else people += t.amountNet;
+      }
+    }
+    const notLinkedRows = db.anonymous.filter(a => a.source === source && (!s || a.season === s));
+    const notLinked = notLinkedRows.reduce((a, x) => a + x.amountNet, 0);
+    const total = cents(people + companies + notLinked);
+    return {
+      source, people: cents(people), companies: cents(companies), notLinked: cents(notLinked), notLinkedCount: notLinkedRows.length, total,
+      // All seasons: the parts must add up to the source's own total (same figure as its page).
+      sourceTotal: s ? total : db.sourceTotals[source] ?? null,
+    };
+  });
   const sortMap = (m: Map<string, number>, limit: number) => [...m].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).slice(0, limit);
   const months = [...newPerMonth.keys()].sort().slice(-24);
   return {
@@ -320,8 +351,10 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
     demographics: {
       age: [...AGE_BANDS, 'Unknown'].map(key => ({ key, count: age.get(key) || 0 })),
       gender: ['M', 'F', 'Unknown'].map(key => ({ key, count: gender.get(key) || 0 })),
-      provinces: sortMap(provinces, 10), cities: sortMap(cities, 10),
+      provinces: sortMap(provinces, 10), cities: sortMap(cities, 10), provincesUnknown, citiesUnknown,
     },
+    dataQuality: { sharedEmails: sharedEmails.size, peopleOnSharedEmails: peopleOnShared, lowConfidencePeople: lowConfidence },
+    bySource,
     newPerMonth: months.map(month => ({ month, ...newPerMonth.get(month) })),
     top: top.sort((a, b) => b.total - a.total).slice(0, 20),
     sourceTotals: db.sourceTotals,

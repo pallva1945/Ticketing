@@ -59,7 +59,10 @@ export interface CRMSummary {
   demographics: {
     age: { key: string; count: number }[]; gender: { key: string; count: number }[];
     provinces: { key: string; count: number }[]; cities: { key: string; count: number }[];
+    provincesUnknown: number; citiesUnknown: number;
   };
+  dataQuality: { sharedEmails: number; peopleOnSharedEmails: number; lowConfidencePeople: number };
+  bySource: { source: CRMLiveSourceId; people: number; companies: number; notLinked: number; notLinkedCount: number; total: number; sourceTotal: number | null }[];
   newPerMonth: ({ month: string } & Partial<Record<CRMLiveSourceId, number>>)[];
   top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; total: number }[];
   sourceTotals: Record<string, number>;

@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Users, Building2, Mail, Phone, ShoppingBag, ShieldCheck, ArrowRight, Loader2 } from 'lucide-react';
+import { Users, Building2, Mail, Phone, ShoppingBag, ShieldCheck, ArrowRight, Loader2, AlertTriangle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { useLanguage } from '../../contexts/LanguageContext';
 import type { CRMLiveSourceId } from '../../crm/types';
 import { CRM_SOURCES } from '../../crm/sources/registry';
 import { crmGet, formatEuro, type CRMSummary, type CRMHashState } from './api';
 import { SourceBadge, sourceColor } from './sourceUi';
+
+/** What "not linked to a person" means in each source. */
+const NOT_LINKED_TEXT: Record<string, string> = {
+  ticketing: 'Ticket rows with no name or email',
+  merchandising: 'Anonymous shop sales (no email)',
+  membership: 'Membership rows with no holder',
+};
 
 const CROSS_SELL_TEXT: Record<string, { title: string; hint: string }> = {
   tix_no_merch: { title: 'Ticket buyers who never bought merchandise', hint: 'Offer merchandise' },
@@ -105,6 +112,60 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
         ))}
       </div>
 
+      {/* Source totals and data quality */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className={`${card} lg:col-span-2`}>
+          <h3 className={h3}>{t('Spend by source')}</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{t('People + companies + not linked to a person = the source total.')}</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
+                  <th className="text-left py-2 px-2">{t('Source')}</th>
+                  <th className="text-right py-2 px-2">{t('People')}</th>
+                  <th className="text-right py-2 px-2">{t('Companies')}</th>
+                  <th className="text-right py-2 px-2">{t('Not linked to a person')}</th>
+                  <th className="text-right py-2 px-2">{t('Total')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.bySource.map(b => {
+                  const off = b.sourceTotal !== null && Math.abs(b.sourceTotal - b.total) >= 0.01;
+                  return (
+                    <tr key={b.source} className="border-b border-gray-50 dark:border-gray-800 align-top">
+                      <td className="py-2 px-2"><SourceBadge id={b.source} label={sourceLabel(b.source)} small /></td>
+                      <td className="py-2 px-2 text-right text-gray-700 dark:text-gray-200">{formatEuro(b.people)}</td>
+                      <td className="py-2 px-2 text-right text-gray-700 dark:text-gray-200">{formatEuro(b.companies)}</td>
+                      <td className="py-2 px-2 text-right text-gray-700 dark:text-gray-200">
+                        {formatEuro(b.notLinked)}
+                        <span className="block text-[11px] text-gray-500 dark:text-gray-400">{b.notLinkedCount.toLocaleString('it-IT')} · {t(NOT_LINKED_TEXT[b.source] ?? '')}</span>
+                      </td>
+                      <td className="py-2 px-2 text-right font-semibold text-gray-900 dark:text-white">
+                        {formatEuro(b.total)}
+                        {off && <span role="alert" className="block text-[11px] font-normal text-red-600">{t('Source total')}: {formatEuro(b.sourceTotal!)}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className={card}>
+          <h3 className={`${h3} flex items-center gap-2`}><AlertTriangle size={14} className="text-amber-500" />{t('Data quality')}</h3>
+          <ul className="mt-3 space-y-3 text-sm">
+            <li>
+              <div className="flex justify-between text-gray-700 dark:text-gray-200"><span>{t('Shared emails')}</span><b>{summary.dataQuality.sharedEmails.toLocaleString('it-IT')}</b></div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{summary.dataQuality.peopleOnSharedEmails.toLocaleString('it-IT')} {t('people use them. An email is shared when more than 3 names own it in the same role; nobody is linked through it.')}</p>
+            </li>
+            <li>
+              <div className="flex justify-between text-gray-700 dark:text-gray-200"><span>{t('Linked with lower confidence')}</span><b>{summary.dataQuality.lowConfidencePeople.toLocaleString('it-IT')}</b></div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('No email and no date of birth: matched by name within one source only.')}</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Overlap */}
         <div className={card}>
@@ -187,10 +248,12 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
           <h3 className={`${h3} mb-3`}>{t('Top provinces')}</h3>
           <ul className="space-y-1.5 text-sm">
             {summary.demographics.provinces.map(p => <li key={p.key} className="flex justify-between text-gray-700 dark:text-gray-200"><span>{p.key}</span><span className="text-gray-500 dark:text-gray-400">{p.count.toLocaleString('it-IT')}</span></li>)}
+            <li className="flex justify-between text-gray-400 dark:text-gray-500 border-t border-gray-100 dark:border-gray-800 pt-1.5"><span>{t('Unknown')}</span><span>{summary.demographics.provincesUnknown.toLocaleString('it-IT')}</span></li>
           </ul>
           <h3 className={`${h3} mt-4 mb-3`}>{t('Top cities')}</h3>
           <ul className="space-y-1.5 text-sm">
             {summary.demographics.cities.slice(0, 5).map(p => <li key={p.key} className="flex justify-between text-gray-700 dark:text-gray-200"><span className="truncate">{p.key}</span><span className="text-gray-500 dark:text-gray-400">{p.count.toLocaleString('it-IT')}</span></li>)}
+            <li className="flex justify-between text-gray-400 dark:text-gray-500 border-t border-gray-100 dark:border-gray-800 pt-1.5"><span>{t('Unknown')}</span><span>{summary.demographics.citiesUnknown.toLocaleString('it-IT')}</span></li>
           </ul>
         </div>
       </div>

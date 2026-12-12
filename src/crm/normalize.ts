@@ -1,3 +1,5 @@
+import { ITALIAN_PROVINCES, PROVINCE_BY_NAME, provinceNameKey } from './provinces';
+
 /** Normalisation shared by the identity step, the server search and the page. */
 
 /** Lower case, accents removed, spaces collapsed. */
@@ -65,21 +67,66 @@ export const seasonOfDate = (iso: string): string => {
   return `${String(year).slice(-2)}/${String(year + 1).slice(-2)}`;
 };
 
-/** 'dd/mm/yyyy hh.mm[.ss]' or ISO → ISO string ('' when unreadable). Times are kept as written (local). */
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** ISO string for a calendar date and time, or '' when any part is out of range (31/02, month 14, 25:00…). */
+const validIso = (y: number, m: number, d: number, h = 0, min = 0, sec = 0): string => {
+  if (!(y >= 1900 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return '';
+  if (!(h >= 0 && h <= 23) || !(min >= 0 && min <= 59) || !(sec >= 0 && sec <= 59)) return '';
+  if (new Date(Date.UTC(y, m - 1, d)).getUTCMonth() !== m - 1) return '';
+  return `${y}-${pad2(m)}-${pad2(d)}T${pad2(h)}:${pad2(min)}:${pad2(sec)}`;
+};
+
+/**
+ * Date-time to ISO (local time as written). CRM_2526 writes dd/mm/yyyy hh.mm[.ss]; ISO and
+ * BigQuery {value} objects are accepted too. Returns '' (no date) when the value cannot be read
+ * as a real date in that order — e.g. 1/14/2026 (month first) is never turned into month 14.
+ */
 export const toIsoDateTime = (value: unknown): string => {
   const raw = value && typeof value === 'object' && 'value' in (value as object) ? (value as { value: unknown }).value : value;
   const s = String(raw ?? '').trim();
   if (!s) return '';
-  const eu = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2})[.:](\d{2}))?/.exec(s);
+  const eu = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})(?:[\sT]+(\d{1,2})[.:](\d{2})(?:[.:](\d{2}))?)?$/.exec(s);
   if (eu) {
-    let y = +eu[3];
-    if (eu[3].length <= 2) y += 2000;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${y}-${pad(+eu[2])}-${pad(+eu[1])}T${pad(+(eu[4] ?? 0))}:${pad(+(eu[5] ?? 0))}:00`;
+    const y = eu[3].length === 2 ? 2000 + +eu[3] : +eu[3];
+    return validIso(y, +eu[2], +eu[1], +(eu[4] ?? 0), +(eu[5] ?? 0), +(eu[6] ?? 0));
   }
-  const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?/.exec(s);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
   if (!iso) return '';
-  return iso[2] ? `${iso[1]}T${iso[2].length === 5 ? `${iso[2]}:00` : iso[2]}` : `${iso[1]}T00:00:00`;
+  return validIso(+iso[1], +iso[2], +iso[3], +(iso[4] ?? 0), +(iso[5] ?? 0), +(iso[6] ?? 0));
+};
+
+/** Values people type when they have nothing to say: they mean "unknown". */
+const PLACEHOLDERS = new Set(['', '-', '--', '---', '.', '/', '?', '0', 'NA', 'N A', 'N/A', 'N.A.', 'N.A', 'ND', 'N.D.', 'N.D', 'N/D',
+  'NULL', 'NONE', 'NIL', 'UNDEFINED', 'NAN', 'XX', 'X', 'NESSUNO', 'NESSUNA', 'SCONOSCIUTO', 'UNKNOWN']);
+export const isPlaceholder = (value: unknown): boolean => PLACEHOLDERS.has(String(value ?? '').trim().toUpperCase());
+
+/** Address context that can confirm Napoli: a 80xxx postcode or the word Napoli. */
+export interface AddressContext { address?: unknown; postcode?: unknown; city?: unknown }
+const supportsNapoli = (ctx: AddressContext = {}): boolean => {
+  const text = [ctx.address, ctx.postcode, ctx.city].map(v => String(v ?? '')).join(' ');
+  return /\b8\d{4}\b/.test(text) || /\bnapoli\b/i.test(text) || /\(\s*na\s*\)/i.test(text);
+};
+
+/**
+ * Province as an upper-case Italian code ('VA'), or '' (unknown). Full names map to codes;
+ * placeholders are unknown; 'NA' is Napoli only when the address or postcode supports it,
+ * otherwise it is the usual "not available". Anything else that is not a province is unknown.
+ */
+export const normalizeProvince = (value: unknown, ctx?: AddressContext): string => {
+  const raw = String(value ?? '').trim();
+  const code = raw.toUpperCase().replace(/[().]/g, '').trim();
+  if (code === 'NA') return supportsNapoli(ctx) ? 'NA' : '';
+  if (isPlaceholder(raw)) return '';
+  if (code.length === 2 && ITALIAN_PROVINCES[code]) return code;
+  return PROVINCE_BY_NAME.get(provinceNameKey(raw)) ?? '';
+};
+
+/** City name, or '' (unknown) for placeholders; 'NA' becomes Napoli only when the postcode or address supports it. */
+export const normalizeCity = (value: unknown, ctx?: AddressContext): string => {
+  const raw = String(value ?? '').trim();
+  if (raw.toUpperCase().replace(/[().]/g, '') === 'NA') return supportsNapoli({ ...ctx, city: '' }) ? 'Napoli' : '';
+  if (isPlaceholder(raw) || /^\d+$/.test(raw)) return '';
+  return raw;
 };
 
 export const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, p, c) => p + c.toUpperCase());

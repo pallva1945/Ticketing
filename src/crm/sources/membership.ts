@@ -1,5 +1,5 @@
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
-import { foldText, normalizeDob, normalizeEmail, normalizePhone, normalizeSeason, toIsoDateTime } from '../normalize';
+import { foldText, normalizeProvince, normalizeDob, normalizeEmail, normalizePhone, normalizeSeason, toIsoDateTime } from '../normalize';
 import type { MembershipRow } from '../../utils/membership';
 
 /**
@@ -27,11 +27,11 @@ export function buildMembershipSource(rows: MembershipRow[]): CRMSourceData {
       const companyName = [r.name, r.last_name].filter(Boolean).join(' ').trim();
       memberRef = `co:${foldText(companyName)}`;
       add({ source: 'membership', ref: memberRef, role: 'member', firstName: '', lastName: companyName, email, phone: normalizePhone(r.cell || r.phone),
-        dob: '', gender: '', province: r.province, city: '', isCompany: true });
+        dob: '', gender: '', province: normalizeProvince(r.province, { address: r.address }), city: '', isCompany: true });
     } else if (r.last_name || r.name || email) {
       memberRef = `m:${foldText(r.last_name)}|${foldText(r.name)}|${dob}|${dob ? '' : email}`;
       add({ source: 'membership', ref: memberRef, role: 'member', firstName: r.name, lastName: r.last_name, email, phone: normalizePhone(r.cell || r.phone),
-        dob, gender: g === 'M' || g === 'F' ? g : '', province: r.province, city: '', isCompany: false });
+        dob, gender: g === 'M' || g === 'F' ? g : '', province: normalizeProvince(r.province, { address: r.address }), city: '', isCompany: false });
     }
     const description = [r.package, r.pv_zone, r.seat ? `#${r.seat}` : ''].filter(Boolean).join(' · ');
     if (memberRef) {

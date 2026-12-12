@@ -4,6 +4,18 @@ type Language = 'en' | 'it';
 
 const translations: Record<string, Record<Language, string>> = {
   // Unified CRM (#crm) and the Merchandising customer tabs moved into it.
+  "Ticket rows with no name or email": { en: "Ticket rows with no name or email", it: "Righe biglietti senza nome né email" },
+  "Anonymous shop sales (no email)": { en: "Anonymous shop sales (no email)", it: "Vendite shop anonime (senza email)" },
+  "Membership rows with no holder": { en: "Membership rows with no holder", it: "Righe membership senza titolare" },
+  "Spend by source": { en: "Spend by source", it: "Spesa per fonte" },
+  "People + companies + not linked to a person = the source total.": { en: "People + companies + not linked to a person = the source total.", it: "Persone + aziende + non collegato a una persona = totale della fonte." },
+  "Source": { en: "Source", it: "Fonte" },
+  "Not linked to a person": { en: "Not linked to a person", it: "Non collegato a una persona" },
+  "Source total": { en: "Source total", it: "Totale della fonte" },
+  "Data quality": { en: "Data quality", it: "Qualità dei dati" },
+  "Shared emails": { en: "Shared emails", it: "Email condivise" },
+  "people use them. An email is shared when more than 3 names own it in the same role; nobody is linked through it.": { en: "people use them. An email is shared when more than 3 names own it in the same role; nobody is linked through it.", it: "persone le usano. Un'email è condivisa quando più di 3 nomi la usano nello stesso ruolo; nessuno viene collegato tramite essa." },
+  "No email and no date of birth: matched by name within one source only.": { en: "No email and no date of birth: matched by name within one source only.", it: "Senza email né data di nascita: abbinati per nome solo all'interno di una fonte." },
   "% of customers with 2+ orders over time": { en: "% of customers with 2+ orders over time", it: "% di clienti con 2+ ordini nel tempo" },
   "1 source": { en: "1 source", it: "1 fonte" },
   "18-24": { en: "18-24", it: "18-24" },

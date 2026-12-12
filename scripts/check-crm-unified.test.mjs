@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { resolveIdentities } from '../src/crm/identity.ts';
+import { resolveIdentities, findSharedEmails } from '../src/crm/identity.ts';
+import { toIsoDateTime, normalizeProvince, normalizeCity, isPlaceholder } from '../src/crm/normalize.ts';
 import { buildUnifiedDB, buildSummary, buildProfile, filterPeople, csvCell } from '../src/crm/unified.ts';
 import { buildTicketingSource, ticketRowRevenue } from '../src/crm/sources/ticketing.ts';
 import { buildMerchandisingSource } from '../src/crm/sources/merchandising.ts';
@@ -174,4 +175,90 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     assert.match(csv.text, /^\uFEFF?id,name,type/);
     assert.equal((await get('/api/crm/unified/person/nope?u=admin')).status, 404);
   } finally { server.close(); }
+});
+
+test('dates: CRM_2526 dd/mm/yyyy hh.mm.ss reads correctly; month-first or impossible dates are empty, never month 14', () => {
+  assert.equal(toIsoDateTime('14/01/2026 14.12.00'), '2026-01-14T14:12:00');
+  assert.equal(toIsoDateTime('5/1/2026 9.05.30'), '2026-01-05T09:05:30');
+  assert.equal(toIsoDateTime('18/01/2026 15.59'), '2026-01-18T15:59:00');
+  assert.equal(toIsoDateTime('1/14/2026 14.12.00'), '', 'month-first (the 29 rows with season #VALUE!) is not a dd/mm date');
+  assert.equal(toIsoDateTime('31/02/2026'), '');
+  assert.equal(toIsoDateTime('10/10/2026 25.00'), '');
+  assert.equal(toIsoDateTime({ value: '2026-09-01T10:00:00.000Z' }), '2026-09-01T10:00:00');
+  assert.equal(toIsoDateTime('2026-13-01'), '');
+  assert.equal(toIsoDateTime('#VALUE!'), '');
+  // A row whose buy date is unreadable falls back to the game date; no person gets an invalid month.
+  const src = buildTicketingSource([{ last_name: 'Bad', name: 'Date', email: 'bd@x.it', sell: 'TIX', price: 10, event: 'LBA',
+    buy_date: '1/14/2026 14.12.00', Gm_Date_time: '18/01/2026 15.59', season: '#VALUE!' }]);
+  assert.equal(src.transactions[0].date, '2026-01-18T15:59:00');
+  assert.equal(src.transactions[0].season, '25/26');
+  const d = buildUnifiedDB({ sources: [src], visible: ['ticketing'], missing: [], today: '2026-12-12' });
+  for (const m of buildSummary(d, '', []).newPerMonth) assert.match(m.month, /^\d{4}-(0[1-9]|1[0-2])$/);
+});
+
+test('places: placeholders are unknown, provinces are codes, NA is Napoli only with an address that says so', () => {
+  for (const v of ['', 'N/A', 'NA', '-', 'null', 'nd', 'N.D.', '  ']) assert.equal(normalizeProvince(v), '', v);
+  assert.ok(isPlaceholder('null') && isPlaceholder('-') && !isPlaceholder('VA'));
+  assert.equal(normalizeProvince('Varese'), 'VA');
+  assert.equal(normalizeProvince('VARESE'), 'VA');
+  assert.equal(normalizeProvince(' va '), 'VA');
+  assert.equal(normalizeProvince('Monza e Brianza'), 'MB');
+  assert.equal(normalizeProvince('Forlì-Cesena'), 'FC');
+  assert.equal(normalizeProvince('Atlantis'), '');
+  assert.equal(normalizeProvince('NA', { address: 'Via Roma 1, 80121 Napoli' }), 'NA');
+  assert.equal(normalizeProvince('NA', { postcode: '80100' }), 'NA');
+  assert.equal(normalizeProvince('NA', { address: 'Via Milano 3', postcode: '21100' }), '');
+  assert.equal(normalizeCity('NA', { address: 'Via Milano 3', postcode: '21100' }), '');
+  assert.equal(normalizeCity('NA', { postcode: '80121' }), 'Napoli');
+  assert.equal(normalizeCity('-'), '');
+  assert.equal(normalizeCity('Varese'), 'Varese');
+  // Summary: unknown is its own bucket, never in the top list.
+  const src = buildTicketingSource([
+    { last_name: 'A', name: 'A', email: 'a@x.it', province: 'NA', address: 'Via Milano 3', sell: 'TIX', price: 1, event: 'LBA', buy_date: '01/10/2026' },
+    { last_name: 'B', name: 'B', email: 'b@x.it', province: 'Varese', sell: 'TIX', price: 1, event: 'LBA', buy_date: '01/10/2026' },
+    { last_name: 'C', name: 'C', email: 'c@x.it', province: 'na', address: 'Corso Umberto 5, 80138 Napoli', sell: 'TIX', price: 1, event: 'LBA', buy_date: '01/10/2026' },
+  ]);
+  const sum = buildSummary(buildUnifiedDB({ sources: [src], visible: ['ticketing'], missing: [], today: '2026-12-12' }), '', []);
+  assert.deepEqual(sum.demographics.provinces.map(p => p.key).sort(), ['NA', 'VA']);
+  assert.equal(sum.demographics.provincesUnknown, 1);
+  assert.ok(!sum.demographics.provinces.some(p => p.key === 'Unknown' || p.key === ''));
+});
+
+test('shared e-mails are counted per owning role: holders on a buyer\'s tickets do not make the buyer shared', () => {
+  const rows = ['Anna', 'Luca', 'Sara', 'Paolo', 'Elena'].map(n => ({
+    last_name: 'Rossi', name: 'Mario', email: 'family@x.it', dob: '1970-01-01', sell: 'TIX', price: 10, event: 'LBA', buy_date: '01/10/2026',
+    user_last_name: 'Rossi', user_name: n, user_email: 'family@x.it',
+  }));
+  const src = buildTicketingSource(rows);
+  const shared = findSharedEmails(src.contacts);
+  assert.deepEqual([...shared], ['ticketing|holder|family@x.it']);
+  const d = buildUnifiedDB({ sources: [src], visible: ['ticketing'], missing: [], today: '2026-12-12' });
+  const mario = d.people.find(p => p.name === 'Mario Rossi');
+  assert.deepEqual(mario.flags.filter(f => f === 'shared_email'), [], 'the buyer owns the email alone');
+  assert.equal(d.people.filter(p => p.sharedEmails.length).length, 5, 'the five holders hang from the shared email');
+  // Threshold stays > 3: four holder names on one e-mail are not shared.
+  assert.equal(findSharedEmails(buildTicketingSource(rows.slice(0, 3)).contacts).size, 0);
+  const q = buildSummary(d, '', []).dataQuality;
+  assert.deepEqual(q, { sharedEmails: 1, peopleOnSharedEmails: 5, lowConfidencePeople: 0 });
+});
+
+test('per source: people + companies + not linked = the source total', () => {
+  const d = db();
+  const sum = buildSummary(d, '', []);
+  for (const b of sum.bySource) {
+    assert.equal(Math.round((b.people + b.companies + b.notLinked) * 100), Math.round(b.total * 100), b.source);
+    assert.equal(b.total, b.sourceTotal, b.source);
+  }
+  const by = Object.fromEntries(sum.bySource.map(b => [b.source, b]));
+  assert.equal(by.ticketing.companies, 100);
+  assert.equal(by.merchandising.notLinked, 10);
+  assert.equal(by.merchandising.notLinkedCount, 1);
+  assert.equal(by.membership.companies, 50);
+  // Rows with no name/e-mail and members with no holder are "not linked", still in the total.
+  const t2 = buildTicketingSource([{ sell: 'TIX', price: 7, event: 'LBA', buy_date: '01/10/2026' }]);
+  const m2 = buildMembershipSource([normalizeMembershipRow({ membership_id: 9, season: '26/27', status: 'paid', membership_net: 5, membership_gross: 6.1 })]);
+  const s2 = buildSummary(buildUnifiedDB({ sources: [t2, m2], visible: ['ticketing', 'membership'], missing: [], today: '2026-12-12' }), '', []);
+  assert.deepEqual(s2.bySource.map(b => [b.source, b.notLinked, b.total, b.sourceTotal]), [['ticketing', 7, 7, 7], ['membership', 5, 5, 5]]);
+  // Season view adds up too.
+  for (const b of buildSummary(d, '26/27', []).bySource) assert.equal(Math.round((b.people + b.companies + b.notLinked) * 100), Math.round(b.total * 100));
 });

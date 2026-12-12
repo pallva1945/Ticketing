@@ -31,7 +31,6 @@ import { MerchRefreshHistory } from './components/MerchRefreshHistory';
 import { crmGameDate, getCRMSeason } from './utils/crmGames';
 import { MobileTicker, TickerItem } from './components/MobileTicker';
 import { BoardReportModal } from './components/BoardReportModal';
-import { CRMView } from './components/CRMView';
 import { assertCompleteCRMResponse } from './utils/crmResponse';
 import { SponsorshipDashboard } from './components/SponsorshipDashboard';
 import { MerchandisingView } from './components/MerchandisingView';

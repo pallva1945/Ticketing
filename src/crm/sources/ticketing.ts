@@ -1,5 +1,5 @@
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
-import { foldText, normalizeDob, normalizeEmail, normalizePhone, normalizeSeason, seasonOfDate, toIsoDateTime } from '../normalize';
+import { foldText, normalizeCity, normalizeDob, normalizeEmail, normalizePhone, normalizeProvince, normalizeSeason, seasonOfDate, toIsoDateTime } from '../normalize';
 import { hasHolderData, normalizeGender } from '../../utils/crmHolder';
 
 /**
@@ -68,11 +68,11 @@ export function buildTicketingSource(rows: any[]): CRMSourceData {
       const companyName = last || group;
       buyerRef = `co:${foldText(companyName)}`;
       upsert({ source: 'ticketing', ref: buyerRef, role: 'buyer', firstName: '', lastName: companyName, email, phone: normalizePhone(row.cell ?? row.phone_number),
-        dob: '', gender: '', province: str(row.province), city: '', isCompany: true });
+        dob: '', gender: '', province: normalizeProvince(row.province, { address: row.address }), city: '', isCompany: true });
     } else if (first || last || email) {
       buyerRef = `b:${foldText(last)}|${foldText(first)}|${dob}|${dob ? '' : email}`;
       upsert({ source: 'ticketing', ref: buyerRef, role: 'buyer', firstName: first, lastName: last, email, phone: normalizePhone(row.cell ?? row.phone_number),
-        dob, gender: gender(row.buyer_gender), province: str(row.province), city: str(row.city), isCompany: false });
+        dob, gender: gender(row.buyer_gender), province: normalizeProvince(row.province, { address: row.address }), city: normalizeCity(row.city, { address: row.address }), isCompany: false });
     }
     if (buyerRef) {
       transactions.push({ source: 'ticketing', contactRef: buyerRef, kind: 'ticket_bought', date: bought || game, season, description,
@@ -87,7 +87,7 @@ export function buildTicketingSource(rows: any[]): CRMSourceData {
       const he = normalizeEmail(row.user_email), hd = normalizeDob(row.user_dob);
       const holderRef = `h:${foldText(hl)}|${foldText(hf)}|${hd}|${hd ? '' : he}`;
       upsert({ source: 'ticketing', ref: holderRef, role: 'holder', firstName: hf, lastName: hl, email: he, phone: normalizePhone(row.user_cell ?? row.user_phone),
-        dob: hd, gender: gender(row.user_gender), province: str(row.user_province), city: '', isCompany: false });
+        dob: hd, gender: gender(row.user_gender), province: normalizeProvince(row.user_province), city: '', isCompany: false });
       transactions.push({ source: 'ticketing', contactRef: holderRef, kind: 'ticket_used', date: bought || game, season, description,
         category: sell, quantity: qty, amountNet: 0 });
     }
