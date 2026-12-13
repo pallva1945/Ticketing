@@ -321,3 +321,25 @@ export async function setSetting(key: string, value: string): Promise<void> {
 }
 
 export { pool };
+
+/* Ticketing games whose report was posted to Slack (POST /api/ticketing/close-game). */
+let closedGamesReady: Promise<unknown> | null = null;
+const ensureClosedGames = () => (closedGamesReady ??= pool.query(`
+  CREATE TABLE IF NOT EXISTS ticketing_closed_games (
+    game_id TEXT PRIMARY KEY,
+    posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    slack_ts TEXT
+  )`).catch(error => { closedGamesReady = null; throw error; }));
+
+export async function getClosedGame(gameId: string): Promise<{ game_id: string; posted_at: string; slack_ts: string | null } | null> {
+  await ensureClosedGames();
+  const r = await pool.query('SELECT game_id, posted_at, slack_ts FROM ticketing_closed_games WHERE game_id = $1', [gameId]);
+  return r.rows[0] ?? null;
+}
+
+export async function recordClosedGame(gameId: string, slackTs: string | null) {
+  await ensureClosedGames();
+  await pool.query(
+    `INSERT INTO ticketing_closed_games (game_id, posted_at, slack_ts) VALUES ($1, NOW(), $2)
+     ON CONFLICT (game_id) DO UPDATE SET posted_at = NOW(), slack_ts = EXCLUDED.slack_ts`, [gameId, slackTs]);
+}

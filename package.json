@@ -25,11 +25,13 @@
     "check:xshop-webhook": "node --import tsx --test scripts/check-xshop-webhook.test.mjs",
     "check:xshop-monthly": "node --import tsx --test scripts/check-xshop-sales-monthly.test.mjs scripts/check-merch-gameday-view.test.mjs scripts/check-xshop-treatments.test.mjs",
     "check:corp": "node --import tsx --test scripts/check-corp-verticals.test.mjs scripts/check-ticketing-targets.test.mjs scripts/check-gameday-targets.test.mjs scripts/check-sponsorship-targets.test.mjs scripts/check-executive-revenue.test.mjs",
-    "check:crm-unified": "node --import tsx --test scripts/check-crm-unified.test.mjs"
+    "check:crm-unified": "node --import tsx --test scripts/check-crm-unified.test.mjs",
+    "check:close-game": "node --import tsx --test scripts/check-close-game.test.mjs"
   },
   "dependencies": {
     "@firebase/app": "^0.10.13",
     "@firebase/firestore": "^4.7.3",
+    "@fontsource/arimo": "^5.3.1",
     "@google-cloud/bigquery": "^8.1.1",
     "@google-cloud/storage": "^7.18.0",
     "@google/genai": "^0.2.0",
@@ -59,6 +61,7 @@
     "multer": "^2.0.2",
     "pdfkit": "^0.15.2",
     "pg": "^8.18.0",
+    "playwright-core": "^1.64.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "recharts": "^2.12.0",

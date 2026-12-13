@@ -1040,6 +1040,54 @@ export async function testBigQueryConnection(): Promise<{ success: boolean; mess
 
 // Fetch ALL columns from BigQuery and return as raw rows
 // This allows downstream processing to extract zone data
+/** Extended DB rows (extended_db_final or the live extended_db) to the aggregate TicketingRow shape. */
+export function toTicketingRows(rows: any[]): TicketingRow[] {
+  const parseNumeric = (val: any): number => {
+    if (val === null || val === undefined) return 0;
+    if (typeof val === 'number') return isNaN(val) ? 0 : val;
+    if (typeof val === 'string') {
+      // American format: comma thousands, dot decimal
+      let cleaned = val.replace(/[€$£\s]/g, '').replace(/,/g, '');
+      const num = parseFloat(cleaned);
+      return isNaN(num) ? 0 : num;
+    }
+    return 0;
+  };
+
+  // Basic TicketingRow for backward compat (aggregate data)
+  return rows.map(row => {
+    let dateValue = '';
+    if (row.Data) {
+      if (typeof row.Data === 'object' && row.Data.value) {
+        dateValue = row.Data.value;
+      } else if (typeof row.Data === 'string') {
+        dateValue = row.Data;
+      }
+    }
+    // Convert ISO date (YYYY-MM-DD) to DD/MM/YYYY
+    if (dateValue && dateValue.includes('-') && !dateValue.includes('/')) {
+      const [year, month, day] = dateValue.split('-');
+      dateValue = `${day}/${month}/${year}`;
+    }
+
+    return {
+      game_id: row.Game_ID || row.game_id || `${row.Season || row.season}-${row.Contro || row.opponent}`,
+      season: row.Season || row.season || '',
+      league: row.Liga || row.league || 'LBA',
+      opponent: row.Contro || row.opponent || '',
+      date: dateValue || row.date || '',
+      attendance: parseNumeric(row.Total_num || row.Tot_Att || row.attendance),
+      capacity: 4068,
+      total_revenue: parseNumeric(row.Tot_Eur || row.total_revenue),
+      corp_revenue: parseNumeric(row.Corp_Eur || row.corp_revenue),
+      tier: parseNumeric(row.Tier || row.tier) || 1,
+      opp_rank: row.Opp_Rank ? parseNumeric(row.Opp_Rank) : null,
+      pv_rank: row.PV_Rank ? parseNumeric(row.PV_Rank) : null,
+      updated_at: new Date().toISOString()
+    };
+  });
+}
+
 export async function fetchTicketingFromBigQuery(): Promise<{ success: boolean; data: TicketingRow[]; rawRows?: any[]; message: string }> {
   try {
     const client = getBigQueryClient();
@@ -1049,50 +1097,7 @@ export async function fetchTicketingFromBigQuery(): Promise<{ success: boolean; 
     
     const [rows] = await client.query({ query, useQueryCache: false });
     
-    const parseNumeric = (val: any): number => {
-      if (val === null || val === undefined) return 0;
-      if (typeof val === 'number') return isNaN(val) ? 0 : val;
-      if (typeof val === 'string') {
-        // American format: comma thousands, dot decimal
-        let cleaned = val.replace(/[€$£\s]/g, '').replace(/,/g, '');
-        const num = parseFloat(cleaned);
-        return isNaN(num) ? 0 : num;
-      }
-      return 0;
-    };
-    
-    // Basic TicketingRow for backward compat (aggregate data)
-    const ticketingData: TicketingRow[] = (rows as any[]).map(row => {
-      let dateValue = '';
-      if (row.Data) {
-        if (typeof row.Data === 'object' && row.Data.value) {
-          dateValue = row.Data.value;
-        } else if (typeof row.Data === 'string') {
-          dateValue = row.Data;
-        }
-      }
-      // Convert ISO date (YYYY-MM-DD) to DD/MM/YYYY
-      if (dateValue && dateValue.includes('-') && !dateValue.includes('/')) {
-        const [year, month, day] = dateValue.split('-');
-        dateValue = `${day}/${month}/${year}`;
-      }
-      
-      return {
-        game_id: row.Game_ID || row.game_id || `${row.Season || row.season}-${row.Contro || row.opponent}`,
-        season: row.Season || row.season || '',
-        league: row.Liga || row.league || 'LBA',
-        opponent: row.Contro || row.opponent || '',
-        date: dateValue || row.date || '',
-        attendance: parseNumeric(row.Total_num || row.Tot_Att || row.attendance),
-        capacity: 4068,
-        total_revenue: parseNumeric(row.Tot_Eur || row.total_revenue),
-        corp_revenue: parseNumeric(row.Corp_Eur || row.corp_revenue),
-        tier: parseNumeric(row.Tier || row.tier) || 1,
-        opp_rank: row.Opp_Rank ? parseNumeric(row.Opp_Rank) : null,
-        pv_rank: row.PV_Rank ? parseNumeric(row.PV_Rank) : null,
-        updated_at: new Date().toISOString()
-      };
-    });
+    const ticketingData = toTicketingRows(rows as any[]);
     
     // Filter out incomplete rows (no opponent or date)
     const validData = ticketingData.filter(row => row.opponent && row.date);
@@ -1110,6 +1115,36 @@ export async function fetchTicketingFromBigQuery(): Promise<{ success: boolean; 
       data: [],
       message: error.message || 'Failed to fetch from BigQuery'
     };
+  }
+}
+
+/**
+ * The live Ticketing DataBase sheet (external table `extended_db`, Google Sheets) for one game.
+ * Reading it needs Drive access: the client asks for Drive read-only scope and the sheet must be
+ * shared (Viewer) with the service account. Same schema as extended_db_final, so rows feed the
+ * same converters. Read-only; throws (code `sheet_not_shared` when Drive refuses).
+ */
+let liveSheetClient: BigQuery | null = null;
+export async function fetchExtendedDbLiveRows(gameId: string): Promise<any[]> {
+  if (!liveSheetClient) {
+    const credentials = process.env.GOOGLE_CLOUD_CREDENTIALS;
+    if (!credentials) throw new Error('GOOGLE_CLOUD_CREDENTIALS environment variable is not set');
+    liveSheetClient = new BigQuery({
+      projectId: PROJECT_ID,
+      credentials: JSON.parse(credentials),
+      scopes: ['https://www.googleapis.com/auth/bigquery', 'https://www.googleapis.com/auth/drive.readonly'],
+    });
+  }
+  try {
+    const [rows] = await liveSheetClient.query({
+      query: `SELECT * FROM \`${PROJECT_ID}.${DATASET_ID}.extended_db\` WHERE Game_ID = @gameId`,
+      params: { gameId }, useQueryCache: false,
+    });
+    return rows as any[];
+  } catch (error: any) {
+    const err = new Error(/Drive credentials/i.test(String(error?.message)) ? 'The Ticketing DataBase sheet is not shared with the service account.' : 'The live Ticketing DataBase sheet could not be read.');
+    (err as any).code = /Drive credentials/i.test(String(error?.message)) ? 'sheet_not_shared' : 'live_read_failed';
+    throw err;
   }
 }
 
