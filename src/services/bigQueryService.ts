@@ -1125,7 +1125,7 @@ export async function fetchTicketingFromBigQuery(): Promise<{ success: boolean; 
  * same converters. Read-only; throws (code `sheet_not_shared` when Drive refuses).
  */
 let liveSheetClient: BigQuery | null = null;
-export async function fetchExtendedDbLiveRows(gameId: string): Promise<any[]> {
+function getLiveSheetClient(): BigQuery {
   if (!liveSheetClient) {
     const credentials = process.env.GOOGLE_CLOUD_CREDENTIALS;
     if (!credentials) throw new Error('GOOGLE_CLOUD_CREDENTIALS environment variable is not set');
@@ -1135,8 +1135,13 @@ export async function fetchExtendedDbLiveRows(gameId: string): Promise<any[]> {
       scopes: ['https://www.googleapis.com/auth/bigquery', 'https://www.googleapis.com/auth/drive.readonly'],
     });
   }
+  return liveSheetClient;
+}
+
+export async function fetchExtendedDbLiveRows(gameId: string): Promise<any[]> {
+  const client = getLiveSheetClient();
   try {
-    const [rows] = await liveSheetClient.query({
+    const [rows] = await client.query({
       query: `SELECT * FROM \`${PROJECT_ID}.${DATASET_ID}.extended_db\` WHERE Game_ID = @gameId`,
       params: { gameId }, useQueryCache: false,
     });
@@ -1144,6 +1149,44 @@ export async function fetchExtendedDbLiveRows(gameId: string): Promise<any[]> {
   } catch (error: any) {
     const err = new Error(/Drive credentials/i.test(String(error?.message)) ? 'The Ticketing DataBase sheet is not shared with the service account.' : 'The live Ticketing DataBase sheet could not be read.');
     (err as any).code = /Drive credentials/i.test(String(error?.message)) ? 'sheet_not_shared' : 'live_read_failed';
+    throw err;
+  }
+}
+
+/** The Ticketing DataBase spreadsheet and its "Partite chiuse" tab (games closed by the ticket office). */
+export const TICKETING_DB_SPREADSHEET_URL = 'https://docs.google.com/spreadsheets/d/1ZnG7aqHMnR7FJI-DGlc_83A-BKB_u1cfzpnyQCywyX8';
+export const CLOSED_GAMES_RANGE = 'Partite chiuse!A:K';
+const CLOSED_GAMES_COLUMNS = ['game_id', 'liga', 'data', 'contro', 'chiusa_il', 'chiusa_da', 'omaggi', 'paganti', 'totale', 'incasso', 'report_inviato'];
+
+/**
+ * Whether `gameId` is recorded (exact match, first column) in the "Partite chiuse" tab, read live.
+ * A query job with a temporary external table definition (GOOGLE_SHEETS, all STRING, header skipped):
+ * nothing is created or changed in BigQuery or in the sheet. A missing tab ("Unable to parse range")
+ * or a header-only tab means no game is closed. Other failures throw (code `closed_read_failed`).
+ */
+export async function isGameClosedInSheet(gameId: string): Promise<boolean> {
+  try {
+    const [rows] = await getLiveSheetClient().query({
+      query: 'SELECT 1 AS hit FROM partite_chiuse WHERE game_id = @gameId LIMIT 1',
+      params: { gameId },
+      location: 'EU',
+      useQueryCache: false,
+      tableDefinitions: {
+        partite_chiuse: {
+          sourceFormat: 'GOOGLE_SHEETS',
+          sourceUris: [TICKETING_DB_SPREADSHEET_URL],
+          googleSheetsOptions: { range: CLOSED_GAMES_RANGE, skipLeadingRows: '1' },
+          schema: { fields: CLOSED_GAMES_COLUMNS.map(name => ({ name, type: 'STRING' })) },
+        },
+      },
+    } as any);
+    return (rows as any[]).length > 0;
+  } catch (error: any) {
+    if (/Unable to parse range/i.test(String(error?.message))) return false;
+    const err = new Error(/Drive credentials/i.test(String(error?.message))
+      ? 'The Ticketing DataBase sheet is not shared with the service account.'
+      : 'The "Partite chiuse" tab could not be read.');
+    (err as any).code = 'closed_read_failed';
     throw err;
   }
 }

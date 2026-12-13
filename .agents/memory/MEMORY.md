@@ -36,4 +36,4 @@
 - [BigQuery DATE params](bigquery-date-params.md) — use bq.date() objects; typed plain-string DATE params silently return zero rows.
 - [CRM buyer vs ticket holder](crm-buyer-holder.md) — user_* = holder, plain = buyer; Fake 18 on holder age, no holder data = not verifiable.
 - [Unified CRM](crm-unified.md) — one customer DB across sources; spend counted once; visibility from existing permissions; test tokens need role claims.
-- [Close game → Slack report](close-game-slack.md) — closed game read live from the sheet, never stale; server PDF embeds crest + Arial-metric font.
+- [Close game → Slack report](close-game-slack.md) — no password, "Partite chiuse" tab via BigQuery temp table (no Sheets API); live game row, never stale.

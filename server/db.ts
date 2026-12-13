@@ -329,17 +329,33 @@ const ensureClosedGames = () => (closedGamesReady ??= pool.query(`
     game_id TEXT PRIMARY KEY,
     posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     slack_ts TEXT
+  );
+  CREATE TABLE IF NOT EXISTS ticketing_closed_game_channels (
+    game_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    slack_ts TEXT,
+    PRIMARY KEY (game_id, channel)
   )`).catch(error => { closedGamesReady = null; throw error; }));
-
-export async function getClosedGame(gameId: string): Promise<{ game_id: string; posted_at: string; slack_ts: string | null } | null> {
-  await ensureClosedGames();
-  const r = await pool.query('SELECT game_id, posted_at, slack_ts FROM ticketing_closed_games WHERE game_id = $1', [gameId]);
-  return r.rows[0] ?? null;
-}
 
 export async function recordClosedGame(gameId: string, slackTs: string | null) {
   await ensureClosedGames();
   await pool.query(
     `INSERT INTO ticketing_closed_games (game_id, posted_at, slack_ts) VALUES ($1, NOW(), $2)
      ON CONFLICT (game_id) DO UPDATE SET posted_at = NOW(), slack_ts = EXCLUDED.slack_ts`, [gameId, slackTs]);
+}
+
+/* Per-channel successes, so a failed channel can be retried alone. A game counts as sent
+   (ticketing_closed_games) once every destination channel succeeded. */
+export async function getPostedChannels(gameId: string): Promise<Map<string, string | null>> {
+  await ensureClosedGames();
+  const r = await pool.query('SELECT channel, slack_ts FROM ticketing_closed_game_channels WHERE game_id = $1', [gameId]);
+  return new Map(r.rows.map((row: any) => [row.channel, row.slack_ts]));
+}
+
+export async function recordChannelPost(gameId: string, channel: string, slackTs: string | null) {
+  await ensureClosedGames();
+  await pool.query(
+    `INSERT INTO ticketing_closed_game_channels (game_id, channel, posted_at, slack_ts) VALUES ($1, $2, NOW(), $3)
+     ON CONFLICT (game_id, channel) DO UPDATE SET posted_at = NOW(), slack_ts = EXCLUDED.slack_ts`, [gameId, channel, slackTs]);
 }
