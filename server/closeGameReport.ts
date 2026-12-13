@@ -1,4 +1,5 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toTicketingRows } from '../src/services/bigQueryService';
@@ -18,15 +19,24 @@ const logo = () => (logoDataUri ??= `data:image/png;base64,${readFileSync(LOGO_P
 
 /**
  * The report's font stack is Inter, 'Helvetica Neue', Arial, sans-serif and the print window
- * never loads Inter, so office browsers print in Helvetica/Arial. The server has neither: embed
- * Arimo (metric-compatible with Arial) under the name Arial so line breaks and widths match.
+ * never loads Inter, so office browsers print in Helvetica/Arial. The server must not depend on
+ * system fonts (the published app's container has none usable) nor on the network: the report
+ * font is Arimo (metric-compatible with Arial, SIL OFL, bundled in server/assets/fonts) embedded
+ * as base64 data URLs, regular and bold, Latin + Latin Extended + Greek (Δ), generic fallback last.
+ * Chromium itself also sees only the bundled Arimo TTF (see reportFontConfig).
  */
-const FONT_DIR = fileURLToPath(new URL('../node_modules/@fontsource/arimo/files/', import.meta.url));
+export const REPORT_FONT_FAMILY = 'PV Report Sans';
+const FONT_DIR = fileURLToPath(new URL('./assets/fonts/', import.meta.url));
+const FONT_SUBSETS: Array<{ subset: string; range: string }> = [
+  { subset: 'latin', range: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD' },
+  { subset: 'latin-ext', range: 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF' },
+  { subset: 'greek', range: 'U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF' },
+];
 let fontCss: string | null = null;
-const embeddedFonts = () => (fontCss ??= [400, 700].map(w => {
-  const data = readFileSync(path.join(FONT_DIR, `arimo-latin-${w}-normal.woff2`)).toString('base64');
-  return `@font-face{font-family:Arial;font-style:normal;font-weight:${w === 700 ? '600 900' : '100 500'};src:url(data:font/woff2;base64,${data}) format('woff2');}`;
-}).join(''));
+export const embeddedFonts = () => (fontCss ??= FONT_SUBSETS.flatMap(({ subset, range }) => [400, 700].map(w => {
+  const data = readFileSync(path.join(FONT_DIR, `arimo-${subset}-${w}-normal.woff2`)).toString('base64');
+  return `@font-face{font-family:'${REPORT_FONT_FAMILY}';font-style:normal;font-weight:${w === 700 ? '600 900' : '100 500'};font-display:block;src:url(data:font/woff2;base64,${data}) format('woff2');unicode-range:${range};}`;
+})).join('') + `body,body *{font-family:'${REPORT_FONT_FAMILY}',Arial,'Helvetica Neue',sans-serif !important;}`);
 
 /** Same conversion the Ticketing page applies to /api/ticketing (aggregate rows + raw rows). */
 export function rowsToGames(rawRows: any[]) {
@@ -106,14 +116,45 @@ export function chromiumPath(): string | undefined {
   return undefined;
 }
 
+/**
+ * Chromium's own font configuration: only the bundled Arimo TTF (server/assets/fonts/chromium),
+ * never the machine's fonts. Chromium cannot apply web fonts at all when the system has no usable
+ * font (the published container), so it gets this one; the report text itself uses the embedded faces.
+ */
+const CHROMIUM_FONT_DIR = fileURLToPath(new URL('./assets/fonts/chromium/', import.meta.url));
+let fontConfigFile: string | null = null;
+export function reportFontConfig(): string {
+  if (fontConfigFile && existsSync(fontConfigFile)) return fontConfigFile;
+  const dir = path.join(os.tmpdir(), 'pv-report-fontconfig');
+  mkdirSync(path.join(dir, 'cache'), { recursive: true });
+  const file = path.join(dir, 'fonts.conf');
+  const xml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  writeFileSync(file, `<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig><dir>${xml(CHROMIUM_FONT_DIR)}</dir><cachedir>${xml(path.join(dir, 'cache'))}</cachedir></fontconfig>\n`);
+  return (fontConfigFile = file);
+}
+
 export async function renderPdf(html: string): Promise<Buffer> {
   const executablePath = chromiumPath();
   if (!executablePath) throw new CloseGameError(500, 'chromium_missing', 'Chromium is not available on this server.');
   const { chromium } = await import('playwright-core');
-  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'], timeout: 30_000 });
+  const env = { ...process.env, FONTCONFIG_FILE: reportFontConfig() } as Record<string, string>;
+  const browser = await chromium.launch({ executablePath, env, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'], timeout: 30_000 });
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'load', timeout: 30_000 });
+    // Never print before the embedded report font is ready: a PDF without it can lose all letters.
+    // Plain-string script: the TypeScript loader would otherwise inject helpers the page does not have.
+    const fonts: { regular: boolean; bold: boolean; statuses: string[] } = await page.evaluate(`(async (family) => {
+      await Promise.all([document.fonts.load("400 12px '" + family + "'", 'Ab'), document.fonts.load("700 12px '" + family + "'", 'Ab')]).catch(() => null);
+      await document.fonts.ready;
+      const faces = [...document.fonts].filter(f => f.family.replace(/["']/g, '') === family);
+      const loaded = first => faces.some(f => f.status === 'loaded' && f.weight.split(' ')[0] === first);
+      return { regular: loaded('100'), bold: loaded('600'), statuses: faces.map(f => f.weight + ':' + f.status) };
+    })(${JSON.stringify(REPORT_FONT_FAMILY)})`);
+    if (!fonts.regular || !fonts.bold) {
+      console.error('[close-game] report font did not load:', JSON.stringify(fonts.statuses));
+      throw new CloseGameError(500, 'report_font_missing', 'The report font could not be loaded; no PDF was produced.');
+    }
     // Same page setup as the browser's print: the report's own @page A4 rule, backgrounds on.
     return await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
   } finally {

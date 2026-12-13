@@ -7,6 +7,6 @@ description: Decisions behind the server-side Ticketing Game report posted to Sl
 - A missing tab returns "Unable to parse range" from BigQuery; treat as an empty tab.
 - The closed game must come from the live sheet (`extended_db`); never fall back to `extended_db_final` for it.
 - Report goes to #ticketing and #elt by default; a game counts as sent only when every channel succeeded; retries post only failed channels.
-- Server PDFs embed the crest and an Arial-metric font (Nix Chromium only has DejaVu; the browser print uses Helvetica/Arial).
+- Server PDFs embed the crest and bundled Arimo; Chromium gets a private fontconfig with only the bundled TTF. **Why:** the published container has no usable system font, and then Chromium silently ignores even embedded web fonts (PDF printed without letters). Verify with system font folders hidden via `unshare -rm` + tmpfs mounts, not with an empty FONTCONFIG_FILE alone.
 - Do not trigger the scheduled queries from the app (would change BigQuery; user rule).
 **How to apply:** any change to the Ticketing Game report HTML must keep the server render at 2 A4 pages (`npm run check:close-game`).

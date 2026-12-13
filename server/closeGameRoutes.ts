@@ -92,7 +92,28 @@ export function registerCloseGameRoutes(app: express.Application, deps: CloseGam
   let busy = false;
   const limit = createRateLimit(rate);
 
-  app.post('/api/ticketing/close-game', limit, async (req, res) => {
+  // One line per call (also for 429 from the rate limit): game_id and answer code only, no personal data.
+  const logCall: express.RequestHandler = (req, res, next) => {
+    const rawId = req.body && typeof req.body === 'object' ? req.body.game_id : undefined;
+    const gameId = typeof rawId === 'string' ? rawId.trim().slice(0, 200) : '';
+    let answer = '';
+    const json = res.json.bind(res);
+    res.json = (body: any) => {
+      if (body && typeof body === 'object') {
+        answer = body.error || (body.already_posted ? 'already_posted' : body.ok === true ? 'posted' : Array.isArray(body.channels) ? 'slack_failed' : '');
+        if (Array.isArray(body.channels)) answer += ` channels=${body.channels.map((c: any) => `${c.channel}:${c.ok ? 'ok' : 'failed'}`).join(',')}`;
+        if (body.test_channel) answer += ' (test_channel, not recorded)';
+      }
+      return json(body);
+    };
+    res.on('finish', () => {
+      const code = answer || (res.statusCode === 429 ? 'rate_limited' : String(res.getHeader('content-type') || '').startsWith('application/pdf') ? 'dry_run_pdf' : '');
+      console.log(`[close-game] game_id=${JSON.stringify(gameId)} -> ${res.statusCode}${code ? ' ' + code : ''}`);
+    });
+    next();
+  };
+
+  app.post('/api/ticketing/close-game', logCall, limit, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const gameId = typeof body.game_id === 'string' ? body.game_id.trim() : '';

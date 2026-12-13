@@ -6,11 +6,34 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { registerCloseGameRoutes, defaultCloseGameDeps, reportChannels, DEFAULT_REPORT_CHANNELS, CLOSE_GAME_RATE } from '../server/closeGameRoutes.ts';
 import { rowsToGames, pdfPageCount, slackLabels, buildClosedGameReport } from '../server/closeGameReport.ts';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { isGameClosedInSheet, fetchExtendedDbLiveRows } from '../src/services/bigQueryService.ts';
 import { reportableGames } from '../src/utils/ticketingBoardReport.ts';
 import { romeDay } from '../src/utils/fixtureEligibility.ts';
 
 const BAMBERG = '46365,8333Bamberg';
+
+/** Text of a PDF (poppler's pdftotext); fails clearly when the tool is missing. */
+function pdfText(pdf) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'close-game-pdf-'));
+  const file = path.join(dir, 'report.pdf');
+  writeFileSync(file, pdf);
+  const out = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+  if (out.error) assert.fail(`pdftotext is not available to read the PDF text: ${out.error.message}`);
+  assert.equal(out.status, 0, `pdftotext failed: ${out.stderr}`);
+  return out.stdout;
+}
+/** The rendered report must contain real words, not only numbers. */
+function assertReportText(pdf, opponent) {
+  const text = pdfText(pdf);
+  for (const word of [opponent, 'Ticketing Report', 'Stagione']) {
+    assert.ok(text.includes(word), `PDF text does not contain "${word}" (letters missing?). Extracted: ${JSON.stringify(text.slice(0, 160))}`);
+  }
+  return text;
+}
 
 async function serve(deps, rate = { windowMs: 60_000, max: 1000 }) {
   const app = express();
@@ -73,12 +96,18 @@ test('closed check, privileges, channels and repeats (fakes, nothing posted to S
   const target = await lastPlayed();
   const f = fakeDeps(target);
   const { url, close } = await serve(f.deps);
+  const logged = [];
+  const realLog = console.log;
+  console.log = (...a) => { logged.push(a.join(' ')); };
   try {
     assert.equal((await call(url, {})).status, 400);
     // Not in "Partite chiuse" → 403, nothing done.
     const notClosed = await call(url, { game_id: 'not-closed' }, proxied);
     assert.equal(notClosed.status, 403);
     assert.equal((await notClosed.json()).error, 'game_not_closed');
+    // One log line per call with the game_id and the answer code.
+    assert.ok(logged.includes('[close-game] game_id="not-closed" -> 403 game_not_closed'), `missing call log line: ${JSON.stringify(logged)}`);
+    assert.ok(logged.includes('[close-game] game_id="" -> 400 game_id_required'));
     // dry_run and test_channel need an admin session or the server itself.
     assert.equal((await (await call(url, { game_id: target.gameId, dry_run: true }, proxied)).json()).error, 'dry_run_not_allowed');
     assert.equal((await call(url, { game_id: target.gameId, test_channel: 'U0TEST001' }, proxied)).status, 403);
@@ -129,7 +158,7 @@ test('closed check, privileges, channels and repeats (fakes, nothing posted to S
     assert.equal(nt.status, 503);
     assert.deepEqual(await nt.json(), { ok: false, error: 'slack_not_configured' });
     await noToken.close();
-  } finally { await close(); }
+  } finally { console.log = realLog; await close(); }
 });
 
 test(`rate limit: ${CLOSE_GAME_RATE.max} calls per minute per IP`, async () => {
@@ -186,9 +215,35 @@ test('localhost dry run for Bamberg: live sheet row, real report, two-page A4 PD
     assert.equal(pdfPageCount(pdf), 2, 'Game report must be two pages');
     const box = pdf.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/);
     assert.ok(box && Math.abs(+box[1] - 595.92) < 2 && Math.abs(+box[2] - 842.88) < 2, 'pages must be A4 portrait');
-    if (process.env.CLOSE_GAME_PDF_OUT) (await import('node:fs')).writeFileSync(process.env.CLOSE_GAME_PDF_OUT, pdf);
-    console.log(`Bamberg dry run OK: ${pdf.length} bytes, 2 A4 pages`);
+    assertReportText(pdf, 'Bamberg');
+    if (process.env.CLOSE_GAME_PDF_OUT) writeFileSync(process.env.CLOSE_GAME_PDF_OUT, pdf);
+    console.log(`Bamberg dry run OK: ${pdf.length} bytes, 2 A4 pages, text includes "Bamberg"`);
   } finally { await close(); }
+});
+
+test('no system fonts: the PDF still has its text (system font folders hidden, as in the published container)', async t => {
+  // Hide the machine's fonts in a private mount namespace and render the real Bamberg report there.
+  const probe = spawnSync('unshare', ['-rm', 'true']);
+  if (probe.error || probe.status !== 0) return t.skip('unshare not available: cannot hide system fonts here');
+  finalRows ??= await defaultCloseGameDeps.loadFinalRows();
+  const live = await fetchExtendedDbLiveRows(BAMBERG);
+  const built = buildClosedGameReport({ gameId: BAMBERG, finalRows, liveRows: live, phases: null, today: romeDay() });
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'close-game-nofonts-'));
+  const htmlFile = path.join(dir, 'report.html');
+  const pdfFile = path.join(dir, 'report.pdf');
+  writeFileSync(htmlFile, built.html);
+  const hide = ['/usr/share/fonts', '/usr/local/share/fonts', '/etc/fonts', path.join(os.homedir(), '.fonts'), path.join(os.homedir(), '.local/share/fonts')]
+    .filter(d => existsSync(d)).map(d => `mount -t tmpfs none '${d}'`).join(' && ');
+  const render = `import { renderPdf } from './server/closeGameReport.ts'; import { readFileSync, writeFileSync } from 'node:fs';
+    writeFileSync(${JSON.stringify(pdfFile)}, await renderPdf(readFileSync(${JSON.stringify(htmlFile)}, 'utf8')));`;
+  const run = spawnSync('unshare', ['-rm', 'sh', '-c', `${hide || 'true'} && fc-list 2>/dev/null | wc -l > '${dir}/fc' ; exec node --import tsx --input-type=module -e "$0"`, render],
+    { cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { ...process.env, FONTCONFIG_FILE: '' } });
+  assert.equal(run.status, 0, `render without system fonts failed: ${run.stderr.slice(-600)}`);
+  const systemFonts = existsSync(path.join(dir, 'fc')) ? readFileSync(path.join(dir, 'fc'), 'utf8').trim() : '?';
+  const pdf = readFileSync(pdfFile);
+  assert.equal(pdfPageCount(pdf), 2);
+  assertReportText(pdf, 'Bamberg');
+  console.log(`No system fonts (fc-list sees ${systemFonts}): ${pdf.length} bytes, 2 pages, text includes "Bamberg"`);
 });
 
 test('Dev Server route from localhost: real closed check, no Slack post', async () => {
