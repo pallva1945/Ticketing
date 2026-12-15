@@ -13,3 +13,7 @@ Data reality: most remaining shared e-mails are ticket BUYER e-mails with many d
 **Why:** the user wants one place to analyse the whole customer base, ready for F&B and TV, without double counting or leaking contact details across permissions.
 
 **How to apply:** new sources plug in as adapters with their own totals check against the source's page. When testing with a hand-made session cookie, include role/accessLevel claims: merch routes read JWT claims, CRM routes read the database, so a claimless token gives misleading 403s on merch only.
+
+The user describes School Cup contacts as mostly minors: “this is internal... no intent to send emails or anything”.
+**Why:** inclusion in the unified database is for analysis, not permission to contact students.
+**How to apply:** keep School Cup out of mailing workflows, including future CRM integrations. Do not loosen identity matching to hit an estimated overlap count.

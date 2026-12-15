@@ -12,7 +12,13 @@ import { membershipSummary } from '../src/utils/membership.ts';
 import { normalizeMembershipRow } from '../server/membershipRoutes.ts';
 import { registerCRMUnifiedRoutes, crmVisibleSources } from '../server/crmUnifiedRoutes.ts';
 
-/* Synthetic data only: no real customer appears in this file. */
+import { buildSchoolCupSource } from '../src/crm/sources/schoolCup.ts';
+import { schoolCupSummary, membershipRoster } from '../src/crm/programs.ts';
+import { loadMembershipList, loadSchoolCup } from '../server/crmProgramFeeds.ts';
+import { getBigQueryClient } from '../src/services/bigQueryService.ts';
+import { registerMembershipRoutes } from '../server/membershipRoutes.ts';
+
+/* Synthetic fixtures. The live check below reports aggregate counts only. */
 
 const contact = (o) => ({ source: 'ticketing', ref: Math.random().toString(36), role: 'buyer', firstName: '', lastName: '', email: '', phone: '',
   dob: '', gender: '', province: '', city: '', isCompany: false, ...o });
@@ -127,6 +133,59 @@ test('a user who sees only Merchandising gets no ticketing contact details', () 
   assert.ok(!filterPeople(d, { type: 'all' }).some(r => r.name === 'Paola Neri' && r.age !== null));
 });
 
+const program = [
+  { row_id: 1, name: 'Luca', last_name: 'Rossi', dob: '2010-03-03', tier: 'plus_39' },
+  { row_id: 2, name: 'Test', last_name: 'Member', email: 'only@example.org', tier: 'base' },
+];
+const school = [
+  { row_id: 1, name: 'Student', email: 'student@example.org', school: 'Example School', attended_pv: false, edition: '26/27' },
+  { row_id: 2, name: 'Mario', last_name: 'Rossi', email: 'mario@x.it', school: 'EXAMPLE school', attended_pv: true, edition: '26/27' },
+];
+const extended = () => [...sources().slice(0, 2), buildMembershipSource(memberRows, program), buildSchoolCupSource(school)];
+
+test('tiers enrich existing members, contacts add no sales, school grouping uses unified identities', () => {
+  const sources = extended();
+  const d = buildUnifiedDB({ sources, visible: sources.map(s => s.source), missing: [], today: '2026-12-15' });
+  const a = membershipRoster(d, 'plus_39', '', 1);
+  assert.equal(a.total, 1);
+  assert.equal(a.overlap, 1);
+  assert.equal(a.listOnly, 1);
+  assert.equal(a.rows[0].membershipSpend, 100);
+  const only = filterPeople(d, { q: 'only@example.org' })[0];
+  assert.equal(only.membership.tier, 'base');
+  assert.equal(only.totalSpend, 0);
+  assert.equal(buildProfile(d, only.id).timeline.length, 0);
+  const stats = schoolCupSummary(d);
+  assert.deepEqual([stats.students, stats.yes, stats.no, stats.linked], [2, 1, 1, 1]);
+  assert.deepEqual(stats.schools.map(s => s.count), [2]);
+  assert.equal(filterPeople(d, { season: '26/27', sources: ['schoolCup'] }).length, 2);
+  assert.equal(buildSummary(d, '', []).spendBySourceCount[3].people, 1);
+  for (const r of buildSummary(d, '', []).bySource) assert.equal(r.total, r.sourceTotal);
+});
+
+test('EU CRM source counts and unchanged BOps revenue (read only)', async () => {
+  const [list, students, snapshot, [[counts]]] = await Promise.all([
+    loadMembershipList(true), loadSchoolCup(true), registerMembershipRoutes(express()).load(true),
+    getBigQueryClient().query({ location: 'EU', query: `SELECT
+      (SELECT COUNT(*) FROM \`ticketing-migration.crm.src_membership_list\`) AS members,
+      (SELECT COUNT(*) FROM \`ticketing-migration.crm.src_school_cup\`) AS students` }),
+  ]);
+  const membership = buildMembershipSource(snapshot.rows, list), cup = buildSchoolCupSource(students);
+  assert.equal(membership.contacts.filter(c => c.program).length, counts.members);
+  assert.equal(cup.contacts.length, counts.students);
+  assert.ok(counts.members > 0 && counts.students > 0);
+  assert.equal(cup.transactions.length, 0);
+  assert.equal(cup.totalNet, 0);
+  const net = membershipSummary(snapshot.rows).net;
+  assert.equal(membership.totalNet, net);
+  const d = buildUnifiedDB({ sources: [membership, cup], visible: ['membership', 'schoolCup'], missing: [], today: new Date().toISOString().slice(0,10) });
+  const summary = buildSummary(d, '', []);
+  assert.equal(summary.bySource.find(r => r.source === 'membership').total, Math.round(net * 100) / 100);
+  assert.equal(schoolCupSummary(d).records, counts.students);
+  assert.equal(membershipRoster(d, '', '', 1).listRows, counts.members);
+  console.log(`Membership list: ${counts.members}, BOps: ${snapshot.rows.length}, School Cup: ${counts.students}; BOps net reconciled`);
+});
+
 test('permission matrix: admin, full, ticketing, merchandising, none', async () => {
   const users = {
     admin: { id: 1, role: 'admin', access_level: 'partial', status: 'active' },
@@ -139,8 +198,8 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
   const perms = { 3: ['ticketing'], 4: ['merchandising'], 5: ['revenue', 'bops'] };
   const deps = { authenticateUser: req => (req.u ? { email: req.u } : null), getUserByEmail: async e => users[e], getUserPermissions: async id => perms[id] || [] };
   const check = (u) => crmVisibleSources({ u }, deps);
-  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership']);
-  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership']);
+  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership', 'schoolCup']);
+  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership', 'schoolCup']);
   assert.deepEqual(await check('tix'), ['ticketing', 'membership']);
   assert.deepEqual(await check('merch'), ['merchandising']);
   assert.equal(await check('none'), 403);
@@ -153,7 +212,7 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
   registerCRMUnifiedRoutes(app, {
     authenticateUser: req => (req.query.u ? { email: String(req.query.u) } : null),
     getUserByEmail: deps.getUserByEmail, getUserPermissions: deps.getUserPermissions,
-    loaders: Object.fromEntries(sources().map(s => [s.source, async () => { loads.push(s.source); return s; }])),
+    loaders: Object.fromEntries(extended().map(s => [s.source, async () => { loads.push(s.source); return s; }])),
   });
   const server = app.listen(0);
   const get = async (path) => {
@@ -172,6 +231,19 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     assert.deepEqual(tix.sources, ['ticketing', 'membership']);
     const csv = await get('/api/crm/unified/export.csv?u=admin&type=all');
     assert.equal(csv.status, 200);
+    assert.doesNotMatch(csv.text, /student@example.org/);
+    assert.match(csv.text, /mario@x.it/);
+    assert.doesNotMatch((await get('/api/crm/unified/export.csv?u=full&includeSchoolCup=1')).text, /student@example.org/);
+    assert.match((await get('/api/crm/unified/export.csv?u=admin&includeSchoolCup=1')).text, /student@example.org/);
+    assert.equal((await get('/api/crm/unified/schoolCup?u=tix')).status, 403);
+    assert.equal((await get('/api/crm/unified/membership?u=merch')).status, 403);
+    assert.equal(JSON.parse((await get('/api/crm/unified/membership?u=tix&tier=base')).text).total, 1);
+    assert.doesNotMatch((await get('/api/crm/unified/people?u=tix')).text, /schoolCup|Example School|student@example.org/i);
+    assert.equal(JSON.parse((await get('/api/crm/unified/schoolCup?u=full')).text).students, 2);
+    const loaded = () => loads.filter(s => s === 'schoolCup').length;
+    assert.equal(loaded(), 1);
+    await get('/api/crm/unified/schoolCup?u=full&refresh=1');
+    assert.equal(loaded(), 2);
     assert.match(csv.text, /^\uFEFF?id,name,type/);
     assert.equal((await get('/api/crm/unified/person/nope?u=admin')).status, 404);
   } finally { server.close(); }

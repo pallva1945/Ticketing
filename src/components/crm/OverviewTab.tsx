@@ -213,8 +213,8 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
       {/* Spend by number of sources */}
       <div className={card}>
         <h3 className={h3}>{t('Spend by number of sources')}</h3>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{t('People who buy from more sources spend more on average.')}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{t('Average spend per person')}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {summary.spendBySourceCount.filter(b => b.sources <= summary.visible.length).map(b => (
             <div key={b.sources} className="rounded-lg bg-gray-50 dark:bg-gray-800/60 p-4">
               <p className="text-xs text-gray-500 dark:text-gray-400">{b.sources === 1 ? t('1 source') : `${b.sources} ${t('sources')}`}</p>
@@ -270,7 +270,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              {summary.visible.map(s => <Bar key={s} dataKey={s} name={sourceLabel(s)} stackId="a" fill={sourceColor(s)} />)}
+              {summary.visible.filter(s => s !== 'schoolCup').map(s => <Bar key={s} dataKey={s} name={sourceLabel(s)} stackId="a" fill={sourceColor(s)} />)}
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -285,7 +285,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
               <tr className="border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
                 <th className="text-left py-2 px-2">#</th>
                 <th className="text-left py-2 px-2">{t('Name')}</th>
-                {summary.visible.map(s => <th key={s} className="text-right py-2 px-2">{sourceLabel(s)}</th>)}
+                {summary.visible.filter(s => s !== 'schoolCup').map(s => <th key={s} className="text-right py-2 px-2">{sourceLabel(s)}</th>)}
                 <th className="text-right py-2 px-2">{t('Total')}</th>
               </tr>
             </thead>
@@ -294,7 +294,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
                 <tr key={p.id} onClick={() => onChange({ tab: 'people', person: p.id })} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer">
                   <td className="py-2 px-2 text-gray-400">{i + 1}</td>
                   <td className="py-2 px-2 font-medium text-gray-800 dark:text-gray-100">{p.name}</td>
-                  {summary.visible.map(s => <td key={s} className="py-2 px-2 text-right text-gray-600 dark:text-gray-300">{p[s] ? formatEuro(p[s]) : '—'}</td>)}
+                  {summary.visible.filter(s => s !== 'schoolCup').map(s => <td key={s} className="py-2 px-2 text-right text-gray-600 dark:text-gray-300">{p[s] ? formatEuro(p[s]) : '—'}</td>)}
                   <td className="py-2 px-2 text-right font-semibold text-gray-900 dark:text-white">{formatEuro(p.total)}</td>
                 </tr>
               ))}

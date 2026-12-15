@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { ProgramRoster } from './ProgramPanels';
 import { BOpsMembershipSection } from '../BOpsMembershipSection';
 import { bopsMembershipAccrual, parseBopsSheetData } from '../BOpsDashboard';
 
 /** Members list (moved from the BOps revenue page). "Accrued to date" is the BOps ledger's Membership line, as before. */
-export const MembershipCRMTab: React.FC = () => {
+export const MembershipCRMTab: React.FC<{ open: (id: string) => void }> = ({ open }) => {
   const [accrual, setAccrual] = useState<{ accrued: number | null; through: string }>({ accrued: null, through: '—' });
   useEffect(() => {
     let cancelled = false;
@@ -12,5 +13,9 @@ export const MembershipCRMTab: React.FC = () => {
     }).catch(() => { /* stays "—" */ });
     return () => { cancelled = true; };
   }, []);
-  return <BOpsMembershipSection accrued={accrual.accrued} accruedThrough={accrual.through} />;
+  return <>
+    <ProgramRoster open={open} />
+    <h2 className="text-lg font-semibold">BOps · Membership</h2>
+    <BOpsMembershipSection accrued={accrual.accrued} accruedThrough={accrual.through} />
+  </>;
 };

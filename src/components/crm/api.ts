@@ -2,8 +2,8 @@ import type { CRMLiveSourceId, CRMPersonRow } from '../../crm/types';
 
 /** Client shapes of the /api/crm/unified routes (see server/crmUnifiedRoutes.ts). */
 
-export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership';
-export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership'];
+export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership' | 'schoolCup';
+export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership', 'schoolCup'];
 
 export interface CRMHashState {
   tab: CRMTab;
@@ -15,7 +15,7 @@ export interface CRMHashState {
   person: string;
 }
 
-const LIVE: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership'];
+const LIVE: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup'];
 
 export function readCRMHash(hash = window.location.hash): CRMHashState {
   const raw = hash.replace(/^#/, '');
@@ -82,7 +82,7 @@ export interface CRMProfile {
   perSource: {
     source: CRMLiveSourceId; roles: string[]; seasons: string[];
     ticketingSpend: number; ticketsBought: number; ticketsUsed: number; merchSpend: number; merchOrders: number;
-    membershipSpend: number; membership: { package: string; status: string } | null; firstSeen: string; lastActivity: string;
+    membershipSpend: number; membership: { package: string; status: string; tier?: string } | null; firstSeen: string; lastActivity: string;
   }[];
   timeline: { source: CRMLiveSourceId; kind: string; date: string; season: string; description: string; category: string;
     quantity: number; amountNet: number; items?: string[]; status?: string }[];

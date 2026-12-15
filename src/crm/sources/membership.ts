@@ -1,22 +1,24 @@
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
 import { foldText, normalizeProvince, normalizeDob, normalizeEmail, normalizePhone, normalizeSeason, toIsoDateTime } from '../normalize';
-import type { MembershipRow } from '../../utils/membership';
+import { membershipListContacts, type MembershipListRow } from './membershipList';
+import { membershipCents, type MembershipRow } from '../../utils/membership';
 
 /**
  * Membership (BigQuery membership_db, the rows behind the Membership CRM section).
  * Member = the holder columns and gets the spend (membership_net); payer = buyer_* and gets a
  * zero-amount "paid" entry, so each euro counts once. Status: paid / included_sponsorship.
  */
-export function buildMembershipSource(rows: MembershipRow[]): CRMSourceData {
+export function buildMembershipSource(rows: MembershipRow[], list: MembershipListRow[] = []): CRMSourceData {
   const contacts = new Map<string, CRMContact>();
   const transactions: CRMTransaction[] = [];
   const anonymous: CRMSourceData['anonymous'] = [];
-  let totalNet = 0;
+  let totalCents = 0;
   const add = (c: CRMContact) => { if (!contacts.has(c.ref)) contacts.set(c.ref, c); };
 
   for (const r of rows) {
-    const amount = r.membership_net ?? 0;
-    totalNet += amount;
+    const cents = membershipCents(r.membership_net);
+    const amount = cents / 100;
+    totalCents += cents;
     const season = normalizeSeason(r.season);
     const date = toIsoDateTime(r.buy_date);
     const isCompany = r.holder_type === 'company';
@@ -53,5 +55,5 @@ export function buildMembershipSource(rows: MembershipRow[]): CRMSourceData {
       }
     }
   }
-  return { source: 'membership', contacts: [...contacts.values()], transactions, anonymous, totalNet, warnings: [] };
+  return { source: 'membership', contacts: [...contacts.values(), ...membershipListContacts(list)], transactions, anonymous, totalNet: totalCents / 100, warnings: [] };
 }

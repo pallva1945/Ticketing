@@ -128,6 +128,7 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
 
       {data && <p className="text-xs text-gray-500 dark:text-gray-400">
         {data.total.toLocaleString('it-IT')} {t('results')} · {formatEuro(data.totals.spend)} · {data.totals.withEmail.toLocaleString('it-IT')} {t('with email')}
+        {visible.includes('schoolCup') && ` · ${t('CSV excludes School Cup-only contacts')}`}
         {data.total > 10000 && ` · ${t('CSV export is limited to the first 10,000 rows')}`}
       </p>}
 
@@ -153,13 +154,13 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
                 <td className="px-3 py-2 font-medium text-gray-800 dark:text-gray-100 whitespace-nowrap">
                   {r.name}{r.flags.length > 0 && <AlertTriangle size={12} className="inline ml-1 text-amber-500" aria-label={t('Linked with lower confidence')} />}
                 </td>
-                <td className="px-3 py-2"><span className="flex flex-wrap gap-1">{r.sources.map(s => <SourceBadge key={s} id={s} label={sourceLabel(s)} small />)}</span></td>
+                <td className="px-3 py-2"><span className="flex flex-wrap gap-1">{r.sources.map(s => <SourceBadge key={s} id={s} label={sourceLabel(s)} small />)}</span>{r.school && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{r.school}</div>}</td>
                 <td className="px-3 py-2 text-gray-600 dark:text-gray-300 max-w-[220px] truncate">{r.email || '—'}</td>
                 <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">{r.age ?? '—'}</td>
                 <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{r.province || '—'}</td>
                 {visible.includes('ticketing') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.ticketingSpend ? formatEuro(r.ticketingSpend) : '—'}</td>}
                 {visible.includes('merchandising') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.merchSpend ? formatEuro(r.merchSpend) : '—'}</td>}
-                {visible.includes('membership') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.membership ? (r.membershipSpend ? formatEuro(r.membershipSpend) : r.membership.package) : '—'}</td>}
+                {visible.includes('membership') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.membership ? (r.membershipSpend ? formatEuro(r.membershipSpend) : r.membership.package || '€0') : '—'}{r.membership?.tier && <div className="text-xs text-teal-600 dark:text-teal-300">{r.membership.tier}</div>}</td>}
                 <td className="px-3 py-2 text-right font-semibold text-gray-900 dark:text-white">{formatEuro(r.totalSpend)}</td>
                 <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400 whitespace-nowrap">{formatDay(r.lastActivity)}</td>
               </tr>

@@ -1,3 +1,4 @@
+import { membershipRoster, schoolCupSummary } from '../src/crm/programs.js';
 import type express from 'express';
 import type { CRMLiveSourceId, CRMSourceData } from '../src/crm/types.js';
 import { LIVE_SOURCE_IDS } from '../src/crm/types.js';
@@ -27,16 +28,21 @@ const PAGE_SIZE = 50;
 const EXPORT_LIMIT = 10_000;
 
 /** Visible live sources for the request, or the HTTP status to answer. */
-export async function crmVisibleSources(req: express.Request, deps: Pick<CRMUnifiedDeps, 'authenticateUser' | 'getUserByEmail' | 'getUserPermissions'>): Promise<401 | 403 | CRMLiveSourceId[]> {
+async function crmAccess(req: express.Request, deps: Pick<CRMUnifiedDeps, 'authenticateUser' | 'getUserByEmail' | 'getUserPermissions'>): Promise<401 | 403 | { sources: CRMLiveSourceId[]; admin: boolean }> {
   const session = deps.authenticateUser(req);
   if (!session?.email) return 401;
   const user = await deps.getUserByEmail(String(session.email));
   if (!user || user.status !== 'active' || (user.expires_at && new Date(user.expires_at) < new Date())) return 403;
   const live = CRM_SOURCES.filter(s => s.status === 'live');
-  if (user.role === 'admin' || user.access_level === 'full') return live.map(s => s.id as CRMLiveSourceId);
+  if (user.role === 'admin' || user.access_level === 'full') return { sources: live.map(s => s.id as CRMLiveSourceId), admin: user.role === 'admin' };
   const perms = await deps.getUserPermissions(user.id);
   const visible = live.filter(s => s.permission && perms.includes(s.permission)).map(s => s.id as CRMLiveSourceId);
-  return visible.length ? visible : 403;
+  return visible.length ? { sources: visible, admin: false } : 403;
+}
+
+export async function crmVisibleSources(...args: Parameters<typeof crmAccess>) {
+  const access = await crmAccess(...args);
+  return typeof access === 'number' ? access : access.sources;
 }
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]).flatMap(x => String(x).split(',')).map(s => s.trim()).filter(Boolean);
@@ -94,15 +100,15 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
   };
 
   /** Guard + database for a request; answers the error itself and returns null. */
-  const guarded = async (req: express.Request, res: express.Response): Promise<{ db: UnifiedDB; visible: CRMLiveSourceId[] } | null> => {
+  const guarded = async (req: express.Request, res: express.Response): Promise<{ db: UnifiedDB; visible: CRMLiveSourceId[]; admin: boolean } | null> => {
     res.set('Cache-Control', 'private, no-store');
-    let access: Awaited<ReturnType<typeof crmVisibleSources>>;
-    try { access = await crmVisibleSources(req, deps); }
+    let access: Awaited<ReturnType<typeof crmAccess>>;
+    try { access = await crmAccess(req, deps); }
     catch { res.status(503).json({ success: false, code: 'access_check_failed' }); return null; }
     if (access === 401) { res.status(401).json({ success: false, code: 'not_authenticated' }); return null; }
     if (access === 403) { res.status(403).json({ success: false, code: 'crm_access_required' }); return null; }
     try {
-      return { db: await load(access, one(req.query.refresh) === '1'), visible: access };
+      return { db: await load(access.sources, one(req.query.refresh) === '1'), visible: access.sources, admin: access.admin };
     } catch (e: any) {
       // Error kind and code location only; never values or rows.
       console.warn(`CRM unified build failed (${e?.code || e?.name || 'error'} ${String(e?.stack || '').split('\n')[1]?.trim() || ''})`);
@@ -120,6 +126,19 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
       res.json({ success: true, sources: access });
     } catch { res.status(503).json({ success: false, code: 'access_check_failed' }); }
   });
+
+  for (const source of ['membership', 'schoolCup'] as const) {
+    app.get(`/api/crm/unified/${source}`, async (req, res) => {
+      const g = await guarded(req, res);
+      if (!g) return;
+      if (!g.visible.includes(source)) { res.status(403).json({ success: false, code: 'crm_access_required' }); return; }
+      if (!g.db.visible.includes(source)) { res.status(503).json({ success: false, code: `${source}_unavailable` }); return; }
+      const data = source === 'membership'
+        ? membershipRoster(g.db, one(req.query.tier), one(req.query.q).slice(0, 200), Number(req.query.page))
+        : schoolCupSummary(g.db);
+      res.json({ success: true, ...data });
+    });
+  }
 
   app.get('/api/crm/unified/summary', async (req, res) => {
     const g = await guarded(req, res);
@@ -154,7 +173,10 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
   app.get('/api/crm/unified/export.csv', async (req, res) => {
     const g = await guarded(req, res);
     if (!g) return;
-    const rows = filterPeople(g.db, filtersFrom(req.query)).slice(0, EXPORT_LIMIT);
+    const allowStudents = g.admin && req.query.includeSchoolCup === '1';
+    const rows = filterPeople(g.db, filtersFrom(req.query))
+      .filter(r => allowStudents || r.sources.some(source => source !== 'schoolCup'))
+      .slice(0, EXPORT_LIMIT);
     const header = ['id', 'name', 'type', 'email', 'phone', 'age', 'province', 'sources', 'ticketing_spend', 'tickets_bought', 'tickets_used',
       'merch_spend', 'merch_orders', 'membership_package', 'membership_status', 'membership_spend', 'total_spend', 'first_seen', 'last_activity', 'flags'];
     const lines = rows.map(r => [r.id, r.name, r.type, r.email, r.phone, r.age ?? '', r.province, r.sources.join('+'), r.ticketingSpend, r.ticketsBought,

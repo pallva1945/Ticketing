@@ -13,7 +13,7 @@ export interface PersonAgg {
   sources: CRMLiveSourceId[];
   ticketingSpend: number; ticketsBought: number; ticketsUsed: number;
   merchSpend: number; merchOrders: number;
-  membershipSpend: number; membership: { package: string; status: string } | null;
+  membershipSpend: number; membership: CRMPersonRow['membership'];
   totalSpend: number;
   firstSeen: string; lastActivity: string; firstSource: CRMLiveSourceId | null;
   /** Holds an ABB (season ticket) of the season, as buyer or holder. */
@@ -29,6 +29,7 @@ export interface PersonRecord {
   /** E-mails this person uses that are shared by more than SHARED_EMAIL_NAMES names in the same role. */
   sharedEmails: string[];
   marketingConsent: boolean | undefined;
+  school?: string;
   contactSources: CRMLiveSourceId[];
   search: string;
   contacts: number[];
@@ -144,6 +145,21 @@ export function buildUnifiedDB(input: {
         addTx(bySeason.get(t.season)!, t);
       }
     }
+    const program = cs.flatMap(c => c.program ? [c.program] : []);
+    if (program.length) {
+      // Preserve every recorded amount and status. The list is not dated, so it is not a sale in any season.
+      const tiers = [...new Set(program.map(r => r.tier).filter(Boolean))].sort();
+      const tier = tiers.join(' · ');
+      all.membership = { ...(all.membership ?? { package: mostFrequent(program.map(r => r.package)), status: 'List only' }), tier, tiers };
+      for (const agg of bySeason.values()) if (agg.membership) agg.membership.tier = tier;
+    }
+    const students = cs.flatMap(c => c.student ? [c.student] : []);
+    const school = [...new Set(students.map(r => r.school).filter(Boolean))].join(' · ');
+    for (const { edition } of students) if (edition) {
+      const agg = bySeason.get(edition) ?? emptyAgg();
+      if (!agg.sources.includes('schoolCup')) agg.sources.push('schoolCup');
+      bySeason.set(edition, agg);
+    }
     const contactSources = [...new Set(cs.map(c => c.source))].sort((a, b) => LIVE_SOURCE_IDS.indexOf(a) - LIVE_SOURCE_IDS.indexOf(b));
     // Contacts without transactions (e.g. shop accounts with no sale) still place the person in the source.
     for (const s of contactSources) if (!all.sources.includes(s)) all.sources.push(s);
@@ -161,14 +177,14 @@ export function buildUnifiedDB(input: {
       province: weighted(c => c.province.trim().toUpperCase()), city: titleCase(weighted(c => c.city.trim())),
       roles: [...new Set(cs.map(c => c.role))], flags: identity.flags, sharedEmails: identity.sharedEmails,
       marketingConsent: consents.length ? consents.includes(true) : undefined,
-      contactSources,
-      search: foldText([...new Set(cs.map(c => `${c.firstName} ${c.lastName}`)), ...new Set(emails), ...new Set(cs.map(c => c.phone))].join(' ')),
+      contactSources, school: school || undefined,
+      search: foldText([school, ...new Set(cs.map(c => `${c.firstName} ${c.lastName}`)), ...new Set(emails), ...new Set(cs.map(c => c.phone))].join(' ')),
       contacts: identity.members, txs, all, bySeason,
     };
   });
 
   const { current, previous } = seasonsAround(input.today);
-  const seasons = [...new Set([current, ...transactions.map(t => t.season).filter(Boolean)])].sort().reverse();
+  const seasons = [...new Set([current, ...transactions.map(t => t.season).filter(Boolean), ...contacts.flatMap(c => c.student?.edition ? [c.student.edition] : [])])].sort().reverse();
   return {
     builtAt: new Date().toISOString(), today: input.today, visible: input.visible, missing: input.missing, warnings: [...new Set(warnings)],
     people, byId: new Map(people.map(p => [p.id, p])), contacts, transactions, anonymous,
@@ -184,7 +200,7 @@ export function toRow(p: PersonRecord, season: string): CRMPersonRow {
   const v = viewOf(p, season) ?? emptyAgg();
   return {
     id: p.id, name: p.name, type: p.type, email: p.email, phone: p.phone, age: p.age, province: p.province,
-    sources: v.sources, roles: p.roles,
+    sources: v.sources, roles: p.roles, school: v.sources.includes('schoolCup') ? p.school : undefined,
     ticketingSpend: v.ticketingSpend, ticketsBought: v.ticketsBought, ticketsUsed: v.ticketsUsed,
     merchSpend: v.merchSpend, merchOrders: v.merchOrders, membership: v.membership, membershipSpend: v.membershipSpend,
     totalSpend: v.totalSpend, firstSeen: v.firstSeen, lastActivity: v.lastActivity, flags: p.flags,
@@ -207,7 +223,7 @@ export function inSegment(db: UnifiedDB, p: PersonRecord, segment: CrossSellId, 
     case 'merch_no_tix': return !!v && v.merchOrders > 0 && !v.sources.includes('ticketing');
     case 'abb_no_member': {
       const cur = p.bySeason.get(db.currentSeason);
-      return !!cur?.abb && !cur.sources.includes('membership');
+      return !!cur?.abb && !cur.sources.includes('membership') && p.all.membership?.tier === undefined;
     }
     case 'member_no_merch': return !!v && !!v.membership && !v.sources.includes('merchandising');
     case 'lapsed': return p.bySeason.has(db.previousSeason) && !p.bySeason.has(db.currentSeason);
@@ -344,7 +360,8 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
     overlap: [...overlap].map(([combo, o]) => ({ combo, sources: combo.split('+'), people: o.people, spend: cents(o.spend) }))
       .sort((a, b) => b.people - a.people),
     crossSell: CROSS_SELL.map(c => ({ id: c.id, available: segments.some(x => x.id === c.id), count: crossSell.get(c.id) || 0 })),
-    spendBySourceCount: [1, 2, 3].map(n => {
+    spendBySourceCount: db.visible.map((_, i) => {
+      const n = i + 1;
       const b = bySourceCount.get(n) || { people: 0, spend: 0 };
       return { sources: n, people: b.people, spend: cents(b.spend), avg: b.people ? cents(b.spend / b.people) : 0 };
     }),
@@ -375,9 +392,9 @@ export function buildProfile(db: UnifiedDB, id: string) {
     finish(agg);
     return {
       source, roles: uniq(cs.filter(c => c.source === source).map(c => c.role)),
-      seasons: uniq(txs.map(t => t.season)).sort().reverse(),
+      seasons: uniq(source === 'schoolCup' ? cs.map(c => c.student?.edition || '') : txs.map(t => t.season)).sort().reverse(),
       ticketingSpend: agg.ticketingSpend, ticketsBought: agg.ticketsBought, ticketsUsed: agg.ticketsUsed,
-      merchSpend: agg.merchSpend, merchOrders: agg.merchOrders, membershipSpend: agg.membershipSpend, membership: agg.membership,
+      merchSpend: agg.merchSpend, merchOrders: agg.merchOrders, membershipSpend: agg.membershipSpend, membership: source === 'membership' ? p.all.membership : null,
       firstSeen: agg.firstSeen, lastActivity: agg.lastActivity,
     };
   });

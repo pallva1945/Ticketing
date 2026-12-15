@@ -4,12 +4,12 @@
  * paginated /api/crm/unified routes; the browser never receives the raw source tables.
  */
 
-export type CRMSourceId = 'ticketing' | 'merchandising' | 'membership' | 'fnb' | 'tv';
-export type CRMLiveSourceId = 'ticketing' | 'merchandising' | 'membership';
-export const LIVE_SOURCE_IDS: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership'];
+export type CRMSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'fnb' | 'tv';
+export type CRMLiveSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup';
+export const LIVE_SOURCE_IDS: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup'];
 
 /** buyer = paid (ticketing, membership payer); holder = on the ticket; member = membership holder; customer = shop customer. */
-export type CRMRole = 'buyer' | 'holder' | 'member' | 'customer';
+export type CRMRole = 'buyer' | 'holder' | 'member' | 'customer' | 'student';
 
 /** One appearance of a person (or company) in one source. Many rows of a source may share one contact. */
 export interface CRMContact {
@@ -29,6 +29,8 @@ export interface CRMContact {
   isCompany: boolean;
   /** XShop marketing consent: true/false when the account says so, undefined when unknown or not a shop source. */
   marketingConsent?: boolean;
+  program?: { tier: string; package: string };
+  student?: { school: string; attended: boolean | null; entries: number; edition: string };
 }
 
 export type CRMTransactionKind = 'ticket_bought' | 'ticket_used' | 'merch_order' | 'membership' | 'membership_paid';
@@ -81,7 +83,8 @@ export interface CRMPersonRow {
   ticketsUsed: number;
   merchSpend: number;
   merchOrders: number;
-  membership: { package: string; status: string } | null;
+  membership: { package: string; status: string; tier?: string; tiers?: string[] } | null;
+  school?: string;
   membershipSpend: number;
   totalSpend: number;
   firstSeen: string;

@@ -78,7 +78,8 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
                     <div className="flex items-center justify-between mb-1"><SourceBadge id={s.source} label={sourceLabel(s.source)} small /><span className="text-[11px] text-gray-500">{s.seasons.join(', ')}</span></div>
                     {s.source === 'ticketing' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.ticketingSpend)} · {s.ticketsBought} {t('tickets bought')} · {s.ticketsUsed} {t('tickets used')}</p>}
                     {s.source === 'merchandising' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.merchSpend)} · {s.merchOrders} {t('orders')}</p>}
-                    {s.source === 'membership' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.membershipSpend)}{s.membership ? ` · ${s.membership.package} (${s.membership.status})` : ''}</p>}
+                    {s.source === 'schoolCup' && <p className="text-xs">{p.school || '—'}</p>}
+                    {s.source === 'membership' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.membershipSpend)}{s.membership ? ` · ${s.membership.package} (${s.membership.status})${s.membership.tier ? ` · ${s.membership.tier}` : ''}` : ''}</p>}
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{t('Roles')}: {s.roles.map(r => t(r)).join(', ')} · {formatDay(s.firstSeen)} → {formatDay(s.lastActivity)}</p>
                   </div>
                 ))}

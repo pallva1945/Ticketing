@@ -21,6 +21,7 @@ export const CRM_SOURCES: CRMSourceDef[] = [
   { id: 'ticketing', label: 'Ticketing', color: '#2563eb', status: 'live', permission: 'ticketing' },
   { id: 'merchandising', label: 'Merchandising', color: '#ea580c', status: 'live', permission: 'merchandising' },
   { id: 'membership', label: 'Membership', color: '#0d9488', status: 'live', permission: 'ticketing' },
+  { id: 'schoolCup', label: 'School Cup', color: '#8751cc', status: 'live', permission: null },
   { id: 'fnb', label: 'Food & Beverage', color: '#9ca3af', status: 'coming', permission: null },
   { id: 'tv', label: 'TV', color: '#9ca3af', status: 'coming', permission: null },
 ];

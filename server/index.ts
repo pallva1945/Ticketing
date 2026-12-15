@@ -17,6 +17,8 @@ import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoute
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
 import type { CRMSourceData } from "../src/crm/types";
 import { buildTicketingSource } from "../src/crm/sources/ticketing";
+import { loadMembershipList, loadSchoolCup } from './crmProgramFeeds.js';
+import { buildSchoolCupSource } from '../src/crm/sources/schoolCup';
 import { buildMembershipSource } from "../src/crm/sources/membership";
 import { buildMerchandisingSource, xshopAccountDetails } from "../src/crm/sources/merchandising";
 import { readXShopProductMap } from "./xshopProductMap.js";
@@ -1837,7 +1839,7 @@ registerXShopRoutes(app);
 // Unified CRM (#crm): built from the same caches as the Ticketing CRM, the Merchandising page and Membership.
 {
   let merchMemo: { key: string; data: CRMSourceData } | null = null;
-  let memberMemo: { at: number; data: CRMSourceData } | null = null;
+
   registerCRMUnifiedRoutes(app, {
     authenticateUser, getUserByEmail, getUserPermissions,
     loaders: {
@@ -1846,10 +1848,10 @@ registerXShopRoutes(app);
         return fresh.unified;
       },
       membership: async (refresh) => {
-        const snapshot = await membershipFeed.load(refresh);
-        if (memberMemo?.at !== snapshot.at) memberMemo = { at: snapshot.at, data: buildMembershipSource(snapshot.rows) };
-        return memberMemo.data;
+        const [snapshot, list] = await Promise.all([membershipFeed.load(refresh), loadMembershipList(refresh)]);
+        return buildMembershipSource(snapshot.rows, list);
       },
+      schoolCup: async refresh => buildSchoolCupSource(await loadSchoolCup(refresh)),
       merchandising: async () => {
         const data = await loadXShopData(false, false);
         // Same scope as the Merchandising page: in 2026/27 only `merchandise` products (Luis's mapping).

@@ -15,8 +15,8 @@ export interface MembershipRow {
   source: string;
 }
 
-const cents = (v: number | null) => Math.round((v ?? 0) * 100);
-const sum = (rows: MembershipRow[], pick: (r: MembershipRow) => number | null) => rows.reduce((s, r) => s + cents(pick(r)), 0) / 100;
+export const membershipCents = (v: number | null) => Math.round((v ?? 0) * 100);
+const sum = (rows: MembershipRow[], pick: (r: MembershipRow) => number | null) => rows.reduce((s, r) => s + membershipCents(pick(r)), 0) / 100;
 
 /** Whole years on `today` (YYYY-MM-DD) for a YYYY-MM-DD birth date; null when unknown. */
 export function ageOn(dob: string, today: string): number | null {
