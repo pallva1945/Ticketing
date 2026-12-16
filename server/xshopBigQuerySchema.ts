@@ -8,9 +8,14 @@ export const CLUB_DATASET = 'ticketing_migration';
 export const FINANCE_DATASET = 'finance';
 export const BQ_SCHEMA_VERSION = 'club-dataset-v1';
 const club = (name: string) => `${PROJECT}.${CLUB_DATASET}.${name}`;
+export function storeTables(id: 'merch' | 'fb') {
+  const prefix = id === 'fb' ? 'xshop_fb_' : 'xshop_';
+  return { orders: club(prefix + 'orders'), lines: club(prefix + 'order_lines'),
+    customers: club(prefix + 'customers'), products: club(prefix + 'products') };
+}
+export const FB_TABLES = storeTables('fb');
 export const TABLES = {
-  orders: club('xshop_orders'), lines: club('xshop_order_lines'), customers: club('xshop_customers'),
-  products: club('xshop_products'), coupons: club('xshop_coupons'), giftCardRecords: club('xshop_gift_card_records'),
+  ...storeTables('merch'), coupons: club('xshop_coupons'), giftCardRecords: club('xshop_gift_card_records'),
   giftCards: club('xshop_gift_cards'), // view
   financeOrders: `${PROJECT}.${FINANCE_DATASET}.xshop_orders`, financeLines: `${PROJECT}.${FINANCE_DATASET}.xshop_order_lines`, // views, no personal data
 };

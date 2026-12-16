@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { registerFBRoutes } from '../server/fbRoutes.ts';
 import { fbItemsSql, fbXShopSql, fetchFBFromBigQuery, getBigQueryClient } from '../src/services/bigQueryService.ts';
 import { byBar, metrics, mismatch, products } from '../src/utils/fb.ts';
-import { FBAnalysis } from '../src/components/fb/GameDayFB.tsx';
+import { FBAnalysis, GameDayFB } from '../src/components/fb/GameDayFB.tsx';
 import { XShop } from '../src/components/fb/Detail.tsx';
 
 const allowed = {
@@ -69,6 +69,8 @@ test('real EU data via the F&B route, GameDay roles, cache, fixture reconciliati
   assert.ok(data.items.every(i => season.some(g => g.Game_ID === i.Game_ID)));
   assert.ok(data.games.some(g => g.GameDay_Sales === null));
   const html = renderToStaticMarkup(React.createElement(FBAnalysis,{data:{...data, games: [...baseline, {...baseline[0],Game_ID:'missing', GameDay_Sales:null, Total_Transactions:null, Fix_Rent:null, Share_Revenue:null, Estimated:true}], items:referenceItems}}));
+  assert.match(renderToStaticMarkup(React.createElement(GameDayFB)), /set by attendance.*5% of net bar sales in every game/);
+  assert.match(html, /F&amp;B store not connected yet/);
   assert.match(html,/estimated/);
   assert.match(html,/PV minus GameDay/);
   assert.match(html,/49\.715,45/);

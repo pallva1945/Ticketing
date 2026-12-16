@@ -4,7 +4,8 @@ import { getBigQueryClient } from '../src/services/bigQueryService';
 import { productFamily } from '../src/utils/merchandisingFamilies';
 import { periodOf } from '../src/utils/corpVerticals';
 import { isArenaOrder } from '../src/utils/merchandisingGameDay';
-import { mapXShopProduct, normalizeXShopPayment } from './xshopMapping';
+import { refundsFor } from './xshopSync';
+import { isPendingPaymentOrder, isRecognizedOrder, mapPendingOrder, mapXShopOrder, mapXShopProduct, normalizeXShopPayment } from './xshopMapping';
 import {
   aggregateXShopMonthly, feedPeriods, orderContributions, pendingContributions, readHomeGameDates,
   writeXShopSalesMonthly, xshopChannel, type XShopContribution, type XShopMonthlyRow,
@@ -12,7 +13,7 @@ import {
 import { BQ_SCHEMA_KEY, type RecordKind, type XShopStore } from './xshopStore';
 import {
   BQ_SCHEMA_VERSION, COUPON_COLS, CUSTOMER_COLS, FINANCE_LINE_VIEW_COLUMNS, FINANCE_ORDER_VIEW_COLUMNS, GIFT_CARD_RECORD_COLS, LINE_COLS, LINE_MONEY,
-  ORDER_COLS, PRODUCT_COLS, TABLES, createTableSql, paramTypes, selectExprs, selectSql, toParam, type Col,
+  ORDER_COLS, PRODUCT_COLS, TABLES, FB_TABLES, createTableSql, paramTypes, selectExprs, selectSql, toParam, type Col,
 } from './xshopBigQuerySchema';
 
 /**
@@ -272,27 +273,32 @@ async function runWithRetry(query: string, params: Row, types: Row) {
   }
 }
 
+// Provisioning, order writes and customer totals must always use the same destination.
+// The F&B tables are provisioned separately; never run merchandising/finance DDL for them.
+type Destination = { tables: typeof FB_TABLES; ensure: () => Promise<unknown>; run: typeof runWithRetry };
+const merchTarget: Destination = { tables: TABLES, ensure: ensureXShopTables, run: runWithRetry };
+
 /**
  * Replaces the rows of these orders in one transaction, only where our version is at least as new
  * as the one in BigQuery (the other environment may have written a newer one). Deleted orders lose
  * their rows.
  */
-export async function writeXShopOrders(batch: { orderId: string; modifiedAt: string; deleted: boolean; rows: XShopBigQueryOrder | null }[]) {
+export async function writeXShopOrders(batch: { orderId: string; modifiedAt: string; deleted: boolean; rows: XShopBigQueryOrder | null }[], target = merchTarget) {
   if (!batch.length) return;
-  await ensureXShopTables();
-  const winners = `(SELECT i.id FROM UNNEST(@incoming) i LEFT JOIN \`${TABLES.orders}\` o ON o.order_id = i.id
+  await target.ensure();
+  const winners = `(SELECT i.id FROM UNNEST(@incoming) i LEFT JOIN \`${target.tables.orders}\` o ON o.order_id = i.id
     WHERE o.order_id IS NULL OR o.modified_at <= TIMESTAMP(i.modified_at))`;
   const writtenAt = { written_at: 'CURRENT_TIMESTAMP()' };
   const query = `BEGIN TRANSACTION;
 CREATE TEMP TABLE winners AS ${winners};
-DELETE FROM \`${TABLES.orders}\` WHERE order_id IN (SELECT id FROM winners);
-DELETE FROM \`${TABLES.lines}\` WHERE order_id IN (SELECT id FROM winners);
-INSERT INTO \`${TABLES.orders}\` (${ORDER_COLS.map(col => col.name).join(', ')})
+DELETE FROM \`${target.tables.orders}\` WHERE order_id IN (SELECT id FROM winners);
+DELETE FROM \`${target.tables.lines}\` WHERE order_id IN (SELECT id FROM winners);
+INSERT INTO \`${target.tables.orders}\` (${ORDER_COLS.map(col => col.name).join(', ')})
 SELECT ${selectSql(ORDER_COLS, 'r', writtenAt)} FROM UNNEST(@orders) r WHERE r.order_id IN (SELECT id FROM winners);
-INSERT INTO \`${TABLES.lines}\` (${LINE_COLS.map(col => col.name).join(', ')})
+INSERT INTO \`${target.tables.lines}\` (${LINE_COLS.map(col => col.name).join(', ')})
 SELECT ${selectSql(LINE_COLS, 'l', writtenAt)} FROM UNNEST(@lines) l WHERE l.order_id IN (SELECT id FROM winners);
 COMMIT TRANSACTION;`;
-  await runWithRetry(query, {
+  await target.run(query, {
     incoming: batch.map(item => ({ id: item.orderId, modified_at: item.modifiedAt })),
     orders: batch.flatMap(item => item.rows ? [toParam(ORDER_COLS, item.rows.order)] : []),
     lines: batch.flatMap(item => item.rows ? item.rows.lines.map(line => toParam(LINE_COLS, line)) : []),
@@ -300,16 +306,16 @@ COMMIT TRANSACTION;`;
 }
 
 /** Upsert by key where ours is at least as new (customers keep their order totals, set separately). */
-async function mergeRecords(table: string, cols: Col[], key: string, rows: Row[], keep: string[] = []) {
+async function mergeRecords(table: string, cols: Col[], key: string, rows: Row[], keep: string[] = [], target = merchTarget) {
   if (!rows.length) return;
-  await ensureXShopTables();
+  await target.ensure();
   const written = cols.filter(col => !keep.includes(col.name));
   const select = selectExprs(written, 'r', { written_at: 'CURRENT_TIMESTAMP()' });
   const aliased = written.map((col, index) => `${select[index]} AS ${col.name}`);
   const query = `MERGE \`${table}\` t USING (SELECT ${aliased.join(', ')} FROM UNNEST(@rows) r) s ON t.${key} = s.${key}
 WHEN MATCHED AND (t.modified_at IS NULL OR s.modified_at IS NULL OR t.modified_at <= s.modified_at) THEN UPDATE SET ${written.filter(col => col.name !== key).map(col => `${col.name} = s.${col.name}`).join(', ')}
 WHEN NOT MATCHED THEN INSERT (${written.map(col => col.name).join(', ')}) VALUES (${written.map(col => `s.${col.name}`).join(', ')})`;
-  await runWithRetry(query, { rows: rows.map(row => toParam(cols, row)) }, { rows: [paramTypes(cols)] });
+  await target.run(query, { rows: rows.map(row => toParam(cols, row)) }, { rows: [paramTypes(cols)] });
 }
 
 const CUSTOMER_TOTALS = ['loyalty_points', 'total_orders', 'total_spent', 'total_spent_net', 'first_order_at', 'last_order_at', 'last_order_id'];
@@ -318,16 +324,16 @@ const CUSTOMER_TOTALS = ['loyalty_points', 'total_orders', 'total_spent', 'total
  * Customer totals and guests, from the orders table (the shared source, so both environments agree).
  * The same email unifies an account and its guest orders; orders without an email stay unattributed.
  */
-export async function refreshXShopCustomerTotals() {
-  await ensureXShopTables();
+export async function refreshXShopCustomerTotals(target = merchTarget) {
+  await target.ensure();
   const query = `BEGIN TRANSACTION;
-CREATE TEMP TABLE accounts AS SELECT LOWER(email) AS email, MIN(customer_key) AS customer_key FROM \`${TABLES.customers}\`
+CREATE TEMP TABLE accounts AS SELECT LOWER(email) AS email, MIN(customer_key) AS customer_key FROM \`${target.tables.customers}\`
   WHERE customer_type = 'registered' AND NOT deleted AND IFNULL(email, '') != '' GROUP BY 1;
 CREATE TEMP TABLE agg AS
 WITH o AS (
   SELECT o.*, COALESCE(IF(o.customer_id > 0, CONCAT('id:', CAST(o.customer_id AS STRING)), NULL), a.customer_key,
     IF(IFNULL(o.customer_email, '') != '', CONCAT('guest:', LOWER(o.customer_email)), NULL)) AS customer_key
-  FROM \`${TABLES.orders}\` o LEFT JOIN accounts a ON a.email = LOWER(o.customer_email))
+  FROM \`${target.tables.orders}\` o LEFT JOIN accounts a ON a.email = LOWER(o.customer_email))
 SELECT customer_key, COUNTIF(counted) AS total_orders, SUM(IF(counted, total - IFNULL(refunded, 0), 0)) AS total_spent,
   SUM(IF(counted, net_after_refunds, 0)) AS total_spent_net, SUM(IF(counted, IFNULL(loyalty_points, 0), 0)) AS loyalty_points,
   MIN(IF(counted, COALESCE(paid_at, created_at), NULL)) AS first_order_at, MAX(IF(counted, COALESCE(paid_at, created_at), NULL)) AS last_order_at,
@@ -335,12 +341,12 @@ SELECT customer_key, COUNTIF(counted) AS total_orders, SUM(IF(counted, total - I
   ARRAY_AGG(STRUCT(customer_email, customer_first_name, customer_last_name, customer_phone, customer_company, billing_vat_number, billing, shipping)
     ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 1)[OFFSET(0)] AS latest
 FROM o WHERE customer_key IS NOT NULL GROUP BY customer_key;
-UPDATE \`${TABLES.customers}\` c SET total_orders = IFNULL(a.total_orders, 0), total_spent = IFNULL(a.total_spent, 0), total_spent_net = IFNULL(a.total_spent_net, 0),
+UPDATE \`${target.tables.customers}\` c SET total_orders = IFNULL(a.total_orders, 0), total_spent = IFNULL(a.total_spent, 0), total_spent_net = IFNULL(a.total_spent_net, 0),
   loyalty_points = IFNULL(a.loyalty_points, 0), first_order_at = a.first_order_at, last_order_at = a.last_order_at, last_order_id = a.last_order_id
-FROM (SELECT c2.customer_key, agg.* EXCEPT (customer_key) FROM \`${TABLES.customers}\` c2 LEFT JOIN agg USING (customer_key) WHERE c2.customer_type = 'registered') a
+FROM (SELECT c2.customer_key, agg.* EXCEPT (customer_key) FROM \`${target.tables.customers}\` c2 LEFT JOIN agg USING (customer_key) WHERE c2.customer_type = 'registered') a
 WHERE c.customer_key = a.customer_key;
-DELETE FROM \`${TABLES.customers}\` WHERE customer_type = 'guest' AND customer_key NOT IN (SELECT customer_key FROM agg WHERE STARTS_WITH(customer_key, 'guest:'));
-MERGE \`${TABLES.customers}\` t USING (SELECT * FROM agg WHERE STARTS_WITH(customer_key, 'guest:')) s ON t.customer_key = s.customer_key
+DELETE FROM \`${target.tables.customers}\` WHERE customer_type = 'guest' AND customer_key NOT IN (SELECT customer_key FROM agg WHERE STARTS_WITH(customer_key, 'guest:'));
+MERGE \`${target.tables.customers}\` t USING (SELECT * FROM agg WHERE STARTS_WITH(customer_key, 'guest:')) s ON t.customer_key = s.customer_key
 WHEN MATCHED THEN UPDATE SET email = s.latest.customer_email, first_name = s.latest.customer_first_name, last_name = s.latest.customer_last_name,
   phone = s.latest.customer_phone, company = s.latest.customer_company, vat_number = s.latest.billing_vat_number, billing = s.latest.billing, shipping = s.latest.shipping,
   billing_address_1 = JSON_VALUE(s.latest.billing, '$.address_1'), billing_address_2 = JSON_VALUE(s.latest.billing, '$.address_2'), billing_city = JSON_VALUE(s.latest.billing, '$.city'),
@@ -359,7 +365,7 @@ VALUES (s.customer_key, 'guest', s.latest.customer_email, s.latest.customer_firs
   JSON_VALUE(s.latest.shipping, '$.postcode'), JSON_VALUE(s.latest.shipping, '$.country'),
   s.total_orders, s.total_spent, s.total_spent_net, s.loyalty_points, s.first_order_at, s.last_order_at, s.last_order_id, false, 'orders', CURRENT_TIMESTAMP());
 COMMIT TRANSACTION;`;
-  await runWithRetry(query, {}, {});
+  await target.run(query, {}, {});
 }
 
 /** The books feed rebuilt from the order lines (same rows and columns as before). */
@@ -391,6 +397,52 @@ const RECORDS: { kind: RecordKind; table: string; cols: Col[]; key: string; keep
   { kind: 'giftCards', table: TABLES.giftCardRecords, cols: GIFT_CARD_RECORD_COLS, key: 'card_key', row: record => giftCardRow(record.id, record.payload, record.modifiedAt) },
 ];
 
+type DirtyOrder = Awaited<ReturnType<XShopStore['dirtyOrders']>>[number];
+async function flushStore(store: XShopStore, target: Destination, mapOrder: (order: DirtyOrder) => XShopBigQueryOrder) {
+  const written: Record<string, number> = { orders: 0 };
+  for (;;) {
+    const dirty = await store.dirtyOrders(CHUNK);
+    if (!dirty.length) break;
+    await writeXShopOrders(dirty.map(order => ({
+      orderId: String(order.orderId), deleted: order.deleted,
+      modifiedAt: order.deleted ? new Date().toISOString() : order.modifiedAt,
+      rows: order.deleted ? null : mapOrder(order),
+    })), target);
+    await store.markSynced(dirty);
+    written.orders += dirty.length;
+    if (dirty.length < CHUNK) break;
+  }
+  for (const spec of RECORDS) {
+    const table = spec.kind === 'customers' || spec.kind === 'products' ? target.tables[spec.kind]
+      : target === merchTarget ? spec.table : null;
+    if (!table) continue;
+    written[spec.kind] = 0;
+    for (;;) {
+      const dirty = await store.dirtyRecords(spec.kind, 200);
+      if (!dirty.length) break;
+      await mergeRecords(table, spec.cols, spec.key, dirty.map(spec.row), spec.keep, target);
+      await store.markRecordsSynced(spec.kind, dirty);
+      written[spec.kind] += dirty.length;
+      if (dirty.length < 200) break;
+    }
+  }
+  await refreshXShopCustomerTotals(target);
+  return written;
+}
+
+/** No merchandising snapshot, family map, finance views, monthly feed or CRM consumer. */
+export async function syncFBToBigQuery(store: XShopStore, run = runWithRetry) {
+  const target: Destination = { tables: FB_TABLES, ensure: async () => {}, run };
+  const noGameTags = new Set<string>();
+  return flushStore(store, target, order => {
+    const raw = order.payload;
+    const mapped = isRecognizedOrder(raw) ? mapXShopOrder(raw, refundsFor(order)) : null;
+    const pending = isPendingPaymentOrder(raw) ? mapPendingOrder(raw) : null;
+    return bigQueryRows(raw, order.source, order.modifiedAt, mapped, pending, noGameTags,
+      () => ({ family: '', title: '' }), order.refundDetails ?? []);
+  });
+}
+
 /**
  * After each committed snapshot: everything changed since its last write goes to BigQuery
  * (orders, customers, products, coupons, gift cards), customer totals are refreshed and the books
@@ -407,32 +459,8 @@ export async function syncXShopBigQuery(store: XShopStore, snapshot: Merchandisi
     const pending = new Map((snapshot.pendingPayment ?? []).map(order => [order.id, order]));
     const products = new Map(snapshot.products.map(product => [product.id, product]));
     const catalogue = (id: string) => ({ family: productFamily(products.get(id)), title: products.get(id)?.title ?? '' });
-    const written: Record<string, number> = { orders: 0 };
-    for (;;) {
-      const dirty = await store.dirtyOrders(CHUNK);
-      if (!dirty.length) break;
-      await writeXShopOrders(dirty.map(order => ({
-        orderId: String(order.orderId), deleted: order.deleted,
-        modifiedAt: order.deleted ? new Date().toISOString() : order.modifiedAt,
-        rows: order.deleted ? null : bigQueryRows(order.payload, order.source, order.modifiedAt, mapped.get(String(order.orderId)) ?? null,
-          pending.get(String(order.orderId)) ?? null, homeGameDates, catalogue, order.refundDetails ?? []),
-      })));
-      await store.markSynced(dirty);
-      written.orders += dirty.length;
-      if (dirty.length < CHUNK) break;
-    }
-    for (const spec of RECORDS) {
-      written[spec.kind] = 0;
-      for (;;) {
-        const dirty = await store.dirtyRecords(spec.kind, 200);
-        if (!dirty.length) break;
-        await mergeRecords(spec.table, spec.cols, spec.key, dirty.map(spec.row), spec.keep);
-        await store.markRecordsSynced(spec.kind, dirty);
-        written[spec.kind] += dirty.length;
-        if (dirty.length < 200) break;
-      }
-    }
-    await refreshXShopCustomerTotals();
+    const written = await flushStore(store, merchTarget, order => bigQueryRows(order.payload, order.source, order.modifiedAt,
+      mapped.get(String(order.orderId)) ?? null, pending.get(String(order.orderId)) ?? null, homeGameDates, catalogue, order.refundDetails ?? []));
     const { periods, rows } = await feedFromOrderLines(new Date(), homeGameDates);
     await writeXShopSalesMonthly(periods, rows);
     console.log(`XShop BigQuery: ${Object.entries(written).map(([kind, count]) => `${count} ${kind}`).join(', ')} written; customer totals refreshed; monthly feed rebuilt from the order lines (${rows.length} rows, ${periods[0]} to ${periods.at(-1)})`);

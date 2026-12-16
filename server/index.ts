@@ -37,6 +37,7 @@ import { registerXeroRoutes } from "./xeroRoutes.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
 import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild } from "./xshopApi.js";
 import { refreshGiveawayNotes } from "./xshopSync.js";
+import { registerFBStore } from "./xshopFB.js";
 import { registerXShopWebhook } from "./xshopWebhook.js";
 import aiRoutes from "./aiRoutes.js";
 import crypto from "crypto";
@@ -82,6 +83,7 @@ app.use(compression());
 app.use(cors());
 app.use(cookieParser());
 // XShop webhooks need the raw body for the signature: registered before the JSON parser.
+const fbStore = registerFBStore(app);
 const xshopWebhook = registerXShopWebhook(app, xshopStore, () => scheduleXShopRebuild(), undefined,
   async orderId => await refreshGiveawayNotes(xshopStore, [orderId]) > 0);
 // Giveaway notes (AUT/MOT) are not in webhooks: read them once at start-up (the API may be blocked; then stored notes stay).
@@ -1364,7 +1366,7 @@ app.get("/api/sponsorship/bigquery", async (req, res) => {
   }
 });
 
-const clearFB = registerFBRoutes(app, CACHE_TTL);
+const clearFB = registerFBRoutes(app, CACHE_TTL, undefined, fbStore.connected);
 
 // GameDay BigQuery endpoint
 let gameDayCache: { csvContent: string; rawRows: any[]; rowCount: number; timestamp: number } | null = null;
@@ -2090,5 +2092,6 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log('Pre-warming XShop merchandising snapshot in background...');
   void loadXShopData().catch(err => console.log('XShop pre-warm error:', err.message));
   // Webhook deliveries accepted before a restart but not processed yet.
+  void fbStore.catchUp();
   void xshopWebhook.catchUp().catch(() => console.warn('XShop webhook catch-up failed'));
 });

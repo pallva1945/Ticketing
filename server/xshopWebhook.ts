@@ -2,13 +2,15 @@ import express from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { XShopStore } from './xshopStore';
 
+import { MERCH_STORE, type XShopConfig } from './xshopConfig';
+
 /**
  * XShop (WooCommerce) webhooks: `POST /api/xshop/webhook`, no session. Each delivery must carry
  * X-WC-Webhook-Signature = base64 HMAC-SHA256 of the raw body with the secret XSHOP_WEBHOOK_SECRET;
  * without the secret everything is refused. A delivery is logged, answered 200 at once and
  * processed afterwards (its payload is kept only until processed, so a restart can finish it).
  */
-export const XSHOP_WEBHOOK_PATH = '/api/xshop/webhook';
+export const XSHOP_WEBHOOK_PATH = MERCH_STORE.webhookPath;
 export const XSHOP_WEBHOOK_MAX_BYTES = 2 * 1024 * 1024;
 export const XSHOP_WEBHOOK_RATE = { windowMs: 60_000, max: 300 };
 const ORDER_TOPICS = new Set(['order.created', 'order.updated', 'order.restored', 'order.deleted']);
@@ -76,9 +78,10 @@ export async function applyXShopDelivery(store: XShopStore, topic: string, paylo
 }
 
 export function registerXShopWebhook(app: express.Application, store: XShopStore, onChange: () => void,
-  secret = () => process.env.XSHOP_WEBHOOK_SECRET,
+  secret: (() => string | undefined) | undefined = undefined,
   /** Giveaway orders: read their staff notes (AUT/MOT); resolves true when new notes were stored. */
-  readGiveawayNotes: ((orderId: number) => Promise<boolean>) | null = null) {
+  readGiveawayNotes: ((orderId: number) => Promise<boolean>) | null = null,
+  config: XShopConfig = MERCH_STORE) {
   async function handleDelivery(id: number, topic: string, payload: Row, receivedAt: string) {
     try {
       const { result, detail, changed } = await applyXShopDelivery(store, topic, payload, receivedAt);
@@ -89,13 +92,13 @@ export function registerXShopWebhook(app: express.Application, store: XShopStore
       }
     } catch (error) {
       // Never log the payload (customer data) or raw errors with it.
-      const detail = error instanceof Error ? error.message.slice(0, 200) : 'unknown error';
-      console.warn(`XShop webhook ${topic} could not be processed: ${detail}`);
+      const detail = config.id === 'fb' ? 'F&B delivery failed' : error instanceof Error ? error.message.slice(0, 200) : 'unknown error';
+      console.warn(config.id === 'fb' ? detail : `XShop webhook ${topic} could not be processed: ${detail}`);
       await store.finishDelivery(id, 'failed', detail).catch(() => {});
     }
   }
 
-  app.post(XSHOP_WEBHOOK_PATH, createRateLimit(), express.raw({ type: () => true, limit: XSHOP_WEBHOOK_MAX_BYTES }), async (req, res) => {
+  app.post(config.webhookPath, createRateLimit(), express.raw({ type: () => true, limit: XSHOP_WEBHOOK_MAX_BYTES }), async (req, res) => {
     const receivedAt = new Date().toISOString();
     const deliveryId = header(req, 'x-wc-webhook-delivery-id');
     const topic = header(req, 'x-wc-webhook-topic');
@@ -103,7 +106,7 @@ export function registerXShopWebhook(app: express.Application, store: XShopStore
     const log = (result: string, detail: string | null = null, resourceId: string | null = null) =>
       store.logDelivery({ deliveryId, topic, resourceId, receivedAt, result, detail }).catch(() => 0);
     try {
-      const key = secret();
+      const key = secret ? secret() : process.env[config.webhookName];
       if (!key) {
         await log('rejected_no_secret');
         res.status(503).json({ success: false, message: 'Webhook not configured' });
@@ -149,7 +152,7 @@ export function registerXShopWebhook(app: express.Application, store: XShopStore
     }
   });
   // Payload too large and other body errors: answer without a stack trace.
-  app.use(XSHOP_WEBHOOK_PATH, (error: Row, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  app.use(config.webhookPath, (error: Row, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!error) return next();
     void store.logDelivery({ deliveryId: null, topic: null, resourceId: null, receivedAt: new Date().toISOString(),
       result: 'rejected', detail: error.type === 'entity.too.large' ? 'body too large' : 'unreadable body' }).catch(() => {});

@@ -13,7 +13,7 @@ export interface FBDetail {
   Season: string; Liga: string; kind: 'time' | 'payment' | 'bar' | 'customers'; label: string;
   sales: number; receipts: number; identified: number; anonymous: number; holders: number; repeat: number; buyers: number;
 }
-export interface FBData { games: FBGame[]; bars: FBBar[]; items: FBItem[]; xshop: FBDetail[] }
+export interface FBData { fbConnected?: boolean; games: FBGame[]; bars: FBBar[]; items: FBItem[]; xshop: FBDetail[] }
 export type Value = number | null;
 export const ratio = (a: Value, b: Value) => a == null || b == null || b <= 0 ? null : a / b;
 export const sum = <T,>(rows: T[], pick: (r: T) => Value) => {

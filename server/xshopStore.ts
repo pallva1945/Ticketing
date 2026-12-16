@@ -42,7 +42,7 @@ const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical((value as Row)[key])])) : value;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 
-export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
+export function createXShopStore(pool: pg.Pool, prefix = 'xshop_', provisioned = false) {
   const t = {
     orders: `${prefix}raw_orders`, products: `${prefix}raw_products`, customers: `${prefix}raw_customers`,
     deliveries: `${prefix}webhook_deliveries`, state: `${prefix}sync_state`,
@@ -76,7 +76,7 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_') {
       return (await pool.query(`SELECT payload FROM ${table} WHERE NOT deleted ORDER BY ${idColumn}`)).rows.map(row => row.payload);
     },
   });
-  let ready: Promise<void> | null = null;
+  let ready: Promise<void> | null = provisioned ? Promise.resolve() : null;
   const init = () => ready ??= pool.query(`
     CREATE TABLE IF NOT EXISTS ${t.orders} (
       order_id BIGINT PRIMARY KEY,

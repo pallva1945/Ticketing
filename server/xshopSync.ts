@@ -4,6 +4,8 @@ import { fetchAllXShop, fetchXShopAPI, fetchXShopOrderNotes, mapConcurrent } fro
 import { parseGiveawayNotes, payloadNotes, staffNotes, wantsGiveawayNotes } from './xshopOrderNotes';
 import { API_SYNCED_THROUGH_KEY, STORE_COMPLETE_KEY, type StoredOrder, type XShopStore } from './xshopStore';
 
+import { MERCH_STORE, type XShopConfig } from './xshopConfig';
+
 type Row = Record<string, any>;
 /** Overlap for the incremental refresh, so an order saved while the last one ran is not missed. */
 const OVERLAP_MS = 10 * 60 * 1000;
@@ -54,19 +56,20 @@ export async function buildSnapshotFromStore(store: XShopStore): Promise<Merchan
  * Full the first time (or `full`), afterwards only orders and products modified since the last
  * successful refresh. Customers are always read in full (the API has no modified filter for them).
  */
-export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, full = false) {
+export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, full = false, config: XShopConfig = MERCH_STORE) {
+  const request: typeof fetchXShopAPI = (resource, params, abort) => fetchXShopAPI(resource, params, abort, config);
   const started = new Date();
   const since = full ? null : await store.getState(API_SYNCED_THROUGH_KEY);
   const filters: Record<string, string> = since ? { modified_after: wooGmt(new Date(Date.parse(since) - OVERLAP_MS).toISOString()), dates_are_gmt: 'true' } : {};
-  const rawOrders = await fetchAllXShop('orders', fetchXShopAPI, signal, filters);
-  const rawProducts = await fetchAllXShop('products', fetchXShopAPI, signal, filters);
-  const rawCustomers = await fetchAllXShop('customers', fetchXShopAPI, signal, { role: 'all' });
-  const rawCoupons = await fetchAllXShop('coupons', fetchXShopAPI, signal);
+  const rawOrders = await fetchAllXShop('orders', request, signal, filters);
+  const rawProducts = await fetchAllXShop('products', request, signal, filters);
+  const rawCustomers = await fetchAllXShop('customers', request, signal, { role: 'all' });
+  const rawCoupons = config.id === 'fb' ? [] : await fetchAllXShop('coupons', request, signal);
   const refunds = new Map((await mapConcurrent(rawOrders.filter(order => order.refunds?.length), 3, async order => ({
-    id: order.id, refunds: await fetchAllXShop(`orders/${order.id}/refunds`, fetchXShopAPI, signal),
+    id: order.id, refunds: await fetchAllXShop(`orders/${order.id}/refunds`, request, signal),
   }))).map(row => [row.id, row.refunds]));
   const variations = new Map((await mapConcurrent(rawProducts.filter(product => product.type === 'variable'), 3, async product => ({
-    id: product.id, rows: await fetchAllXShop(`products/${product.id}/variations`, fetchXShopAPI, signal),
+    id: product.id, rows: await fetchAllXShop(`products/${product.id}/variations`, request, signal),
   }))).map(row => [row.id, row.rows]));
   signal?.throwIfAborted();
   const receivedAt = started.toISOString();
@@ -89,7 +92,7 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
     if (!customerIds.has(Number(customer.id))) await store.deleteCustomer(Number(customer.id));
   }
   const couponIds = new Set(rawCoupons.map(row => Number(row.id)));
-  for (const coupon of await store.loadCoupons()) {
+  if (config.id === 'merch') for (const coupon of await store.loadCoupons()) {
     if (!couponIds.has(Number(coupon.id))) await store.deleteCoupon(Number(coupon.id));
   }
   if (!since) {
@@ -105,7 +108,7 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
     await store.setState(STORE_COMPLETE_KEY, receivedAt);
   }
   await store.setState(API_SYNCED_THROUGH_KEY, receivedAt);
-  changed += await refreshGiveawayNotes(store, undefined, signal);
+  if (config.id === 'merch') changed += await refreshGiveawayNotes(store, undefined, signal);
   console.log(`XShop ${since ? 'incremental' : 'full'} API refresh: ${rawOrders.length} orders, ${rawProducts.length} products, ${rawCustomers.length} customers and ${rawCoupons.length} coupons read, ${changed} changed`);
   return { full: !since, orders: rawOrders.length, products: rawProducts.length, changed };
 }

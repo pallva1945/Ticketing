@@ -7,14 +7,16 @@ import { syncXShopBigQuery } from './xshopBigQuery';
 import { xshopSnapshotStore } from './xshopSnapshotStore';
 import { XShopReadError, withXShopRetries, xshopRetryDelay, xshopHttpError } from './xshopRead';
 
-type Row = Record<string, any>;
-const ROOT = 'https://store.pallacanestrovarese.it/wp-json/wc/v3/';
+import { MERCH_STORE, fbRoot, type XShopConfig } from './xshopConfig';
 
-export async function fetchXShopAPI(resource: string, params: Record<string, string> = {}, signal?: AbortSignal) {
+type Row = Record<string, any>;
+
+export async function fetchXShopAPI(resource: string, params: Record<string, string> = {}, signal?: AbortSignal, config: XShopConfig = MERCH_STORE) {
   signal?.throwIfAborted();
-  const key = process.env.XSHOP_CONSUMER_KEY;
-  const secret = process.env.XSHOP_CONSUMER_SECRET;
-  if (!key || !secret) throw new XShopReadError('credentials');
+  const ROOT = config.id === 'fb' ? fbRoot() : config.root;
+  const key = process.env[config.keyName];
+  const secret = process.env[config.secretName];
+  if (!ROOT || !key || !secret) throw new XShopReadError('credentials');
   const url = new URL(resource, ROOT);
   if (!url.href.startsWith(ROOT)) throw new Error('Invalid XShop API resource');
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
@@ -53,7 +55,7 @@ export async function fetchXShopOrderNotes(orderId: number, signal?: AbortSignal
   const secret = process.env.XSHOP_CONSUMER_SECRET;
   if (!key || !secret) throw new XShopReadError('credentials');
   if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('Invalid XShop order id');
-  const url = new URL(`orders/${orderId}/notes`, ROOT);
+  const url = new URL(`orders/${orderId}/notes`, MERCH_STORE.root);
   url.searchParams.set('type', 'internal');
   return withXShopRetries(async () => {
     const response = await fetch(url, {
@@ -129,7 +131,7 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   return snapshot;
 }
 
-export const xshopStore = createXShopStore(pool);
+export const xshopStore = createXShopStore(pool, MERCH_STORE.prefix);
 // Every committed snapshot also writes the changed orders to BigQuery and rebuilds the books feed.
 const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore, undefined, undefined, undefined, undefined,
   snapshot => syncXShopBigQuery(xshopStore, snapshot));

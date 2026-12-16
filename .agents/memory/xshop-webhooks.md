@@ -13,3 +13,5 @@ XShop's bot protection blocks the published app's API calls and XShop will not w
   **Why:** the user said excluding personal data was a mistake. Still never send to BQ: login tokens, card/payment secrets, order keys; never to the AI chat; never in logs.
 - Gift-card codes/balances and loyalty balances have no XShop API; only the export (if XShop provides it) can bring them.
 - 2026-12-09: giveaway AUT/MOT details live in XShop private order notes (not in orders/webhooks). Production cannot read the notes API, so notes there need XShop to add them to the payload; imported Shopify giveaways lost their tags (no Shopify token left).
+- Luis clarified “Ojo, va a ser otro xshop”: the arena bars have a different store, not a product category of the merchandise store.
+  **Why:** order, delivery and account IDs can overlap; never infer that two same-numbered records belong to the same sale or fan. Do not use the original credentials as a fallback.

@@ -31,7 +31,7 @@ export function GameDayFB() {
       <button disabled={loading} onClick={() => setRequest(x => x + 1)} className={`${input} flex items-center gap-2`}><RefreshCw size={14} className={loading ? 'animate-spin' : ''}/>{l('Refresh', 'Aggiorna')}</button>
     </div>
     <p className="rounded-xl bg-indigo-50 dark:bg-indigo-950/50 px-5 py-4 text-sm leading-relaxed text-indigo-900 dark:text-indigo-200">
-      {l('A concessionaire runs the bars. PV earns fixed rent plus 5% of net bar sales when attendance exceeds the threshold. Bar sales are the operator’s turnover, not PV revenue. All amounts exclude VAT.', 'I bar sono gestiti da un concessionario. PV riceve un canone fisso più il 5% delle vendite nette quando le presenze superano la soglia. Le vendite dei bar sono fatturato del gestore, non ricavi PV. Importi IVA esclusa.')}
+      {l("A concessionaire runs the bars. PV earns a fixed rent per game (set by attendance) plus 5% of net bar sales in every game. Bar sales are the operator's turnover, not PV revenue. All amounts exclude VAT.", 'I bar sono gestiti da un concessionario. PV riceve un canone fisso a partita (in base alle presenze) più il 5% delle vendite nette in ogni partita. Le vendite dei bar sono fatturato del gestore, non ricavi PV. Importi IVA esclusa.')}
     </p>
     {failed ? <div role="alert" className="flex items-center gap-2 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"><AlertCircle size={16}/>{l('F&B data unavailable', 'Dati F&B non disponibili')}</div>
       : data ? <FBAnalysis data={data} /> : <p className={muted}>{l('Loading…','Caricamento…')}</p>}
@@ -139,6 +139,10 @@ export function FBAnalysis({ data }: { data: FBData }) {
         [l('Season total', 'Totale stagione'), current.sales, current.rent, current.share, current.revenue, current.page].map(v => <strong>{typeof v === 'string' ? v : money(v)}</strong>),
       ]}/>
     </Panel>
+    <div className={`${card} p-4 flex flex-wrap items-center gap-2 text-sm`}>
+      <strong>{l('XShop data status', 'Stato dati XShop')}</strong>
+      <span className={muted}>{data.fbConnected ? l('F&B store configured', 'Negozio F&B configurato') : l('F&B store not connected yet', 'Negozio F&B non ancora collegato')}</span>
+    </div>
     <XShop rows={data.xshop.filter(r => r.Season === season && r.Liga === league)}/>
   </>;
 }
