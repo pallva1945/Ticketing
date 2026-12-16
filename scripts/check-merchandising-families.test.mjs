@@ -5,7 +5,7 @@ import { mapXShopOrder, mapXShopProduct } from '../server/xshopMapping.ts';
 
 const imported = (extra = {}) => ({
   id: 1, number: '1', status: 'completed', currency: 'EUR', created_via: 'shopify-import',
-  date_created_gmt: '2026-07-01T09:36:33', date_paid_gmt: '2026-07-01T09:36:29',
+  date_modified_gmt: '2026-07-02T09:36:33', date_created_gmt: '2026-07-01T09:36:33', date_paid_gmt: '2026-07-01T09:36:29',
   total: '249', total_tax: '44.90', prices_include_tax: true,
   shipping_total: '0', shipping_tax: '0', shipping_lines: [], fee_lines: [], refunds: [], meta_data: [],
   line_items: [{ id: 10, name: 'Canotta', product_id: 2, quantity: 1, total: '249', total_tax: '0' }],

@@ -197,7 +197,9 @@ test('arena merchandise stays in GameDay: Merchandising compares store sales out
   assert.match(merch, /excludeGameDayMerch = excludeGameDayMerchSetting \|\| arenaInGameDay/);
   assert.match(merch, /Sold at the arena on game days/);
   assert.match(merch, /counted in GameDay/);
-  assert.match(merch, /merchBooks\.earned_to_date \+ corpVerticals\.data\.arenaMerchandise\.earned_to_date/);
+  assert.match(merch, /closedMerch\.store \+ corpVerticals\.data\.arenaMerchandise\.earned_to_date/);
+  assert.match(app, /merchBooksRevenue\(sum[\s\S]+otherMerchandiseByMonth/);
+  assert.ok((await corp()).otherMerchandiseByMonth);
   // The route's earned_source text never reaches a tooltip.
   assert.doesNotMatch(app, /earned_source/);
 });

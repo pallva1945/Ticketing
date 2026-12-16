@@ -122,15 +122,34 @@ test('shipping by month is the feed Shipping rows (shipping net after refunds)',
   assert.equal(feed, 8);
 });
 
-const route = await fetch('http://localhost:5000/api/corp/verticals').then(r => r.ok ? r.json() : null).catch(() => null);
-test('live: Merchandising books = feed merchandise + shipping − books arena, same closed months (within €5)',
-  { skip: (!process.env.GOOGLE_CLOUD_CREDENTIALS || !route) && 'needs BigQuery and the Dev Server' }, async () => {
+import { merchBooksRevenue } from '../src/utils/merchBooks.ts';
+import { compareWithBooks } from '../src/utils/corpVerticals.ts';
+
+test('live: store merchandise + shipping − arena + other books lines matches each closed month and YTD', async () => {
+  const origin = process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000';
+  const response = await fetch(`${origin}/api/corp/verticals`);
+  assert.ok(response.ok);
+  const route = await response.json();
+  assert.ok(route.closedPeriods.length && route.otherMerchandiseByMonth && route.arenaMerchandiseByMonth);
+  assert.deepEqual(Object.keys(route.otherMerchandiseByMonth).sort(), route.closedPeriods);
   const { getBigQueryClient } = await import('../src/services/bigQueryService.ts');
-  const [[row]] = await getBigQueryClient().query({ location: 'EU', params: { closed: route.closedPeriods }, query: `
-    SELECT CAST((SELECT SUM(net_revenue) FROM \`ticketing-migration.finance.xshop_products_mapped\` WHERE treatment = 'merchandise' AND CAST(period AS STRING) IN UNNEST(@closed)) AS FLOAT64) AS merch,
-      CAST((SELECT SUM(shipping_net) FROM \`ticketing-migration.finance.xshop_sales_monthly\` WHERE row_type = 'shipping' AND CAST(period AS STRING) IN UNNEST(@closed)) AS FLOAT64) AS shipping` });
-  const page = Math.round((row.merch + row.shipping - route.arenaMerchandise.earned_to_date) * 100) / 100;
-  const books = route.verticals.Merchandising.earned_to_date;
-  console.log(`# Merchandising through ${route.closedThrough}: merchandise ${row.merch} + shipping ${row.shipping} - arena ${route.arenaMerchandise.earned_to_date} = ${page}; books ${books}`);
-  assert.ok(Math.abs(page - books) < 5, `page ${page} vs books ${books}`);
+  const [rows] = await getBigQueryClient().query({ location: 'EU', params: { closed: route.closedPeriods }, query: `
+    WITH store AS (
+      SELECT period, net_revenue AS amount FROM \`ticketing-migration.finance.xshop_products_mapped\` WHERE treatment = 'merchandise'
+      UNION ALL SELECT period, shipping_net FROM \`ticketing-migration.finance.xshop_sales_monthly\` WHERE row_type = 'shipping'
+    ) SELECT CAST(period AS STRING) AS period, CAST(SUM(amount) AS FLOAT64) AS net FROM store
+      WHERE CAST(period AS STRING) IN UNNEST(@closed) GROUP BY period` });
+  let ytd = 0;
+  for (const period of route.closedPeriods) {
+    const arena = route.arenaMerchandiseByMonth[period];
+    const other = route.otherMerchandiseByMonth[period];
+    const books = route.rows.find(r => r.vertical === 'Merchandising' && r.period === period && r.closed_month)?.earned_revenue;
+    assert.ok([arena,other,books].every(Number.isFinite), `Missing books data: ${period}`);
+    const store = (rows.find(r => r.period === period)?.net ?? 0) - arena;
+    const {total} = merchBooksRevenue(store, [other]);
+    console.log(`${period}: store ${store.toFixed(2)} + other ${other} = ${total}; books ${books}`);
+    assert.ok(compareWithBooks(books,total).matches, `${period}: page ${total} vs books ${books}`);
+    ytd += Math.round(total * 100);
+  }
+  assert.ok(compareWithBooks(route.verticals.Merchandising.earned_to_date, ytd / 100).matches);
 });

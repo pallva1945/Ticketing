@@ -55,6 +55,7 @@ import TicketingReportDialog from './components/TicketingReportDialog';
 import GameDayReportDialog from './components/GameDayReportDialog';
 import MonthlyBoardReportDialog from './components/MonthlyBoardReportDialog';
 import MerchReportDialog from './components/MerchReportDialog';
+import { merchBooksRevenue } from './utils/merchBooks';
 import { closedCutoffFrom, corpGoalsFrom, corpVertical, compareWithBooks, filterToClosed, formatBooksEuro, formatClosedMonth, formatCutoffMonth, isSeason2627, openMonthName, periodOf, PHASE_GOAL_SHARE, phaseTargets, inPlayForecast, type CorpVerticalsState } from './utils/corpVerticals';
 function convertBigQueryRowsToGameDayCSV(rows: any[]): string {
   if (!rows || rows.length === 0) return '';
@@ -2668,10 +2669,11 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           ticketing: data.length ? sum(tixGames.map(game => game.totalRevenue)) : null,
           gameday: gameDayData.length ? sum(gdGames.map(game => game.totalRevenue - game.tixRevenue)) : null,
           // Merchandise products only (Luis's mapping, applied by the server) + shipping charged to
-          // customers (its own Merchandising ledger row) − the books' arena merchandise.
+          // customers − arena + independent non-store books lines (closed months only).
           merchandising: merchByMonth && merchShippingByMonth && corpVerticals.data.arenaMerchandise
-              ? Math.round((sum([...closed].map(period => (merchByMonth[period] || 0) + (merchShippingByMonth[period] || 0)))
-                  - corpVerticals.data.arenaMerchandise.earned_to_date) * 100) / 100
+              ? merchBooksRevenue(sum([...closed].map(period => (merchByMonth[period] || 0) + (merchShippingByMonth[period] || 0)))
+                  - corpVerticals.data.arenaMerchandise.earned_to_date,
+                  corpVerticals.data.otherMerchandiseByMonth ? Object.values(corpVerticals.data.otherMerchandiseByMonth) : null).total
               : null,
       };
   }, [corpVerticals, playedTicketingData, gameDayData, performanceDay, data.length, merchByMonth, merchShippingByMonth]);

@@ -17,5 +17,5 @@ GameDay budget was re-phased by competition phase and calendar (management decis
 **Why:** user: "En cuanto pasemos a la nueva fase, le agregas la proxima goal." 
 
 ## Arena merchandise stays in GameDay (final, Dec 2026)
-Decided by management: arena merch is GameDay, as in the books; Merch = store sales outside games. Only rule: no double counting (home total = sum of route earned). The user flip-flopped on this once; don't move it again without an explicit request.
+Decided by management: arena merch is GameDay, as in the books; Merch = store sales outside games plus non-store revenue booked directly to Merchandising. Only rule: no double counting (home total = sum of route earned). The user flip-flopped on this once; don't move it again without an explicit request.
 **Why:** user: "es mejor que este en gameday ... por el momento solo asegurate de no doble counting."

@@ -434,21 +434,21 @@ test('GameDay financial overview: target text from the books, no hardcoded 1.25M
   assert.ok(html.includes('>Net excl. Tix<') && !/Target/.test(html.match(/Net excl\. Tix[^<]*/)[0]));
 });
 
-test('Merchandising banner: the big figure is the books earned of the selected view; XShop is an info line with the difference', () => {
+test('Merchandising banner: closed revenue includes other books entries; store analytics remain separate', () => {
   const merch = fs.readFileSync(new URL('../src/components/MerchandisingView.tsx', import.meta.url), 'utf8');
   assert.match(merch, /booksMerchFigure = closedMerch && merchBooks && !excludeVB \? merchBooks\.earned_to_date : null/);
   assert.match(merch, /data-testid="merch-current" className="text-xl font-bold">\{bannerBooks === 'unavailable' \? '—' : formatCurrency\(bannerRevenue\)\}/);
   assert.match(merch, /bannerRevenue \/ bannerGoal \* 100/);
   assert.match(merch, /bannerGoal - bannerRevenue/);
   // Each view has its own books goal: store (Merchandising), arena (GameDay component), whole = store + arena.
-  assert.match(merch, /const store = \{ goal: merchBooks\.goal_full_year, goalToDate: merchBooks\.goal_to_date, earned: merchBooks\.earned_to_date \}/);
+  assert.match(merch, /const store = \{ goal: merchBooks\.goal_full_year, goalToDate: merchBooks\.goal_to_date, earned: closedMerch\?\.forBooks \?\? merchBooks\.earned_to_date \}/);
   const a = corpRoute.arenaMerchandise;
   assert.ok(a && a.goal_full_year > 0 && a.goal_to_date <= a.goal_full_year, 'arena goal from the books');
   // XShop merchandise products only (BigQuery mapping) + shipping charged to customers − the books' arena merchandise; tick within €5.
   assert.match(merch, /data-testid="merch-shipping"[\s\S]*Shipping charged to customers[\s\S]*included/);
-  assert.match(merch, /XShop merchandise \+ shipping, same months, less arena'\)\}: \{closedMerch\.forBooks === null \? '—' : <>\{formatCurrency\(closedMerch\.forBooks\)\}\{compareWithBooks\(merchBooks\.earned_to_date, closedMerch\.forBooks\)\.matches/);
-  assert.match(merch, /differs from the books by/);
-  assert.match(merch, /const forBooks = arena !== null && productMap \? Math\.round\(\(net \+ shipping - arena\) \* 100\) \/ 100 : null/);
+  assert.match(merch, /merchBooksRevenue\(store, lines/);
+  assert.match(merch, /storeNet \+ Math.round\(shipping \* 100\) - Math.round\(arena \* 100\)/);
+  assert.match(merch, /<MerchBooksRevenue[\s\S]*total=\{closedMerch.forBooks\}/);
   assert.match(merch, /Live, includes/);
   const m = corpRoute.verticals.Merchandising;
   assert.ok(m.earned_to_date / m.goal_full_year * 100 > 0);

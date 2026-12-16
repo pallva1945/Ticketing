@@ -123,6 +123,9 @@ export interface CorpVerticalsPayload {
    * Arena merchandise sold on game days, closed months only. Already inside GameDay's
    * earned_to_date: information only, never added to Merchandising or any total.
    */
+  otherMerchandise?: import('./merchBooks').MerchBookLine[] | null;
+  otherMerchandiseByMonth?: Record<string, number> | null;
+  arenaMerchandiseByMonth?: Record<string, number | null> | null;
   arenaMerchandise: { goal_full_year: number; goal_to_date: number; earned_to_date: number; counted_in: 'GameDay' } | null;
   verticals: Record<string, CorpVerticalSummary>;
   /** Last closed month across the season (YYYY-MM-01), or null before the first close. */
