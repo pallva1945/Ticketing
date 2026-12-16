@@ -1,3 +1,4 @@
+import { companyKey } from './sponsorship';
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
 import { foldText, normalizeCity, normalizeDob, normalizeEmail, normalizePhone, normalizeProvince, normalizeSeason, seasonOfDate, toIsoDateTime } from '../normalize';
 import { hasHolderData, normalizeGender } from '../../utils/crmHolder';
@@ -76,7 +77,7 @@ export function buildTicketingSource(rows: any[]): CRMSourceData {
     }
     if (buyerRef) {
       transactions.push({ source: 'ticketing', contactRef: buyerRef, kind: 'ticket_bought', date: bought || game, season, description,
-        category: sell, quantity: qty, amountNet: amount });
+        category: sell, companyKey: group ? companyKey(group) : undefined, quantity: qty, amountNet: amount });
     } else {
       anonymous.push({ season, date: bought || game, amountNet: amount });
     }
@@ -89,7 +90,7 @@ export function buildTicketingSource(rows: any[]): CRMSourceData {
       upsert({ source: 'ticketing', ref: holderRef, role: 'holder', firstName: hf, lastName: hl, email: he, phone: normalizePhone(row.user_cell ?? row.user_phone),
         dob: hd, gender: gender(row.user_gender), province: normalizeProvince(row.user_province), city: '', isCompany: false });
       transactions.push({ source: 'ticketing', contactRef: holderRef, kind: 'ticket_used', date: bought || game, season, description,
-        category: sell, quantity: qty, amountNet: 0 });
+        category: sell, companyKey: group ? companyKey(group) : undefined, quantity: qty, amountNet: 0 });
     }
   }
   return { source: 'ticketing', contacts: [...contacts.values()], transactions, anonymous, totalNet, warnings: [] };

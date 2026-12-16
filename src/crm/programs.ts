@@ -27,7 +27,7 @@ export function membershipRoster(db: UnifiedDB, tier: string, search: string, pa
 export function schoolCupSummary(db: UnifiedDB) {
   const schools = new Map<string, { name: string; count: number }>();
   let students = 0, yes = 0, no = 0, records = 0, linked = 0;
-  const overlaps = new Map(db.visible.filter(s => s !== 'schoolCup').map(s => [s, 0]));
+  const overlaps = new Map(db.visible.filter(s => s !== 'schoolCup' && s !== 'sponsorship').map(s => [s, 0]));
   for (const p of db.people) {
     if (!p.contactSources.includes('schoolCup')) continue;
     const entries = p.contacts.flatMap(i => db.contacts[i].student ?? []);
@@ -45,7 +45,7 @@ export function schoolCupSummary(db: UnifiedDB) {
       row.count++;
       schools.set(key, row);
     }
-    if (p.contactSources.length > 1) linked++;
+    if (p.contactSources.some(s => s !== 'schoolCup' && s !== 'sponsorship')) linked++;
     for (const [source, count] of overlaps) if (p.contactSources.includes(source)) overlaps.set(source, count + 1);
   }
   return { records, students, yes, no, linked, overlaps: [...overlaps], missing: db.missing,

@@ -1,3 +1,4 @@
+import { sponsorIndex } from './sponsors';
 import type { CRMContact, CRMFlag, CRMLiveSourceId, CRMPersonRow, CRMRole, CRMSourceData, CRMTransaction } from './types';
 import { LIVE_SOURCE_IDS } from './types';
 import { resolveIdentities } from './identity';
@@ -29,6 +30,7 @@ export interface PersonRecord {
   /** E-mails this person uses that are shared by more than SHARED_EMAIL_NAMES names in the same role. */
   sharedEmails: string[];
   marketingConsent: boolean | undefined;
+  sponsors?: CRMPersonRow['sponsors'];
   school?: string;
   contactSources: CRMLiveSourceId[];
   search: string;
@@ -39,6 +41,7 @@ export interface PersonRecord {
 }
 
 export interface UnifiedDB {
+  sponsors?: ReturnType<typeof sponsorIndex>;
   builtAt: string;
   today: string;
   visible: CRMLiveSourceId[];
@@ -125,7 +128,12 @@ export function buildUnifiedDB(input: {
     txByContact.get(ci)!.push(i);
   });
 
-  const identities = resolveIdentities(contacts);
+  // Company accounts are keyed by the database, not fuzzy company names. Only confirmed
+  // link rows may connect them with ticketing. People use the existing identity rules.
+  const sponsors = input.sources.find(s => s.source === 'sponsorship')?.sponsors;
+  const identities = resolveIdentities(sponsors ? contacts.map(c => c.role === 'sponsor company'
+    ? {...c, lastName:`Sponsor account ${c.sponsorKey}`} : c) : contacts);
+  const accountSeasons = new Map(sponsors?.accounts.map(a => [a.sponsor_key,(a.season_list || '').split(',').map(s=>s.trim()).filter(Boolean)]));
   const people: PersonRecord[] = identities.map(identity => {
     const cs = identity.members.map(i => contacts[i]);
     const txs = identity.members.flatMap(i => txByContact.get(i) || []);
@@ -160,6 +168,14 @@ export function buildUnifiedDB(input: {
       if (!agg.sources.includes('schoolCup')) agg.sources.push('schoolCup');
       bySeason.set(edition, agg);
     }
+    for (const c of cs) if (c.sponsorKey) {
+      const seasons = c.isCompany ? accountSeasons.get(c.sponsorKey) ?? [] : c.sponsorSeason ? [c.sponsorSeason] : [];
+      for (const season of seasons) {
+        const agg = bySeason.get(season) ?? emptyAgg();
+        if (!agg.sources.includes('sponsorship')) agg.sources.push('sponsorship');
+        bySeason.set(season,agg);
+      }
+    }
     const contactSources = [...new Set(cs.map(c => c.source))].sort((a, b) => LIVE_SOURCE_IDS.indexOf(a) - LIVE_SOURCE_IDS.indexOf(b));
     // Contacts without transactions (e.g. shop accounts with no sale) still place the person in the source.
     for (const s of contactSources) if (!all.sources.includes(s)) all.sources.push(s);
@@ -184,12 +200,14 @@ export function buildUnifiedDB(input: {
   });
 
   const { current, previous } = seasonsAround(input.today);
-  const seasons = [...new Set([current, ...transactions.map(t => t.season).filter(Boolean), ...contacts.flatMap(c => c.student?.edition ? [c.student.edition] : [])])].sort().reverse();
-  return {
+  const seasons = [...new Set([current, ...[...accountSeasons.values()].flat(), ...transactions.map(t => t.season).filter(Boolean), ...contacts.flatMap(c => c.student?.edition ? [c.student.edition] : [])])].sort().reverse();
+  const db: UnifiedDB = {
     builtAt: new Date().toISOString(), today: input.today, visible: input.visible, missing: input.missing, warnings: [...new Set(warnings)],
     people, byId: new Map(people.map(p => [p.id, p])), contacts, transactions, anonymous,
     seasons, currentSeason: current, previousSeason: previous, sourceTotals,
   };
+  if (sponsors) db.sponsors = sponsorIndex(db,sponsors);
+  return db;
 }
 
 /* ───────────────────────────── Views ───────────────────────────── */
@@ -200,7 +218,7 @@ export function toRow(p: PersonRecord, season: string): CRMPersonRow {
   const v = viewOf(p, season) ?? emptyAgg();
   return {
     id: p.id, name: p.name, type: p.type, email: p.email, phone: p.phone, age: p.age, province: p.province,
-    sources: v.sources, roles: p.roles, school: v.sources.includes('schoolCup') ? p.school : undefined,
+    sources: v.sources, roles: p.roles, sponsors:p.sponsors, school: v.sources.includes('schoolCup') ? p.school : undefined,
     ticketingSpend: v.ticketingSpend, ticketsBought: v.ticketsBought, ticketsUsed: v.ticketsUsed,
     merchSpend: v.merchSpend, merchOrders: v.merchOrders, membership: v.membership, membershipSpend: v.membershipSpend,
     totalSpend: v.totalSpend, firstSeen: v.firstSeen, lastActivity: v.lastActivity, flags: p.flags,
@@ -231,6 +249,7 @@ export function inSegment(db: UnifiedDB, p: PersonRecord, segment: CrossSellId, 
 }
 
 export interface PeopleFilters {
+  sponsor?: string; relation?: string;
   q?: string; sources?: CRMLiveSourceId[]; combo?: string; season?: string; type?: 'person' | 'company' | 'all';
   hasEmail?: 'yes' | 'no' | ''; province?: string; segment?: CrossSellId | ''; sort?: string;
 }
@@ -250,6 +269,7 @@ export function filterPeople(db: UnifiedDB, f: PeopleFilters): CRMPersonRow[] {
     if (type !== 'all' && p.type !== type) continue;
     const v = viewOf(p, season);
     if (!v || !v.sources.length) continue;
+    if ((f.sponsor || f.relation) && !p.sponsors?.some(r => (!f.sponsor || r.key === f.sponsor) && (!f.relation || r.relation === f.relation))) continue;
     if (f.sources?.length && !f.sources.every(s => v.sources.includes(s))) continue;
     if (f.combo && v.sources.join('+') !== f.combo) continue;
     if (f.hasEmail === 'yes' && !p.email) continue;
@@ -359,6 +379,7 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
     },
     overlap: [...overlap].map(([combo, o]) => ({ combo, sources: combo.split('+'), people: o.people, spend: cents(o.spend) }))
       .sort((a, b) => b.people - a.people),
+    sponsorOverview: db.sponsors?.overview,
     crossSell: CROSS_SELL.map(c => ({ id: c.id, available: segments.some(x => x.id === c.id), count: crossSell.get(c.id) || 0 })),
     spendBySourceCount: db.visible.map((_, i) => {
       const n = i + 1;
@@ -392,7 +413,7 @@ export function buildProfile(db: UnifiedDB, id: string) {
     finish(agg);
     return {
       source, roles: uniq(cs.filter(c => c.source === source).map(c => c.role)),
-      seasons: uniq(source === 'schoolCup' ? cs.map(c => c.student?.edition || '') : txs.map(t => t.season)).sort().reverse(),
+      seasons: uniq(source === 'sponsorship' ? [...p.bySeason].filter(([,v])=>v.sources.includes(source)).map(([s])=>s) : source === 'schoolCup' ? cs.map(c => c.student?.edition || '') : txs.map(t => t.season)).sort().reverse(),
       ticketingSpend: agg.ticketingSpend, ticketsBought: agg.ticketsBought, ticketsUsed: agg.ticketsUsed,
       merchSpend: agg.merchSpend, merchOrders: agg.merchOrders, membershipSpend: agg.membershipSpend, membership: source === 'membership' ? p.all.membership : null,
       firstSeen: agg.firstSeen, lastActivity: agg.lastActivity,

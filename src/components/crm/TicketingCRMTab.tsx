@@ -2,22 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { CRMView } from '../CRMView';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { assertCompleteCRMResponse } from '../../utils/crmResponse';
-import { convertBigQueryToCRMData, convertBigQueryToGameData, processSponsorData } from '../../utils/dataProcessor';
+import { convertBigQueryToCRMData, convertBigQueryToGameData } from '../../utils/dataProcessor';
 import type { BigQueryTicketingRow } from '../../utils/dataProcessor';
 
 type CRMViewProps = React.ComponentProps<typeof CRMView>;
 
 /**
  * The Ticketing CRM (unchanged CRMView), loaded only when the tab opens. Same feeds as the
- * Revenue Center used: /api/crm/bigquery (stats, then full rows), /api/ticketing (games) and
- * /api/sponsorship/bigquery (sponsors).
+ * Revenue Center used: /api/crm/bigquery (stats, then full rows), /api/ticketing (games). Sponsor links are now served by the guarded unified route.
  */
 export const TicketingCRMTab: React.FC = () => {
   const { t } = useLanguage();
   const [stats, setStats] = useState<CRMViewProps['serverStats']>(null);
   const [rows, setRows] = useState<CRMViewProps['data']>([]);
   const [games, setGames] = useState<NonNullable<CRMViewProps['games']>>([]);
-  const [sponsors, setSponsors] = useState<NonNullable<CRMViewProps['sponsorData']>>([]);
   const [loading, setLoading] = useState(true);
   const [loadingSearch, setLoadingSearch] = useState(true);
   const [error, setError] = useState('');
@@ -35,10 +33,9 @@ export const TicketingCRMTab: React.FC = () => {
         if (!cancelled) { setError(e?.message === 'forbidden' ? t('You do not have access to Ticketing.') : t('Ticketing CRM data unavailable.')); setLoading(false); setLoadingSearch(false); }
         return;
       }
-      const [full, ticketing, sponsorship] = await Promise.all([
+      const [full, ticketing] = await Promise.all([
         fetch('/api/crm/bigquery?full=true', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
         fetch('/api/ticketing', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch('/api/sponsorship/bigquery', { credentials: 'include' }).then(r => r.ok ? r.json() : null).catch(() => null),
       ]);
       if (cancelled) return;
       try {
@@ -54,12 +51,11 @@ export const TicketingCRMTab: React.FC = () => {
         const gameData = convertBigQueryToGameData(ticketing.data as BigQueryTicketingRow[], ticketing.rawRows);
         setGames(gameData.map(g => ({ id: g.id, opponent: g.opponent, date: g.date, season: g.season })));
       }
-      if (sponsorship?.success && sponsorship.csvContent) setSponsors(processSponsorData(sponsorship.csvContent));
       setLoadingSearch(false);
     })();
     return () => { cancelled = true; };
   }, []);
 
   if (error) return <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 p-4 text-sm text-amber-800 dark:text-amber-300">{error}</div>;
-  return <CRMView data={rows} sponsorData={sponsors} isLoading={loading} isLoadingSearch={loadingSearch} serverStats={stats} games={games} viewMode="total" />;
+  return <CRMView data={rows} isLoading={loading} isLoadingSearch={loadingSearch} serverStats={stats} games={games} viewMode="total" />;
 };

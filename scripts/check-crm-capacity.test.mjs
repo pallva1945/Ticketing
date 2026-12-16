@@ -161,7 +161,13 @@ test('live CRM history is unchanged and observed current subscriptions are Fixed
   const current = result.rawRows.filter(r => r.season === '26-27');
   const fixed = current.filter(isRowFixedCapacity);
   assert.ok(fixed.length > 0);
-  assert.ok(currentSubscriptions.every(event => fixed.some(r => r.event === event)));
+  // Rebuilds can consolidate the trailing-dot spellings. Both product families must
+  // be present and every observed row must be Fixed; fixtures above test all variants.
+  const observed = current.filter(r => currentSubscriptions.includes(r.event));
+  assert.ok(observed.some(r => r.event.includes('Prelazione')));
+  assert.ok(observed.some(r => !r.event.includes('Prelazione')));
+  assert.ok(observed.every(isRowFixedCapacity));
+  assert.equal(fixed.length, observed.length);
   const stats = computeCRMStats(current);
   assert.equal(stats.capacityBreakdown.fixed.tickets, computeCRMStats(fixed).totalTickets);
   assert.ok(current.filter(r => /pack/i.test(r.event)).every(r => !isRowFixedCapacity(r)));

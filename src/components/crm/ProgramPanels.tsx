@@ -10,7 +10,7 @@ const muted = 'text-xs text-gray-500 dark:text-gray-400';
 const control = 'rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm disabled:opacity-40';
 const count = (n: number) => n.toLocaleString('it-IT');
 
-function usePanel<T>(url: string) {
+export function usePanel<T>(url: string) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {

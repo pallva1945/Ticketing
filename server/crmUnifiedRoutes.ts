@@ -1,3 +1,4 @@
+import { sponsorPeople } from '../src/crm/sponsors';
 import { membershipRoster, schoolCupSummary } from '../src/crm/programs.js';
 import type express from 'express';
 import type { CRMLiveSourceId, CRMSourceData } from '../src/crm/types.js';
@@ -53,6 +54,7 @@ function filtersFrom(query: express.Request['query']): PeopleFilters {
   const hasEmail = one(query.hasEmail);
   const segment = one(query.segment);
   return {
+    sponsor: one(query.sponsor), relation: one(query.relation),
     q: one(query.q).slice(0, 200),
     sources: list(query.source ?? query['source[]']).filter((s): s is CRMLiveSourceId => (LIVE_SOURCE_IDS as string[]).includes(s)),
     combo: one(query.combo), season: one(query.season),
@@ -69,7 +71,7 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
   const pending = new Map<string, Promise<UnifiedDB>>();
 
   const build = async (visible: CRMLiveSourceId[], refresh: boolean): Promise<UnifiedDB> => {
-    const settled = await Promise.allSettled(visible.map(id => deps.loaders[id](refresh)));
+    const settled = await Promise.allSettled(visible.map(async id => deps.loaders[id](refresh)));
     const sources: CRMSourceData[] = [];
     const missing: { source: CRMLiveSourceId; code: string }[] = [];
     settled.forEach((r, i) => {
@@ -127,6 +129,17 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
     } catch { res.status(503).json({ success: false, code: 'access_check_failed' }); }
   });
 
+  app.get('/api/crm/unified/sponsors', async (req,res) => {
+    const g = await guarded(req,res);
+    if (!g) return;
+    if (!g.visible.includes('sponsorship')) return res.status(403).json({success:false,code:'crm_access_required'});
+    if (!g.db.sponsors) return res.status(503).json({success:false,code:'sponsorship_unavailable'});
+    const key = one(req.query.company);
+    const result = key ? sponsorPeople(g.db,key) : g.db.sponsors.list;
+    if (!result) return res.status(404).json({success:false,code:'not_found'});
+    res.json({success:true,...result});
+  });
+
   for (const source of ['membership', 'schoolCup'] as const) {
     app.get(`/api/crm/unified/${source}`, async (req, res) => {
       const g = await guarded(req, res);
@@ -157,6 +170,7 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
     res.json({
       success: true, total: rows.length, page, pages, pageSize: PAGE_SIZE,
       totals: { spend: Math.round(totals.spend * 100) / 100, withEmail: totals.withEmail },
+      sponsorOptions: g.db.sponsors?.list.rows.map(r=>({key:r.sponsor_key,name:r.sponsor_name})),
       rows: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
       visible: g.db.visible, missing: g.db.missing, seasons: g.db.seasons, builtAt: g.db.builtAt,
     });
@@ -179,9 +193,11 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
       .slice(0, EXPORT_LIMIT);
     const header = ['id', 'name', 'type', 'email', 'phone', 'age', 'province', 'sources', 'ticketing_spend', 'tickets_bought', 'tickets_used',
       'merch_spend', 'merch_orders', 'membership_package', 'membership_status', 'membership_spend', 'total_spend', 'first_seen', 'last_activity', 'flags'];
+    if (g.db.sponsors) header.push('sponsor_company','sponsor_relation');
     const lines = rows.map(r => [r.id, r.name, r.type, r.email, r.phone, r.age ?? '', r.province, r.sources.join('+'), r.ticketingSpend, r.ticketsBought,
       r.ticketsUsed, r.merchSpend, r.merchOrders, r.membership?.package ?? '', r.membership?.status ?? '', r.membershipSpend, r.totalSpend,
-      r.firstSeen.slice(0, 10), r.lastActivity.slice(0, 10), r.flags.join(' ')].map(csvCell).join(','));
+      r.firstSeen.slice(0, 10), r.lastActivity.slice(0, 10), r.flags.join(' '),
+      ...(g.db.sponsors ? [r.sponsors?.map(s=>s.name).join(' | ') ?? '', r.sponsors?.map(s=>s.relation).join(' | ') ?? ''] : [])].map(csvCell).join(','));
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', 'attachment; filename="crm-people.csv"');
     res.send('\uFEFF' + [header.join(','), ...lines].join('\n'));

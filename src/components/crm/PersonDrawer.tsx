@@ -1,3 +1,4 @@
+import { SponsorBadges } from './sourceUi';
 import React, { useEffect, useState } from 'react';
 import { X, Loader2, Mail, Phone, MapPin, Cake, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -36,6 +37,7 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-gray-100 dark:border-gray-800 bg-white/95 dark:bg-gray-950/95 backdrop-blur px-6 py-4">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-gray-900 dark:text-white truncate">{p?.name ?? '…'}</h2>
+            <SponsorBadges relations={p?.sponsors}/>
             {p && <div className="flex flex-wrap gap-1 mt-1">
               {p.sources.map(s => <SourceBadge key={s} id={s} label={sourceLabel(s)} />)}
               {p.type === 'company' && <span className="text-[11px] rounded-full bg-gray-100 dark:bg-gray-800 px-2 py-0.5 text-gray-600 dark:text-gray-300">{t('Company')}</span>}

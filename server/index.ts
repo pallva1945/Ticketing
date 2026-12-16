@@ -15,6 +15,7 @@ import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
 import { registerFBRoutes } from "./fbRoutes.js";
+import { loadCRMSponsors } from './crmSponsors';
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
 import type { CRMSourceData } from "../src/crm/types";
 import { buildTicketingSource } from "../src/crm/sources/ticketing";
@@ -1856,6 +1857,7 @@ registerXShopRoutes(app);
         const [snapshot, list] = await Promise.all([membershipFeed.load(refresh), loadMembershipList(refresh)]);
         return buildMembershipSource(snapshot.rows, list);
       },
+      sponsorship: loadCRMSponsors,
       schoolCup: async refresh => buildSchoolCupSource(await loadSchoolCup(refresh)),
       merchandising: async () => {
         const data = await loadXShopData(false, false);

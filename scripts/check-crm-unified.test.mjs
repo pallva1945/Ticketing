@@ -12,6 +12,8 @@ import { membershipSummary } from '../src/utils/membership.ts';
 import { normalizeMembershipRow } from '../server/membershipRoutes.ts';
 import { registerCRMUnifiedRoutes, crmVisibleSources } from '../server/crmUnifiedRoutes.ts';
 
+import { loadCRMSponsors } from '../server/crmSponsors.ts';
+import { buildSponsorshipSource } from '../src/crm/sources/sponsorship.ts';
 import { buildSchoolCupSource } from '../src/crm/sources/schoolCup.ts';
 import { schoolCupSummary, membershipRoster } from '../src/crm/programs.ts';
 import { loadMembershipList, loadSchoolCup } from '../server/crmProgramFeeds.ts';
@@ -141,6 +143,15 @@ const school = [
   { row_id: 1, name: 'Student', email: 'student@example.org', school: 'Example School', attended_pv: false, edition: '26/27' },
   { row_id: 2, name: 'Mario', last_name: 'Rossi', email: 'mario@x.it', school: 'EXAMPLE school', attended_pv: true, edition: '26/27' },
 ];
+const sponsorFixture = () => buildSponsorshipSource({
+  accounts:['partner','candidate'].map(sponsor_key=>({sponsor_key,sponsor_name:`Brand ${sponsor_key}`,value_2627:543210,value_to_date:987654,active_2627:true,season_list:'26/27'})),
+  domains:[{sponsor_key:'partner',domain:'x.it'}],
+  companies:[{company_key:'acme',company_name:'Private ticket firm',ticket_rows:12,net_total:500}],
+  links:[{sponsor_key:'partner',company_key:'acme',method:'name',status:'linked'},
+    {sponsor_key:'candidate',company_key:'acme',method:'domain',status:'review'}],
+  counts:[{sponsor_key:'partner',employees:1,users:1,buyers:1,members:1,shoppers:1}],
+},[{sponsor_key:'candidate',email:'MARIO@x.it',name:'Mario',last_name:'Rossi',last_season:'26/27'},
+   {sponsor_key:'partner',name:'SponsorOnly',email:'contact@example.invalid',last_season:'26/27'}]);
 const extended = () => [...sources().slice(0, 2), buildMembershipSource(memberRows, program), buildSchoolCupSource(school)];
 
 test('tiers enrich existing members, contacts add no sales, school grouping uses unified identities', () => {
@@ -193,15 +204,17 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     tix: { id: 3, role: 'user', access_level: 'partial', status: 'active' },
     merch: { id: 4, role: 'user', access_level: 'partial', status: 'active' },
     none: { id: 5, role: 'user', access_level: 'partial', status: 'active' },
+    sponsor: { id: 7, role: 'user', access_level:'partial', status:'active' },
     expired: { id: 6, role: 'admin', access_level: 'full', status: 'active', expires_at: '2020-01-01' },
   };
-  const perms = { 3: ['ticketing'], 4: ['merchandising'], 5: ['revenue', 'bops'] };
+  const perms = { 3: ['ticketing'], 4: ['merchandising'], 5: ['revenue', 'bops'], 7:['sponsorship'] };
   const deps = { authenticateUser: req => (req.u ? { email: req.u } : null), getUserByEmail: async e => users[e], getUserPermissions: async id => perms[id] || [] };
   const check = (u) => crmVisibleSources({ u }, deps);
-  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership', 'schoolCup']);
-  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership', 'schoolCup']);
+  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship']);
+  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship']);
   assert.deepEqual(await check('tix'), ['ticketing', 'membership']);
   assert.deepEqual(await check('merch'), ['merchandising']);
+  assert.deepEqual(await check('sponsor'),['sponsorship']);
   assert.equal(await check('none'), 403);
   assert.equal(await check('expired'), 403);
   assert.equal(await check(''), 401);
@@ -212,7 +225,7 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
   registerCRMUnifiedRoutes(app, {
     authenticateUser: req => (req.query.u ? { email: String(req.query.u) } : null),
     getUserByEmail: deps.getUserByEmail, getUserPermissions: deps.getUserPermissions,
-    loaders: Object.fromEntries(extended().map(s => [s.source, async () => { loads.push(s.source); return s; }])),
+    loaders: Object.fromEntries([...extended(),sponsorFixture()].map(s => [s.source, async () => { loads.push(s.source); return s; }])),
   });
   const server = app.listen(0);
   const get = async (path) => {
@@ -231,6 +244,26 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     assert.deepEqual(tix.sources, ['ticketing', 'membership']);
     const csv = await get('/api/crm/unified/export.csv?u=admin&type=all');
     assert.equal(csv.status, 200);
+    assert.match(csv.text,/sponsor_company,sponsor_relation/);
+    assert.match(csv.text,/Brand partner/);
+    assert.equal((await get('/api/crm/unified/sponsors?u=tix')).status,403);
+    assert.doesNotMatch((await get('/api/crm/unified/export.csv?u=tix')).text,/sponsor_relation|Brand partner|SponsorOnly/);
+    const adminList = JSON.parse((await get('/api/crm/unified/sponsors?u=admin')).text);
+    assert.equal(adminList.reviews.length,1);
+    assert.equal(adminList.rows[1].linkedCount,0);
+    for (const path of ['sponsors?','sponsors?company=partner&','summary?','people?','export.csv?']) {
+      const restricted = await get('/api/crm/unified/'+path+'u=sponsor');
+      assert.equal(restricted.status,200);
+      assert.doesNotMatch(restricted.text,/Private ticket firm|paola@x.it|student@example.org|Example School|only@example.org/);
+    }
+    const staff = JSON.parse((await get('/api/crm/unified/sponsors?company=partner&u=sponsor')).text);
+    assert.equal(staff.users.length,0);
+    assert.ok(staff.contacts.some(c=>c.email==='contact@example.invalid'));
+    const matches = JSON.parse((await get('/api/crm/unified/people?u=admin&sponsor=candidate&relation=sponsor_contact')).text);
+    assert.equal(matches.total,1);
+    const profile = JSON.parse((await get('/api/crm/unified/person/'+matches.rows[0].id+'?u=admin')).text);
+    assert.equal(profile.person.sponsors.length,2);
+    assert.doesNotMatch(JSON.stringify(profile),/543210|987654/);
     assert.doesNotMatch(csv.text, /student@example.org/);
     assert.match(csv.text, /mario@x.it/);
     assert.doesNotMatch((await get('/api/crm/unified/export.csv?u=full&includeSchoolCup=1')).text, /student@example.org/);
@@ -333,4 +366,40 @@ test('per source: people + companies + not linked = the source total', () => {
   assert.deepEqual(s2.bySource.map(b => [b.source, b.notLinked, b.total, b.sourceTotal]), [['ticketing', 7, 7, 7], ['membership', 5, 5, 5]]);
   // Season view adds up too.
   for (const b of buildSummary(d, '26/27', []).bySource) assert.equal(Math.round((b.people + b.companies + b.notLinked) * 100), Math.round(b.total * 100));
+});
+
+test('Sponsorship: contact identity, domain, linked group only, zero additional spend',()=>{
+  const tickets=buildTicketingSource([...ticketRows,{group:'Sky Box Acme S.r.l.',user_name:'Seat',user_last_name:'Holder',sell:'CORP',price:0}]);
+  const base=[tickets,...extended().slice(1)];
+  const make=sources=>buildUnifiedDB({sources,visible:sources.map(s=>s.source),missing:[],today:'2026-12-16'});
+  const before=make(base), after=make([...base,sponsorFixture()]);
+  const summary=buildSummary(after,'',[]);
+  assert.deepEqual(summary.bySource.slice(0,-1),buildSummary(before,'',[]).bySource);
+  assert.equal(summary.bySource.at(-1).total,0);
+  assert.equal(after.people.length,before.people.length+3);
+  assert.equal(filterPeople(after,{relation:'seat_user',sponsor:'partner'}).length,1);
+  assert.equal(filterPeople(after,{relation:'seat_user',sponsor:'candidate'}).length,0);
+  assert.equal(filterPeople(after,{relation:'sponsor_contact',sponsor:'partner'})[0].totalSpend,0);
+  assert.equal(filterPeople(after,{relation:'company_email',sponsor:'partner',q:'mario'})[0].sources.includes('sponsorship'),true);
+  assert.equal(after.sponsors.list.ticketNet,500);
+  assert.equal(summary.sponsorOverview.unlinked,1);
+  assert.equal(after.sponsors.list.rows[0].shoppers,2); // Mario and Nuovo; the refunded order is excluded.
+});
+
+test('EU sponsorship accounts and unique linked companies reconcile; reviews are disjoint',async()=>{
+  const [s,[[expected]]]=await Promise.all([loadCRMSponsors(),getBigQueryClient().query({location:'EU',query:`SELECT
+    (SELECT COUNT(*) FROM \`ticketing-migration.crm.sponsor_accounts\`) accounts,
+    (SELECT COUNT(*) FROM \`ticketing-migration.crm.sponsor_company_links\` WHERE status='review') reviews,
+    COUNT(*) companies, ROUND(SUM(net_total),2) net FROM \`ticketing-migration.crm.company_accounts\` WHERE is_sponsor`})]);
+  const d=buildUnifiedDB({sources:[...extended(),s],visible:[...extended(),s].map(r=>r.source),missing:[],today:'2026-12-16'});
+  const {list,overview}=d.sponsors;
+  assert.ok(expected.accounts>0 && s.totalNet===0 && !s.transactions.length);
+  assert.equal(list.rows.length,expected.accounts);
+  assert.equal(list.reviews.length,expected.reviews);
+  assert.equal(list.linkedCompanies,expected.companies);
+  assert.equal(list.ticketNet,expected.net);
+  for(const pair of s.sponsors.links.filter(l=>l.status!=='linked')) {
+    assert.ok(!list.rows.find(a=>a.sponsor_key===pair.sponsor_key).links.some(c=>c.company_key===pair.company_key));
+  }
+  console.log(`Sponsors ${list.rows.length}; linked companies ${list.linkedCompanies}; reviews ${list.reviewCount}; unlinked ${overview.unlinked} (${overview.active} active); net ${list.ticketNet}`);
 });

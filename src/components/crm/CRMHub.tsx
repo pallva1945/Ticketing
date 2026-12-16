@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Loader2, Users, LayoutDashboard, Ticket, ShoppingBag, BadgeCheck, GraduationCap, Lock } from 'lucide-react';
+import { ArrowLeft, Loader2, Users, LayoutDashboard, Ticket, ShoppingBag, BadgeCheck, GraduationCap, Building2, Lock } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { PV_LOGO_URL } from '../../constants';
@@ -12,6 +12,7 @@ import { PeopleTab } from './PeopleTab';
 import { PersonDrawer } from './PersonDrawer';
 
 // Source tabs load their (large) data only when opened.
+const SponsorsTab = lazy(() => import('./SponsorsTab'));
 const SchoolCupTab = lazy(() => import('./ProgramPanels').then(m => ({ default: m.SchoolCupTab })));
 const TicketingCRMTab = lazy(() => import('./TicketingCRMTab').then(m => ({ default: m.TicketingCRMTab })));
 const MerchandisingCRMTab = lazy(() => import('./MerchandisingCRMTab').then(m => ({ default: m.MerchandisingCRMTab })));
@@ -52,6 +53,7 @@ export const CRMHub: React.FC<{ onBack: () => void; onHome: () => void }> = ({ o
     { id: 'ticketing', label: t('Ticketing'), icon: Ticket, needs: 'ticketing' },
     { id: 'merchandising', label: t('Merchandising'), icon: ShoppingBag, needs: 'merchandising' },
     { id: 'membership', label: t('Membership'), icon: BadgeCheck, needs: 'membership' },
+    { id: 'sponsorship', label: 'Sponsors', icon: Building2, needs: 'sponsorship' },
     { id: 'schoolCup', label: 'School Cup', icon: GraduationCap, needs: 'schoolCup' },
   ];
   const shownTabs = tabs.filter(tab => !tab.needs || visible.includes(tab.needs));
@@ -110,6 +112,7 @@ export const CRMHub: React.FC<{ onBack: () => void; onHome: () => void }> = ({ o
             {activeTab === 'ticketing' && <TicketingCRMTab />}
             {activeTab === 'merchandising' && <MerchandisingCRMTab />}
             {activeTab === 'membership' && <MembershipTab open={person => update({ person })} />}
+            {activeTab === 'sponsorship' && <SponsorsTab open={person => update({ person })} />}
             {activeTab === 'schoolCup' && <SchoolCupTab />}
           </Suspense>
         </>}

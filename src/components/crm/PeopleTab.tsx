@@ -1,3 +1,4 @@
+import { SponsorBadges } from './sourceUi';
 import React, { useEffect, useState } from 'react';
 import { Search, Download, ArrowUp, ArrowDown, Loader2, X, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -25,6 +26,8 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
   const [query, setQuery] = useState(state.q);
   const [type, setType] = useState<'person' | 'company' | 'all'>('person');
   const [hasEmail, setHasEmail] = useState<'' | 'yes' | 'no'>('');
+  const [relation,setRelation] = useState('');
+  const [sponsor,setSponsor] = useState('');
   const [province, setProvince] = useState('');
   const [sort, setSort] = useState('totalSpend:desc');
   const [page, setPage] = useState(1);
@@ -50,10 +53,12 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
     if (type !== 'person') p.set('type', type);
     if (hasEmail) p.set('hasEmail', hasEmail);
     if (province.trim()) p.set('province', province.trim());
+    if (relation) p.set('relation',relation);
+    if (sponsor) p.set('sponsor',sponsor);
     p.set('sort', sort);
     return p;
   };
-  const key = [state.q, state.source.join(','), state.season, state.combo, state.segment, type, hasEmail, province, sort].join('|');
+  const key = [state.q, state.source.join(','), state.season, state.combo, state.segment, type, hasEmail, province, relation, sponsor, sort].join('|');
   useEffect(() => { setPage(1); }, [key]);
   useEffect(() => {
     let cancelled = false;
@@ -105,6 +110,16 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
           <option value="yes">{t('With email')}</option>
           <option value="no">{t('Without email')}</option>
         </select>
+        {visible.includes('sponsorship') && <>
+          <select aria-label="Sponsor relation" className={sel} value={relation} onChange={e=>setRelation(e.target.value)}>
+            <option value="">All sponsor relations</option><option value="sponsor_contact">Sponsor contact</option>
+            <option value="company_email">Works at a sponsor</option>
+            {visible.includes('ticketing') && <option value="seat_user">Uses sponsor seats</option>}
+          </select>
+          <select aria-label="Sponsor company" className={`${sel} max-w-64`} value={sponsor} onChange={e=>setSponsor(e.target.value)}>
+            <option value="">All sponsor companies</option>{data?.sponsorOptions?.map(a=><option key={a.key} value={a.key}>{a.name}</option>)}
+          </select>
+        </>}
         <input value={province} onChange={e => setProvince(e.target.value.toUpperCase().slice(0, 4))} placeholder={t('Province')} className={`${sel} w-24`} />
         <a href={`/api/crm/unified/export.csv?${params()}`} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-3 py-2 text-sm font-medium text-white">
           <Download size={14} /> CSV
@@ -154,7 +169,7 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
                 <td className="px-3 py-2 font-medium text-gray-800 dark:text-gray-100 whitespace-nowrap">
                   {r.name}{r.flags.length > 0 && <AlertTriangle size={12} className="inline ml-1 text-amber-500" aria-label={t('Linked with lower confidence')} />}
                 </td>
-                <td className="px-3 py-2"><span className="flex flex-wrap gap-1">{r.sources.map(s => <SourceBadge key={s} id={s} label={sourceLabel(s)} small />)}</span>{r.school && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{r.school}</div>}</td>
+                <td className="px-3 py-2"><span className="flex flex-wrap gap-1">{r.sources.map(s => <SourceBadge key={s} id={s} label={sourceLabel(s)} small />)}</span><SponsorBadges relations={r.sponsors}/>{r.school && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">{r.school}</div>}</td>
                 <td className="px-3 py-2 text-gray-600 dark:text-gray-300 max-w-[220px] truncate">{r.email || '—'}</td>
                 <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">{r.age ?? '—'}</td>
                 <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{r.province || '—'}</td>

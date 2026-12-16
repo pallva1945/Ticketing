@@ -4,12 +4,12 @@
  * paginated /api/crm/unified routes; the browser never receives the raw source tables.
  */
 
-export type CRMSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'fnb' | 'tv';
-export type CRMLiveSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup';
-export const LIVE_SOURCE_IDS: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup'];
+export type CRMSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'sponsorship' | 'fnb' | 'tv';
+export type CRMLiveSourceId = 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'sponsorship';
+export const LIVE_SOURCE_IDS: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship'];
 
 /** buyer = paid (ticketing, membership payer); holder = on the ticket; member = membership holder; customer = shop customer. */
-export type CRMRole = 'buyer' | 'holder' | 'member' | 'customer' | 'student';
+export type CRMRole = 'buyer' | 'holder' | 'member' | 'customer' | 'student' | 'sponsor contact' | 'sponsor company';
 
 /** One appearance of a person (or company) in one source. Many rows of a source may share one contact. */
 export interface CRMContact {
@@ -30,6 +30,7 @@ export interface CRMContact {
   /** XShop marketing consent: true/false when the account says so, undefined when unknown or not a shop source. */
   marketingConsent?: boolean;
   program?: { tier: string; package: string };
+  sponsorKey?: string; sponsorSeason?: string;
   student?: { school: string; attended: boolean | null; entries: number; edition: string };
 }
 
@@ -46,6 +47,7 @@ export interface CRMTransaction {
   description: string;
   /** Ticketing: sell type (ABB, TIX, CORP…); merch: 'order'; membership: package. */
   category: string;
+  companyKey?: string;
   quantity: number;
   /** Net amount counted for the contact (0 on 'ticket_used' and 'membership_paid', so nothing counts twice). */
   amountNet: number;
@@ -57,6 +59,7 @@ export interface CRMTransaction {
 /** What an adapter returns: contacts, their transactions, and sales that belong to nobody identifiable. */
 export interface CRMSourceData {
   source: CRMLiveSourceId;
+  sponsors?: import('./sources/sponsorship').SponsorData;
   contacts: CRMContact[];
   transactions: CRMTransaction[];
   /** Sales without a person (merch guests without email). Never turned into people. */
@@ -84,6 +87,7 @@ export interface CRMPersonRow {
   merchSpend: number;
   merchOrders: number;
   membership: { package: string; status: string; tier?: string; tiers?: string[] } | null;
+  sponsors?: import('./sources/sponsorship').SponsorBadge[];
   school?: string;
   membershipSpend: number;
   totalSpend: number;

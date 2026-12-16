@@ -77,7 +77,7 @@ export const FinancialCenter: React.FC<FinancialCenterProps> = ({ onNavigate, on
     ...(crm !== 'loading' && crm.length > 0 ? [{
       id: 'crm',
       title: 'CRM',
-      description: t('One customer database across ticketing, merchandising and membership.'),
+      description: language === 'it' ? 'Persone e aziende collegate tra le fonti CRM autorizzate.' : 'People and companies across your permitted CRM sources.',
       icon: Users,
       color: 'from-teal-500 to-cyan-600',
       iconBg: 'bg-teal-100 dark:bg-teal-900/30',

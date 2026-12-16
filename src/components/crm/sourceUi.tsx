@@ -15,3 +15,8 @@ export const SourceBadge: React.FC<{ id: string; label: string; small?: boolean 
 
 export const sourceColor = (id: string) => sourceDef(id)?.color ?? '#9ca3af';
 export { CRM_SOURCES };
+
+export function SponsorBadges({relations}: {relations: import('../../crm/types').CRMPersonRow['sponsors']}) {
+  const labels = {sponsor_contact:'Sponsor contact of',company_email:'Works at sponsor',seat_user:'Uses seats of sponsor'};
+  return <>{relations?.map(r => <span key={r.key} className="mt-1 block text-xs text-pink-700 dark:text-pink-300">{labels[r.relation]} {r.name}</span>)}</>;
+}

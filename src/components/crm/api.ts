@@ -2,8 +2,8 @@ import type { CRMLiveSourceId, CRMPersonRow } from '../../crm/types';
 
 /** Client shapes of the /api/crm/unified routes (see server/crmUnifiedRoutes.ts). */
 
-export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership' | 'schoolCup';
-export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership', 'schoolCup'];
+export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'sponsorship';
+export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship'];
 
 export interface CRMHashState {
   tab: CRMTab;
@@ -15,7 +15,7 @@ export interface CRMHashState {
   person: string;
 }
 
-const LIVE: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup'];
+const LIVE: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship'];
 
 export function readCRMHash(hash = window.location.hash): CRMHashState {
   const raw = hash.replace(/^#/, '');
@@ -46,6 +46,7 @@ export function crmHash(state: Partial<CRMHashState>): string {
 }
 
 export interface CRMSummary {
+  sponsorOverview?: ReturnType<typeof import('../../crm/sponsors').sponsorIndex>['overview'];
   season: string; seasons: string[]; currentSeason: string; previousSeason: string;
   visible: CRMLiveSourceId[]; missing: { source: CRMLiveSourceId; code: string }[]; warnings: string[]; builtAt: string;
   kpis: {
@@ -69,6 +70,7 @@ export interface CRMSummary {
 }
 
 export interface CRMPeoplePage {
+  sponsorOptions?: {key:string; name:string}[];
   total: number; page: number; pages: number; pageSize: number;
   totals: { spend: number; withEmail: number };
   rows: CRMPersonRow[];

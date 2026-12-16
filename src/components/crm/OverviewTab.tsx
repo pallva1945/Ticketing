@@ -6,6 +6,8 @@ import type { CRMLiveSourceId } from '../../crm/types';
 import { CRM_SOURCES } from '../../crm/sources/registry';
 import { crmGet, formatEuro, type CRMSummary, type CRMHashState } from './api';
 import { SourceBadge, sourceColor } from './sourceUi';
+const card = 'bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm';
+const h3 = 'text-sm font-semibold text-gray-800 dark:text-gray-100';
 
 /** What "not linked to a person" means in each source. */
 const NOT_LINKED_TEXT: Record<string, string> = {
@@ -56,8 +58,6 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
   };
   const selected = state.source.length ? state.source : summary.visible;
   const k = summary.kpis;
-  const card = 'bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm';
-  const h3 = 'text-sm font-semibold text-gray-800 dark:text-gray-100';
   const maxOverlap = Math.max(1, ...summary.overlap.map(o => o.people));
   const pct = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(1)}%` : '—');
   const openPeople = (patch: Partial<CRMHashState>) => onChange({ tab: 'people', q: '', combo: '', segment: '', ...patch });
@@ -210,11 +210,12 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
         </div>
       </div>
 
+      {summary.sponsorOverview && <SponsorLists stats={summary.sponsorOverview} />}
       {/* Spend by number of sources */}
       <div className={card}>
         <h3 className={h3}>{t('Spend by number of sources')}</h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{t('Average spend per person')}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {summary.spendBySourceCount.filter(b => b.sources <= summary.visible.length).map(b => (
             <div key={b.sources} className="rounded-lg bg-gray-50 dark:bg-gray-800/60 p-4">
               <p className="text-xs text-gray-500 dark:text-gray-400">{b.sources === 1 ? t('1 source') : `${b.sources} ${t('sources')}`}</p>
@@ -270,7 +271,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              {summary.visible.filter(s => s !== 'schoolCup').map(s => <Bar key={s} dataKey={s} name={sourceLabel(s)} stackId="a" fill={sourceColor(s)} />)}
+              {summary.visible.filter(s => s !== 'schoolCup' && s !== 'sponsorship').map(s => <Bar key={s} dataKey={s} name={sourceLabel(s)} stackId="a" fill={sourceColor(s)} />)}
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -285,7 +286,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
               <tr className="border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
                 <th className="text-left py-2 px-2">#</th>
                 <th className="text-left py-2 px-2">{t('Name')}</th>
-                {summary.visible.filter(s => s !== 'schoolCup').map(s => <th key={s} className="text-right py-2 px-2">{sourceLabel(s)}</th>)}
+                {summary.visible.filter(s => s !== 'schoolCup' && s !== 'sponsorship').map(s => <th key={s} className="text-right py-2 px-2">{sourceLabel(s)}</th>)}
                 <th className="text-right py-2 px-2">{t('Total')}</th>
               </tr>
             </thead>
@@ -294,7 +295,7 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
                 <tr key={p.id} onClick={() => onChange({ tab: 'people', person: p.id })} className="border-b border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer">
                   <td className="py-2 px-2 text-gray-400">{i + 1}</td>
                   <td className="py-2 px-2 font-medium text-gray-800 dark:text-gray-100">{p.name}</td>
-                  {summary.visible.filter(s => s !== 'schoolCup').map(s => <td key={s} className="py-2 px-2 text-right text-gray-600 dark:text-gray-300">{p[s] ? formatEuro(p[s]) : '—'}</td>)}
+                  {summary.visible.filter(s => s !== 'schoolCup' && s !== 'sponsorship').map(s => <td key={s} className="py-2 px-2 text-right text-gray-600 dark:text-gray-300">{p[s] ? formatEuro(p[s]) : '—'}</td>)}
                   <td className="py-2 px-2 text-right font-semibold text-gray-900 dark:text-white">{formatEuro(p.total)}</td>
                 </tr>
               ))}
@@ -305,3 +306,21 @@ export const OverviewTab: React.FC<Props> = ({ state, onChange, sourceLabel }) =
     </div>
   );
 };
+
+function SponsorLists({stats:s}: {stats: NonNullable<CRMSummary['sponsorOverview']>}) {
+  return <section className={card}>
+    <h3 className={h3}>Sponsorship · cross-sell</h3>
+    <p className="text-xs text-gray-500 mb-3">All seasons · confirmed company links only. Contract values are not customer spend.</p>
+    <div className="grid gap-3 lg:grid-cols-3 text-sm text-gray-800 dark:text-gray-100">
+      {[
+        {title:`No linked ticketing company · ${s.unlinked} (${s.active} active in 2026/27)`, list:s.unlinkedNames.map(r=>r.name+(r.active?' · active':''))},
+        {title:`Employees buy tickets or are members · ${s.engaged}`, list:s.engagedNames.map(r=>`${r.name} · ${r.buyers} buyers, ${r.members} members`)},
+        {title:`Top ticket net prospects · ${s.prospectCount}`,list:s.prospects.map(c=>`${c.company_name} · ${formatEuro(c.net_total)}`)},
+      ].map(({title,list})=><details className="rounded-lg bg-gray-50 dark:bg-gray-800 p-3" key={title}>
+        <summary className="font-medium cursor-pointer">{title}</summary>
+        <ul className="mt-2 max-h-60 overflow-auto text-xs divide-y dark:divide-gray-700">{list.map((r,i)=><li className="py-2" key={i}>{r}</li>)}</ul>
+        {!list.length && <span className="text-xs text-gray-500">No visible entries</span>}
+      </details>)}
+    </div>
+  </section>;
+}
