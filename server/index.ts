@@ -14,6 +14,7 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
+import { registerFBRoutes } from "./fbRoutes.js";
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
 import type { CRMSourceData } from "../src/crm/types";
 import { buildTicketingSource } from "../src/crm/sources/ticketing";
@@ -1363,6 +1364,8 @@ app.get("/api/sponsorship/bigquery", async (req, res) => {
   }
 });
 
+const clearFB = registerFBRoutes(app, CACHE_TTL);
+
 // GameDay BigQuery endpoint
 let gameDayCache: { csvContent: string; rawRows: any[]; rowCount: number; timestamp: number } | null = null;
 
@@ -2029,6 +2032,7 @@ app.post("/api/cache/clear", (req, res) => {
   crmCache = null;
   sponsorshipCache = null;
   gameDayCache = null;
+  clearFB();
   shopifyCache = null;
   clearXShopCache();
   marketCache = null;

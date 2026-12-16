@@ -1543,3 +1543,59 @@ export async function fetchEuropeanMarketFromBigQuery(): Promise<{ success: bool
     return { success: false, data: [] };
   }
 }
+
+// F&B is an operating analysis only. Never join the till lines into the GameDay revenue feed.
+const fbTable = (name: string) => `\`${PROJECT_ID}.${DATASET_ID}.fb_${name}\``;
+
+/** Aggregate before leaving BigQuery. Count receipts once, not once per item.
+ * Compute all-league counts independently: a buyer may attend multiple competitions. */
+export function fbXShopSql(lines = fbTable('xshop_lines')) {
+  return `WITH scoped AS (
+    SELECT Season, competition AS Liga, order_id,
+      IF(identified, COALESCE(CONCAT('id:',CAST(NULLIF(customer_id,0) AS STRING)),
+        CONCAT('mail:',NULLIF(LOWER(TRIM(customer_email)),'')),CONCAT('card:',NULLIF(TRIM(fan_membership),'')),
+        CONCAT('hash:',NULLIF(customer_hash,''))), NULL) AS buyer,
+      IFNULL(identified, FALSE) AS known,
+      NULLIF(TRIM(fan_membership),'') IS NOT NULL AS holder,
+      CAST(15 * FLOOR(minutes_from_tip_off / 15) AS INT64) AS bucket,
+      COALESCE(NULLIF(payment_method_title,''), NULLIF(payment_method,''), '—') AS method,
+      COALESCE(Bar,'ALTRO') AS location, Net AS amount
+    FROM ${lines} CROSS JOIN UNNEST([Liga, 'All']) competition
+    WHERE Data < CURRENT_DATE('Europe/Rome')
+  ), counted AS (
+    SELECT *, COUNT(DISTINCT order_id) OVER (PARTITION BY Season,Liga,buyer) AS visits FROM scoped
+  )
+  SELECT Season, Liga, dim.kind, dim.label, CAST(SUM(amount) AS FLOAT64) AS sales,
+    COUNT(DISTINCT order_id) AS receipts, COUNT(DISTINCT IF(known,order_id,NULL)) AS identified,
+    COUNT(DISTINCT IF(NOT known,order_id,NULL)) AS anonymous, COUNT(DISTINCT buyer) AS buyers,
+    COUNT(DISTINCT IF(holder,buyer,NULL)) AS holders, COUNT(DISTINCT IF(visits > 1,buyer,NULL)) AS repeat
+  FROM counted CROSS JOIN UNNEST([
+    STRUCT('time' AS kind, COALESCE(CAST(bucket AS STRING),'—') AS label),
+    ('payment', method), ('bar', location), ('customers','All')]) dim
+  GROUP BY Season,Liga,dim.kind,dim.label`;
+}
+
+export function fbItemsSql(games = fbTable('games'), items = fbTable('items'), lines = fbTable('xshop_lines')) {
+  // The sheet and games view encode decimal times differently in Game_ID. Use the fixture tuple, then the canonical ID.
+  return `WITH products AS (
+    SELECT g.Game_ID, i.Bar, i.Bar_Name, i.Item, i.Quantity, i.Net
+    FROM ${items} i JOIN ${games} g USING(Season, Data, Contro) WHERE g.Source IS DISTINCT FROM 'xshop'
+    UNION ALL
+    SELECT g.Game_ID, x.Bar, x.Bar_Name, x.Item, x.Quantity, x.Net
+    FROM ${lines} x JOIN ${games} g USING(Season, Data, Contro) WHERE g.Source = 'xshop'
+  ) SELECT Game_ID, Bar, Bar_Name, Item, SUM(Quantity) AS Quantity, CAST(SUM(Net) AS FLOAT64) AS Net
+    FROM products GROUP BY Game_ID, Bar, Bar_Name, Item ORDER BY Game_ID, Bar, Item`;
+}
+
+export async function fetchFBFromBigQuery(): Promise<import('../utils/fb').FBData> {
+  const client = getBigQueryClient();
+  const read = async (query: string) => (await client.query({ query, location: 'EU' }))[0];
+  const [games, bars, items, xshop] = await Promise.all([
+    read(`SELECT Game_ID, Season, Liga, CAST(Data AS STRING) AS Data, Contro, Tier, Total_Attendance, Total_Transactions,
+      CAST(GameDay_Sales AS FLOAT64) AS GameDay_Sales, GameDay_Page_FB_eur, CAST(Fix_Rent AS FLOAT64) AS Fix_Rent,
+      CAST(Share_Revenue AS FLOAT64) AS Share_Revenue, Source, Estimated FROM ${fbTable('games')} ORDER BY Data, Game_ID`),
+    read(`SELECT Game_ID, Bar, Bar_Name, Transactions, CAST(Sales AS FLOAT64) AS Sales, Attendance, Reach FROM ${fbTable('bars')}`),
+    read(fbItemsSql()), read(fbXShopSql()),
+  ]);
+  return { games, bars, items, xshop };
+}

@@ -15,6 +15,8 @@ import { PacingWidget } from './components/PacingWidget';
 import { CorpPhaseGoals } from './components/CorpPhaseGoals';
 import { DistressedZones } from './components/DistressedZones';
 import { CompKillerWidget } from './components/CompKillerWidget';
+import { Coffee } from 'lucide-react';
+import { GameDayFB } from './components/fb/GameDayFB';
 import { GameDayDashboard } from './components/GameDayDashboard';
 import { GameDayComparisonView } from './components/GameDayComparisonView';
 import { UpcomingGames } from './components/UpcomingGames';
@@ -1390,8 +1392,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   // View Mode
   const [viewMode, setViewMode] = useState<'total' | 'gameday'>('gameday');
   const [gameDayIncludeTicketing, setGameDayIncludeTicketing] = useState(false);
-  const [gameDayTab, setGameDayTab] = useState<'dashboard' | 'comparison'>(() =>
-    localStorage.getItem('gameday-active-tab') === 'comparison' ? 'comparison' : 'dashboard');
+  const [gameDayTab, setGameDayTab] = useState<'dashboard' | 'comparison' | 'fb'>(() => {
+    const tab = localStorage.getItem('gameday-active-tab');
+    return tab === 'comparison' || tab === 'fb' ? tab : 'dashboard';
+  });
   useEffect(() => {
     localStorage.setItem('gameday-active-tab', gameDayTab);
   }, [gameDayTab]);
@@ -3251,6 +3255,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     <button onClick={() => { setGameDayTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'comparison' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <ArrowLeftRight size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Comparison')}</span>
                     </button>
+                    <button title="F&B" onClick={() => { setGameDayTab('fb'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'fb' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
+                        <Coffee size={18} /> <span className="inline md:hidden lg:inline text-sm">F&amp;B</span>
+                    </button>
                     <button onClick={() => { setShowGameDayReport(true); setIsMobileMenuOpen(false); }} disabled={gameDayData.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent transition-all mb-4 text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
                         <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
                     </button>
@@ -3479,7 +3486,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
               </>
           ) : activeModule === 'gameday' ? (
               <div className="pt-6">
-                {gameDayTab === 'comparison' ? (
+                {gameDayTab === 'fb' ? <GameDayFB /> : gameDayTab === 'comparison' ? (
                   <GameDayComparisonView data={gameDayData} ticketingData={data} includeTicketing={gameDayIncludeTicketing} isLoading={isLoadingData} />
                 ) : (<>
                 {!isLoadingData && (
