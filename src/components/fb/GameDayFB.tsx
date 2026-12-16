@@ -3,7 +3,7 @@ import { AlertCircle, Coffee, RefreshCw } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useRomeDay } from '../../hooks/useRomeDay';
 import { isSeason2627 } from '../../utils/corpVerticals';
-import { byBar, metrics, mismatch, pv, ratio, type FBData, type FBGame, type Value } from '../../utils/fb';
+import { byBar, metrics, pv, ratio, type FBData, type FBGame, type Value } from '../../utils/fb';
 import { Panel, Table, card, count, input, money, muted, percent, useCopy } from './shared';
 import { Products, XShop } from './Detail';
 
@@ -50,15 +50,6 @@ function GameLabel({ game }: { game: FBGame }) {
   return <><span className={`${muted} mr-2`}>{game.Data.slice(5).split('-').reverse().join('/')}</span>{game.Contro}
     {game.Estimated && <span className="ml-2 text-xs rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5">{l('estimated', 'stima')}</span>}</>;
 }
-function PageAmount({ game }: { game: FBGame }) {
-  const [open, setOpen] = useState(false);
-  const l = useCopy();
-  const detail = mismatch(game) ? `${l('PV minus GameDay', 'PV meno GameDay')}: ${money(pv(game)! - game.GameDay_Page_FB_eur!)}` : '';
-  return <>{money(game.GameDay_Page_FB_eur)}{detail && <>
-    <button title={detail} aria-label={detail} aria-expanded={open} onClick={() => setOpen(!open)} className="ml-1 align-middle rounded-full text-amber-500 focus-visible:ring-2 focus-visible:ring-amber-400"><AlertCircle size={12}/></button>
-    {open && <div className="text-xs text-amber-600 dark:text-amber-300">{detail}</div>}
-  </>}</>;
-}
 const seasonLabel = (s: string) => `20${s.replace('-', '/')}`;
 const competition = (s: string) => s === 'LBA - Pre Season' ? 'Pre Season' : s;
 
@@ -75,7 +66,6 @@ export function FBAnalysis({ data }: { data: FBData }) {
   const played = fixtures.filter(g => g.Data < today);
   const ids = new Set(played.map(g => g.Game_ID));
   const current = metrics(played), prior = metrics(select(previous).filter(g => g.Data < today));
-  const incomplete = played.filter(g => pv(g) == null).length;
   const sales = l('Bar sales', 'Vendite bar'), spectator = l('Sales / spectator', 'Vendite / spettatore');
   const rent = l('Fixed rent', 'Canone fisso'), share = l('Revenue share', 'Quota variabile');
   const receipts = l('Receipts', 'Scontrini'), avg = l('Average receipt', 'Scontrino medio');
@@ -106,7 +96,6 @@ export function FBAnalysis({ data }: { data: FBData }) {
       </div>)}
     </div>
     <p className={muted}>{l(`Sales reported for ${current.count} of ${played.length} played games. Changes vs ${seasonLabel(previous)} (${prior.count} with sales): totals compared per game, rates from combined figures. Receipts ÷ attendance estimates the buying share, not unique buyers.`, `Vendite disponibili per ${current.count} partite giocate su ${played.length}. Confronto con ${seasonLabel(previous)} (${prior.count} con vendite): totali per partita, rapporti sui dati aggregati. Scontrini ÷ presenze stima la quota di acquisto, non i singoli clienti.`)}</p>
-    {!!incomplete && <p className={muted}>{l(`Rent and share are incomplete for ${incomplete} games. PV revenue includes only games with both figures.`, `Canone e quota incompleti per ${incomplete} partite. I ricavi PV includono solo partite con entrambi i dati.`)}</p>}
     <Panel title={l('Game by game', 'Partita per partita')} note={l('Upcoming fixtures are excluded from performance.', 'Le partite future non incidono sui risultati.')}>
       {current.count > 0 && <div className="overflow-x-auto px-3 pb-3"><div style={{ minWidth: Math.max(520, plot.length * 95) }}>
         <ResponsiveContainer width="100%" height={310}>
@@ -133,10 +122,10 @@ export function FBAnalysis({ data }: { data: FBData }) {
         rows={byBar(data.bars, played).map(b => [`${b.code} · ${b.name}`, money(b.sales), count(b.receipts), money(b.average), count(b.attendance), percent(b.penetration)])}/>
     </Panel>
     {isSeason2627(season) && <Products key={league} items={data.items.filter(i => ids.has(i.Game_ID))}/>}
-    <Panel title={l('What PV keeps', 'Quanto resta a PV')} note={<>{l(`GameDay page shows ${money(current.page)} for F&B`, `La pagina GameDay riporta ${money(current.page)} per F&B`)} · {l('Amber marks differences over €5. Totals use available values only.', 'In ambra gli scostamenti oltre €5. Totali sui soli dati disponibili.')}</>}>
-      <Table heads={[game, sales, rent, share, keep, 'GameDay F&B']} rows={[
-        ...played.map(g => [<GameLabel game={g}/>, g.GameDay_Sales == null ? missing : money(g.GameDay_Sales), money(g.Fix_Rent), money(g.Share_Revenue), money(pv(g)), <PageAmount key={g.Game_ID} game={g}/>]),
-        [l('Season total', 'Totale stagione'), current.sales, current.rent, current.share, current.revenue, current.page].map(v => <strong>{typeof v === 'string' ? v : money(v)}</strong>),
+    <Panel title={l('What PV keeps', 'Quanto resta a PV')} note={l('PV revenue is the F&B figure of the GameDay page. Rent and share are shown where the per-game breakdown exists.', 'Il ricavo PV è il dato F&B della pagina GameDay. Canone e quota sono indicati dove esiste il dettaglio per partita.')}>
+      <Table heads={[game, sales, rent, share, keep]} rows={[
+        ...played.map(g => [<GameLabel game={g}/>, g.GameDay_Sales == null ? missing : money(g.GameDay_Sales), money(g.Fix_Rent), money(g.Share_Revenue), money(pv(g))]),
+        [l('Season total', 'Totale stagione'), current.sales, current.rent, current.share, current.revenue].map(v => <strong>{typeof v === 'string' ? v : money(v)}</strong>),
       ]}/>
     </Panel>
     <div className={`${card} p-4 flex flex-wrap items-center gap-2 text-sm`}>

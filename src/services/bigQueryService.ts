@@ -1592,7 +1592,8 @@ export async function fetchFBFromBigQuery(): Promise<import('../utils/fb').FBDat
   const read = async (query: string) => (await client.query({ query, location: 'EU' }))[0];
   const [games, bars, items, xshop] = await Promise.all([
     read(`SELECT Game_ID, Season, Liga, CAST(Data AS STRING) AS Data, Contro, Tier, Total_Attendance, Total_Transactions,
-      CAST(GameDay_Sales AS FLOAT64) AS GameDay_Sales, GameDay_Page_FB_eur, CAST(Fix_Rent AS FLOAT64) AS Fix_Rent,
+      CAST(GameDay_Sales AS FLOAT64) AS GameDay_Sales, CAST(PV_Revenue AS FLOAT64) AS PV_Revenue,
+      GameDay_Page_FB_eur, CAST(Fix_Rent AS FLOAT64) AS Fix_Rent,
       CAST(Share_Revenue AS FLOAT64) AS Share_Revenue, Source, Estimated FROM ${fbTable('games')} ORDER BY Data, Game_ID`),
     read(`SELECT Game_ID, Bar, Bar_Name, Transactions, CAST(Sales AS FLOAT64) AS Sales, Attendance, Reach FROM ${fbTable('bars')}`),
     read(fbItemsSql()), read(fbXShopSql()),

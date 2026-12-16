@@ -6,12 +6,14 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { registerFBRoutes } from '../server/fbRoutes.ts';
 import { fbItemsSql, fbXShopSql, fetchFBFromBigQuery, getBigQueryClient } from '../src/services/bigQueryService.ts';
-import { byBar, metrics, mismatch, products } from '../src/utils/fb.ts';
+import { byBar, metrics, pv, products } from '../src/utils/fb.ts';
+import { romeDay } from '../src/utils/fixtureEligibility.ts';
 import { FBAnalysis, GameDayFB } from '../src/components/fb/GameDayFB.tsx';
+import { money } from '../src/components/fb/shared.tsx';
 import { XShop } from '../src/components/fb/Detail.tsx';
 
 const allowed = {
-  games: 'Game_ID Season Liga Data Contro Tier Total_Attendance Total_Transactions GameDay_Sales GameDay_Page_FB_eur Fix_Rent Share_Revenue Source Estimated',
+  games: 'Game_ID Season Liga Data Contro Tier Total_Attendance Total_Transactions GameDay_Sales PV_Revenue GameDay_Page_FB_eur Fix_Rent Share_Revenue Source Estimated',
   bars: 'Game_ID Bar Bar_Name Transactions Sales Attendance Reach',
   items: 'Game_ID Bar Bar_Name Item Quantity Net',
   xshop: 'Season Liga kind label sales receipts identified anonymous holders buyers repeat',
@@ -25,6 +27,43 @@ function checkPrivacy(data) {
     }
   }
   assert.doesNotMatch(JSON.stringify(data), /\b[^\s"@]+@[^\s"@]+\.[a-z]{2,}|customer_(id|email|hash|first_name|last_name)|pos_cashier|order_id|private-test/i);
+}
+
+async function reconcileGameDay(games) {
+  const origin = process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000';
+  const res = await fetch(`${origin}/api/gameday/bigquery?refresh=true`);
+  assert.equal(res.status, 200);
+  const { success, rawRows } = await res.json();
+  assert.ok(success && rawRows.length && games.length);
+  const close = (a, b, label) => assert.ok(Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= 1.000001, `${label}: ${a} vs ${b}`);
+  const today = romeDay();
+  for (const g of games) {
+    if (g.Data < today) assert.ok(Number.isFinite(pv(g)), `Missing PV revenue: ${g.Game_ID}`);
+    if (g.GameDay_Page_FB_eur != null) close(pv(g), g.GameDay_Page_FB_eur, g.Game_ID);
+    if (g.Fix_Rent != null) {
+      // Upcoming fixtures may have planned rent but no sale, share or revenue yet.
+      if (g.Data >= today && pv(g) == null && g.Share_Revenue == null && g.GameDay_Sales == null) {
+        console.log(`Pending breakdown: ${g.Contro} ${g.Data}`);
+        continue;
+      }
+      assert.ok(Number.isFinite(g.Share_Revenue), `Missing share: ${g.Game_ID}`);
+      close(g.Fix_Rent + g.Share_Revenue, pv(g), `Breakdown ${g.Game_ID}`);
+    }
+  }
+  const all = [...games, ...rawRows];
+  for (const season of new Set(all.map(g => g.Season))) {
+    const leagues = new Set(all.filter(g => g.Season === season).map(g => g.Liga));
+    for (const league of ['All', ...leagues]) {
+      const matches = g => g.Season === season && (league === 'All' || g.Liga === league);
+      const fb = games.filter(matches), gd = rawRows.filter(matches);
+      const sum = rows => rows.reduce((n,g) => n + Number(g.F_B_eur), 0);
+      const label = `${season} ${league}`;
+      close(metrics(fb).revenue ?? 0, sum(gd), label);
+      const kpi = metrics(fb.filter(g => g.Data < today)).revenue;
+      close(kpi ?? 0, sum(gd.filter(g => (g.Data?.value ?? g.Data) < today)), `${label} played`);
+      console.log(`${label}: PV and GameDay agree, played €${kpi?.toFixed(2) ?? '—'}`);
+    }
+  }
 }
 
 test('real EU data via the F&B route, GameDay roles, cache, fixture reconciliation and privacy', async t => {
@@ -47,6 +86,7 @@ test('real EU data via the F&B route, GameDay roles, cache, fixture reconciliati
   const data = await res.json();
   assert.equal(data.success,true);
   checkPrivacy(data);
+  await reconcileGameDay(data.games);
   for (const user of ['admin','full']) assert.equal((await (await get(user)).json()).cached,true);
   assert.equal((await get('merchandising')).status,403);
   assert.equal(reads,1);
@@ -72,7 +112,15 @@ test('real EU data via the F&B route, GameDay roles, cache, fixture reconciliati
   assert.match(renderToStaticMarkup(React.createElement(GameDayFB)), /set by attendance.*5% of net bar sales in every game/);
   assert.match(html, /F&amp;B store not connected yet/);
   assert.match(html,/estimated/);
-  assert.match(html,/PV minus GameDay/);
+  assert.doesNotMatch(html,/PV minus GameDay|GameDay F&amp;B|GameDay page shows|Rent and share are incomplete/);
+  assert.match(html,/PV revenue is the F&amp;B figure of the GameDay page/);
+  assert.match(html,/Sales reported for/);
+  const panel = html.split('What PV keeps')[1].split('</table>')[0];
+  const cells = row => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
+  assert.equal((panel.match(/<th /g) ?? []).length, 5);
+  const rows = panel.split('<tbody>')[1].split('</tr>');
+  assert.deepEqual(cells(rows[baseline.length]).slice(-3), ['—','—',money(baseline[0].PV_Revenue)]);
+  assert.equal(cells(rows[baseline.length+1]).at(-1), money(m.revenue + baseline[0].PV_Revenue));
   assert.match(html,/49\.715,45/);
   assert.match(html,/Item detail available for 8 games/);
   assert.match(html,/No data/);
@@ -80,12 +128,11 @@ test('real EU data via the F&B route, GameDay roles, cache, fixture reconciliati
   console.log(`${sold.length} games with sales reconciled; ${m.count} games in 26/27, €${m.sales.toFixed(2)}; ${data.items.length} item rows`);
 });
 
-test('ratios omit missing games; Fan Zone, sector coverage, ALTRO and strict €5 tolerance', () => {
-  const game = { Game_ID:'A', GameDay_Sales:500, Total_Attendance:200, Total_Transactions:20, Fix_Rent:100, Share_Revenue:5, GameDay_Page_FB_eur:100 };
-  const m = metrics([game,{Game_ID:'B',GameDay_Sales:null,Total_Attendance:2000,Total_Transactions:null}]);
-  assert.deepEqual([m.average,m.perHead,m.ticket,m.penetration,m.revenue],[500,2.5,25,0.1,105]);
-  assert.equal(mismatch(game),false);
-  assert.equal(mismatch({...game, Share_Revenue:5.01}),true);
+test('ratios omit missing games; Fan Zone, sector coverage, ALTRO and PV revenue without a breakdown', () => {
+  const game = { Game_ID:'A', GameDay_Sales:500, Total_Attendance:200, Total_Transactions:20, Fix_Rent:100, Share_Revenue:5, PV_Revenue:105 };
+  const m = metrics([game,{Game_ID:'B',GameDay_Sales:null,Total_Attendance:2000,Total_Transactions:null,PV_Revenue:95,Fix_Rent:null,Share_Revenue:null}]);
+  assert.deepEqual([m.average,m.perHead,m.ticket,m.penetration,m.revenue,m.pvAverage,m.rent,m.share],[500,2.5,25,0.1,200,100,100,5]);
+  assert.equal(pv({...game, PV_Revenue:0}),0);
   const bar = { Game_ID:'A', Sales:250, Transactions:10, Attendance:50 };
   const bars = byBar([{...bar, Bar:'B1'},{...bar,Bar:'FZ'},{...bar,Bar:'ALTRO',Sales:null}], [game]);
   assert.deepEqual(bars.map(b=>b.penetration),[0.2,0.05]);

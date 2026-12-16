@@ -1,9 +1,7 @@
-import { BOOKS_MATCH_TOLERANCE } from './corpVerticals';
-
 export interface FBGame {
   Game_ID: string; Season: string; Liga: string; Data: string; Contro: string; Tier: number | null;
   Total_Attendance: number | null; GameDay_Sales: number | null; Total_Transactions: number | null;
-  GameDay_Page_FB_eur: number | null; Fix_Rent: number | null; Share_Revenue: number | null;
+  PV_Revenue: number | null; GameDay_Page_FB_eur: number | null; Fix_Rent: number | null; Share_Revenue: number | null;
   Source: 'sheet' | 'xshop' | null; Estimated: boolean | null;
 }
 interface Location { Game_ID: string; Bar: string; Bar_Name: string }
@@ -33,11 +31,7 @@ export function group<T>(rows: T[], key: (r: T) => string) {
   }
   return [...out.values()];
 }
-export const pv = (g: FBGame) => g.Fix_Rent == null || g.Share_Revenue == null ? null : g.Fix_Rent + g.Share_Revenue;
-export function mismatch(g: FBGame) {
-  const keep = pv(g);
-  return keep != null && g.GameDay_Page_FB_eur != null && Math.abs(Math.round((keep - g.GameDay_Page_FB_eur) * 100)) > BOOKS_MATCH_TOLERANCE * 100;
-}
+export const pv = (g: FBGame) => g.PV_Revenue;
 export function metrics(played: FBGame[]) {
   const sold = played.filter(g => g.GameDay_Sales != null);
   const retained = played.filter(g => pv(g) != null);
@@ -47,8 +41,7 @@ export function metrics(played: FBGame[]) {
   const revenue = sum(retained, pv);
   return { count: sold.length, revenue, sales, pvAverage: ratio(revenue, retained.length),
     average: ratio(sales, sold.length), perHead: ratio(sales, attendance), ticket: ratio(sales, receipts),
-    penetration: ratio(receipts, attendance), rent: sum(played, g => g.Fix_Rent), share: sum(played, g => g.Share_Revenue),
-    page: sum(played, g => g.GameDay_Page_FB_eur) };
+    penetration: ratio(receipts, attendance), rent: sum(played, g => g.Fix_Rent), share: sum(played, g => g.Share_Revenue) };
 }
 export function byBar(rows: FBBar[], games: FBGame[]) {
   const gamesById = new Map(games.filter(g => g.GameDay_Sales != null).map(g => [g.Game_ID, g]));
