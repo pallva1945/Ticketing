@@ -3628,7 +3628,14 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                 <h2 className="text-xl font-bold text-gray-800 dark:text-white">{t('Venue Intelligence')}</h2>
                             </div>
                             
-                            <SeatMap seasons={selectedSeasons} opponents={selectedOpponents} />
+                            <SeatMap
+                                season={selectedSeasons[0]}
+                                games={matchingGames}
+                                crmData={crmData}
+                                useNextGame={selectedSeasons.length === 1 &&
+                                    [selectedLeagues, selectedOpponents, selectedTiers, selectedDays]
+                                        .every(filter => filter.includes('All'))}
+                            />
 
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 my-6">
                                 <div className="h-96 min-w-0">
