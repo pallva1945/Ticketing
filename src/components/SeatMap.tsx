@@ -30,27 +30,24 @@ function crmOpponents(rows: CRMRecord[]) {
 export const SeatMap = React.memo(function SeatMap({ season, games, crmData, useNextGame }: SeatMapProps) {
   const dropdown = season && season !== 'All' ? normalizeCRMSeason(season) : '26-27';
   const names = useMemo(() => crmOpponents(crmData), [crmData]);
-  const joined = useMemo(() => {
-    if (useNextGame || games.length > 25) return '';
-    const keys = new Map<string, string>();
-    for (const game of games) {
-      const year = normalizeCRMSeason(game.season);
-      const opponent = game.opponent.trim().toLowerCase();
-      if (!opponent) continue;
-      const candidates = [...(names.get(`${year}|${fixtureDay(game.date)}`) ?? [])];
-      const gm = candidates.find(name => name.toLowerCase() === opponent)
-        ?? candidates.find(name => name.toLowerCase().includes(opponent) || opponent.includes(name.toLowerCase()))
-        ?? game.opponent.trim(); // Upcoming games can precede CRM ticket rows.
-      keys.set(`${year}|${gm.toLowerCase()}`, `${year}|${gm}`);
-    }
-    return [...keys.values()].sort().join('\n');
+  const gameKey = useMemo(() => {
+    if (useNextGame || games.length !== 1) return '';
+    const game = games[0];
+    const year = normalizeCRMSeason(game.season);
+    const opponent = game.opponent.trim().toLowerCase();
+    if (!opponent) return '';
+    const candidates = [...(names.get(`${year}|${fixtureDay(game.date)}`) ?? [])];
+    const gm = candidates.find(name => name.toLowerCase() === opponent)
+      ?? candidates.find(name => name.toLowerCase().includes(opponent) || opponent.includes(name.toLowerCase()))
+      ?? game.opponent.trim(); // Upcoming games can precede CRM ticket rows.
+    return `${year}|${gm}`;
   }, [games, names, useNextGame]);
 
   const src = useMemo(() => {
-    const params = new URLSearchParams({ season: dropdown, embed: '1' });
-    if (joined) for (const key of joined.split('\n')) params.append('g', key);
+    const params = new URLSearchParams({ season: dropdown });
+    if (gameKey) params.set('g', gameKey);
     return `/seatmap/index.html?${params}`;
-  }, [dropdown, joined]);
+  }, [dropdown, gameKey]);
 
   return (
     <iframe
