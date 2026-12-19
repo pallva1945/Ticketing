@@ -22,7 +22,7 @@ button,input{font:inherit;color:inherit}
 <style>
 #bar{flex:none;display:flex;gap:10px 22px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:linear-gradient(180deg,#131419,#0e0f13)}
 #brand{display:flex;align-items:center;gap:12px;min-width:0}
-#brand img{height:38px;width:auto;flex:none}
+
 #comp{height:30px}
 #brand h1{font:700 24px/1 var(--display);letter-spacing:.04em;text-transform:uppercase;margin:0;white-space:nowrap}
 #when{color:var(--muted);font-size:12.5px;margin-top:3px}
@@ -44,10 +44,17 @@ button,input{font:inherit;color:inherit}
 #game:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 #comp{height:32px;width:auto;flex:none;align-self:flex-start;background:#f4f1ee;border-radius:7px;padding:4px 8px;box-sizing:content-box}
 #comp[hidden]{display:none}
-@media (min-width:880px){#comp{height:30px;margin-top:10px}}
+
+#brand{flex-direction:column;align-items:flex-start;gap:6px}
+#comp{height:34px;width:auto;flex:none;background:none!important;padding:0!important;margin:0!important}
+#matchup{display:flex;align-items:center;gap:10px;min-width:0}
+#matchup img{height:36px;width:auto;flex:none;filter:drop-shadow(0 0 1px rgba(255,255,255,.7)) drop-shadow(0 0 3px rgba(255,255,255,.25))}
+#matchup img[hidden],#comp[hidden]{display:none}
+#when{margin-top:0}
+@media (min-width:880px){#comp{height:40px} #brand{gap:10px} #matchup{gap:8px} #matchup img{height:36px} #brand h1{font-size:24px;white-space:nowrap}}
 </style>
 <div id="bar">
-  <div id="brand"><img src="logo.png" alt="Pallacanestro Varese"><div><h1 id="title">Itelyum Arena</h1><div id="when">&nbsp;</div><img id="comp" alt="" hidden></div></div>
+  <div id="brand"><img id="comp" alt="" hidden><div id="matchup"><img src="logo.png" alt="Pallacanestro Varese"><h1 id="title">Itelyum Arena</h1><img id="opp" alt="" hidden></div><div id="when">&nbsp;</div></div>
   <label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
   <div id="kpi"><span id="pct">–</span><div id="meter"><div id="track"><div id="fill"></div></div><span id="count">cargando…</span></div></div>
   <div id="tools">
@@ -92,9 +99,6 @@ button,input{font:inherit;color:inherit}
 @media (min-width:880px){
   body{display:grid;grid-template-columns:minmax(220px,260px) minmax(0,1fr) minmax(200px,240px);grid-template-rows:minmax(0,100%)}
   #bar{grid-column:1;grid-row:1;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;gap:22px;padding:20px 18px;border-bottom:0;border-right:1px solid var(--line);overflow-y:auto;background:linear-gradient(180deg,#131419,#0e0f13)}
-  #brand{align-items:flex-start;gap:12px}
-  #brand img{height:46px}
-  #brand h1{white-space:normal;font-size:27px;line-height:1.02;text-wrap:balance}
   #when{margin-top:6px}
   #kpi{flex-direction:column;align-items:stretch;gap:10px;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
   #pct{font-size:64px;line-height:.9}
@@ -118,6 +122,8 @@ button,input{font:inherit;color:inherit}
 .lgtitle{display:none;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
 </style>
 <script>
+const TEAM_LOGOS={'Bologna':'bologna.png','Cantù':'cantu.png','Milano':'milano.png','Napoli':'napoli.png','Reggio Emilia':'reggio-emilia.png','Scafati':'scafati.png','Tortona':'tortona.png','Trento':'trento.png','Treviso':'treviso.png','Trieste':'trieste.png','Udine':'udine.png','Venezia':'venezia.png'};
+function setCrest(id,src,alt){const im=document.getElementById(id); if(!src){im.hidden=true;return;} im.onerror=()=>{im.hidden=true;}; im.onload=()=>{im.hidden=false;}; im.alt=alt||''; im.src=src;}
 const TEAM_CODES={'Varese':'VAR','Treviso':'TVB'};
 const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
   const t=n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^(BC|AS|SS|US)\s+/i,'').replace(/[^A-Za-z]/g,''); return t.slice(0,3).toUpperCase(); };
@@ -362,7 +368,8 @@ function applyGames(list){
   if(nGames===1){ const g=list[0].g,gd=ds[0]; document.getElementById('title').textContent=matchName(g.gm); document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:''; }
   else { document.getElementById('title').textContent=`Varese · ${nGames} partidos`; document.getElementById('when').textContent=ds.length?`${fdate(ds[0])} – ${fdate(ds[ds.length-1])}`:''; }
   {const comps=[...new Set(list.map(x=>(x.g.competition||'').toUpperCase()).filter(Boolean))], c=document.getElementById('comp');
-   if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')){c.src=comps[0]==='BCL'?'/report-logos/bcl.png':'/report-logos/lba.svg'; c.alt=comps[0]; c.hidden=false;} else c.hidden=true;}
+   if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')) setCrest('comp',comps[0]==='BCL'?'bcl-light.png':'/report-logos/lba.svg',comps[0]); else c.hidden=true;}
+  setCrest('opp',nGames===1&&TEAM_LOGOS[list[0].g.gm]?'/report-logos/'+TEAM_LOGOS[list[0].g.gm]:null,nGames===1?list[0].g.gm:'');
   document.getElementById('scalelabel').textContent=nGames>1?'valor medio por partido':'valor por partido';
   const pct=Math.round(sold/(seats.length*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
