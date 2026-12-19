@@ -2,9 +2,17 @@ import type { Request, RequestHandler } from 'express';
 import { getBigQueryClient } from '../src/services/bigQueryService';
 
 const queries = {
-  games: `SELECT DISTINCT gm, Gm_Date_time AS date, season
-          FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
-          WHERE season = @season AND gm IS NOT NULL`,
+  games: `WITH fixtures AS (
+            SELECT gm, Gm_Date_time AS date, season, competition,
+                   COUNT(competition) OVER (PARTITION BY season, gm, competition) AS votes
+            FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
+            WHERE season = @season AND gm IS NOT NULL
+          )
+          SELECT DISTINCT gm, date, season,
+                 FIRST_VALUE(competition) OVER (
+                   PARTITION BY season, gm ORDER BY votes DESC, competition
+                 ) AS competition
+          FROM fixtures`,
   seats: `SELECT seat_old, user_name, user_last_name, name, last_name, sell,
                  discount_type, giveawaytype, comercial_value, buy_date, Gm_Date_time
           FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
