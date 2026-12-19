@@ -6,7 +6,7 @@ import { useAuth } from './contexts/AuthContext';
 import { DashboardChart } from './components/DashboardChart';
 import { StatsCards } from './components/StatsCards';
 import { ZoneTable } from './components/ZoneTable';
-import { ArenaMap } from './components/ArenaMap'; 
+import { SeatMap } from './components/SeatMap';
 import { ChatInterface, AIAvatar } from './components/ChatInterface';
 import { ComparisonView } from './components/ComparisonView';
 import { Simulator } from './components/Simulator';
@@ -3628,33 +3628,17 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                 <h2 className="text-xl font-bold text-gray-800 dark:text-white">{t('Venue Intelligence')}</h2>
                             </div>
                             
-                            {/* Map and Vertical Widgets Row */}
-                            <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 mb-6">
-                                {/* Map Area - Slimmer (8/12 = 66%) */}
-                                <div className="xl:col-span-8 h-[600px]">
-                                    <ArenaMap 
-                                        data={viewData} 
-                                        onZoneClick={handleZoneClick} 
-                                        selectedZone={selectedZones.includes('All') ? 'All' : selectedZones[0]}
-                                        viewMode={viewMode}
+                            <SeatMap seasons={selectedSeasons} opponents={selectedOpponents} />
+
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 my-6">
+                                <div className="h-96 min-w-0">
+                                    <DistressedZones
+                                        data={viewData}
+                                        fullDataset={playedTicketingData}
+                                        currentSeasons={selectedSeasons}
                                     />
                                 </div>
-
-                                {/* Vertical Widgets Column - Wider (4/12 = 33%) */}
-                                <div className="xl:col-span-4 flex flex-col gap-4 h-[600px]">
-                                    {/* 70% Height */}
-                                    <div className="flex-[7] min-h-0">
-                                        <DistressedZones 
-                                            data={viewData} 
-                                            fullDataset={playedTicketingData}
-                                            currentSeasons={selectedSeasons}
-                                        />
-                                    </div>
-                                    {/* 30% Height */}
-                                    <div className="flex-[3] min-h-0">
-                                        <CompKillerWidget data={viewData} />
-                                    </div>
-                                </div>
+                                <CompKillerWidget data={viewData} />
                             </div>
 
                             {/* Full Width Zone Table */}

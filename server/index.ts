@@ -14,6 +14,7 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
+import { seatMapHandler } from "./seatMapRoutes.js";
 import { registerFBRoutes } from "./fbRoutes.js";
 import { loadCRMSponsors } from './crmSponsors';
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
@@ -1298,6 +1299,11 @@ const loadCRMCache = () => {
 
 // Personal data (buyer and ticket holder): same rule as the Membership CRM — admin, full access or the
 // Ticketing page, checked in the database on every request; never cached by the browser.
+const seatAccess = (req: express.Request) =>
+  hasMembershipAccess(req, { authenticateUser, getUserByEmail, getUserPermissions });
+app.get("/api/ticketing/seat-games", seatMapHandler("games", seatAccess));
+app.get("/api/ticketing/seats", seatMapHandler("seats", seatAccess));
+
 app.get("/api/crm/bigquery", async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   let access: 401 | 403 | true;

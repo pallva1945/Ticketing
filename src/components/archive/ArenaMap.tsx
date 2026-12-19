@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { GameData, TicketZone, SalesChannel } from '../types';
-import { PV_LOGO_URL, FIXED_CORP_25_26 } from '../constants';
+import { GameData, TicketZone, SalesChannel } from '../../types';
+import { PV_LOGO_URL, FIXED_CORP_25_26 } from '../../constants';
 
 // Channel filters for view modes
 // GameDay: TIX + MP + VB + FREE (giveaways without protocol)
