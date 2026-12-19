@@ -23,6 +23,7 @@ button,input{font:inherit;color:inherit}
 #bar{flex:none;display:flex;gap:10px 22px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:linear-gradient(180deg,#131419,#0e0f13)}
 #brand{display:flex;align-items:center;gap:12px;min-width:0}
 #brand img{height:38px;width:auto;flex:none}
+#comp{height:30px}
 #brand h1{font:700 24px/1 var(--display);letter-spacing:.04em;text-transform:uppercase;margin:0;white-space:nowrap}
 #when{color:var(--muted);font-size:12.5px;margin-top:3px}
 #kpi{display:flex;align-items:center;gap:12px;min-width:0}
@@ -41,9 +42,12 @@ button,input{font:inherit;color:inherit}
 #gamewrap{display:flex;flex-direction:column;gap:3px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 #game{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--text);font:600 15px/1.1 var(--display);letter-spacing:.03em;cursor:pointer}
 #game:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+#comp{height:32px;width:auto;flex:none;align-self:flex-start;background:#f4f1ee;border-radius:7px;padding:4px 8px;box-sizing:content-box}
+#comp[hidden]{display:none}
+@media (min-width:880px){#comp{height:30px;margin-top:10px}}
 </style>
 <div id="bar">
-  <div id="brand"><img src="logo.png" alt="Pallacanestro Varese"><div><h1 id="title">Itelyum Arena</h1><div id="when">&nbsp;</div></div></div>
+  <div id="brand"><img src="logo.png" alt="Pallacanestro Varese"><div><h1 id="title">Itelyum Arena</h1><div id="when">&nbsp;</div><img id="comp" alt="" hidden></div></div>
   <label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
   <div id="kpi"><span id="pct">–</span><div id="meter"><div id="track"><div id="fill"></div></div><span id="count">cargando…</span></div></div>
   <div id="tools">
@@ -114,6 +118,11 @@ button,input{font:inherit;color:inherit}
 .lgtitle{display:none;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
 </style>
 <script>
+const TEAM_CODES={'Varese':'VAR','Treviso':'TVB'};
+const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
+  const t=n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^(BC|AS|SS|US)\s+/i,'').replace(/[^A-Za-z]/g,''); return t.slice(0,3).toUpperCase(); };
+const matchName=gm=>`VAR - ${teamCode(gm)}`;
+
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
 const EMPTY='#383b45',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip'),stage=document.getElementById('stage');
@@ -350,8 +359,10 @@ function applyGames(list){
   vals.sort((a,c)=>a-c); vmin=vals[Math.floor(vals.length*0.02)]||0; vmax=vals[Math.floor(vals.length*0.97)]||1;
   cols=occ.map(colorOf); meta={asof:b.last?fdate(b.last):'—'};
   const ds=list.map(x=>pdate(x.g.date)).filter(Boolean).sort((a,c)=>a-c);
-  if(nGames===1){ const g=list[0].g,gd=ds[0]; document.getElementById('title').textContent=`Varese – ${g.gm}`; document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:''; }
+  if(nGames===1){ const g=list[0].g,gd=ds[0]; document.getElementById('title').textContent=matchName(g.gm); document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:''; }
   else { document.getElementById('title').textContent=`Varese · ${nGames} partidos`; document.getElementById('when').textContent=ds.length?`${fdate(ds[0])} – ${fdate(ds[ds.length-1])}`:''; }
+  {const comps=[...new Set(list.map(x=>(x.g.competition||'').toUpperCase()).filter(Boolean))], c=document.getElementById('comp');
+   if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')){c.src=comps[0]==='BCL'?'/report-logos/bcl.png':'/report-logos/lba.svg'; c.alt=comps[0]; c.hidden=false;} else c.hidden=true;}
   document.getElementById('scalelabel').textContent=nGames>1?'valor medio por partido':'valor por partido';
   const pct=Math.round(sold/(seats.length*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
@@ -390,7 +401,7 @@ Promise.all([fetch('seats.json').then(r=>r.json()),...seasons.map(se=>api(`/api/
   selection=wanted.map(w=>byKey.get(keyOf(w))||allGames.find(g=>g.season===w.season&&g.gm.toLowerCase()===w.gm.toLowerCase())).filter(Boolean);
   const sel=document.getElementById('game'); sel.replaceChildren();
   if(selection.length>1){const o=document.createElement('option'); o.value='__sel'; o.textContent=`Selección · ${selection.length} partidos`; sel.append(o);}
-  for(const g of allGames.filter(g=>g.season===SEASON||selection.includes(g))){const o=document.createElement('option'); o.value=keyOf(g); const d=pdate(g.date); o.textContent=`${g.gm} · ${d?fdate(d):''}`; sel.append(o);}
+  for(const g of allGames.filter(g=>g.season===SEASON||selection.includes(g))){const o=document.createElement('option'); o.value=keyOf(g); const d=pdate(g.date); o.textContent=`${matchName(g.gm)} · ${d?fdate(d):''}`; sel.append(o);}
   resize(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
   const now=new Date(Date.now()-3*3600e3), season=allGames.filter(g=>g.season===SEASON);
   const next=season.find(g=>(pdate(g.date)||0)>=now)||season[season.length-1];
