@@ -78,7 +78,7 @@ button,input{font:inherit;color:inherit}
 .chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
 </style>
 <div id="legend" aria-label="Leyenda">
-  <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span>valor por partido</span><i id="zero"></i><span>0 €</span></div>
+  <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span id="scalelabel">valor por partido</span><i id="zero"></i><span>0 €</span></div>
 </div>
 
 <script>
@@ -110,7 +110,9 @@ function resize(){
 }
 function isDim(i){
   if(found) return !found.has(i);
-  if(filter.size) return !filter.has(kind(occ[i]));
+  if(filter.size){ const o=occ[i]; if(!o) return !filter.has('Libre');
+    if(filter.has('Libre')&&o[9]) return false;
+    return !(filter.has(o[1])||(o[8]&&o[8].some(x=>filter.has(x)))); }
   return false;
 }
 function draw(){
@@ -190,7 +192,11 @@ function showTip(i,px,py){
   tip.style.borderLeftColor=o?cols[i]:'#5a5e68';
   tip.append(el('div','who',o?(o[0]||'Sin nombre'):'Asiento libre'), el('div','where',(o&&o[7]?'Comprador · ':'')+s[5]+' · '+s[2]+(s[3]?' · Fila '+s[3]:'')+' · '+s[4]));
   const rows=[];
-  if(o){ rows.push(['Venta',o[1]||'—']); rows.push(['Discount type',o[2]||'—']);
+  if(o&&o[10]){ const m=o[10];
+    rows.push(['Vendido en',`${m.sold} de ${nGames} partidos`]); rows.push(['Venta',o[8].join(', ')||'—']);
+    rows.push(['Discount type',m.disc.join(', ')||'—']); rows.push(['Valor total',eur(m.total)]); rows.push(['Medio por partido',eur(o[3])]);
+    if(m.names.length>1) rows.push(['Personas',m.names.slice(0,3).join(', ')+(m.names.length>3?` y ${m.names.length-3} más`:'')]); }
+  else if(o){ rows.push(['Venta',o[1]||'—']); rows.push(['Discount type',o[2]||'—']);
     if(o[6])rows.push(['Giveaway type',o[6]]);
     rows.push(['Valor partido',o[3]>0?eur(o[3]):'0 €']);
     if(o[4])rows.push(['Compra',o[4]]); }
@@ -232,8 +238,8 @@ let sold=0;
 function count(){
   const c=document.getElementById('count');
   if(found) c.textContent=`${found.size.toLocaleString('es')} encontrados`;
-  else if(filter.size) c.textContent=`${[...filter].join(' + ')} · ${occ.reduce((n,o)=>n+filter.has(kind(o)),0).toLocaleString('es')} asientos`;
-  else c.textContent=`${sold.toLocaleString('es')} de ${seats.length.toLocaleString('es')} asientos · datos al ${meta.asof}`;
+  else if(filter.size) c.textContent=`${[...filter].join(' + ')} · ${seats.reduce((n,_,i)=>n+!isDim(i),0).toLocaleString('es')} asientos`;
+  else c.textContent=nGames>1?`${sold.toLocaleString('es')} de ${(seats.length*nGames).toLocaleString('es')} entradas en ${nGames} partidos · datos al ${meta.asof}`:`${sold.toLocaleString('es')} de ${seats.length.toLocaleString('es')} asientos · datos al ${meta.asof}`;
 }
 function boxOf(idx){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const i of idx){const s=seats[i];x0=Math.min(x0,s[0]);y0=Math.min(y0,s[1]);x1=Math.max(x1,s[0]);y1=Math.max(y1,s[1]);}
@@ -275,30 +281,45 @@ const pdate=t=>{const m=/(\d+)\/(\d+)\/(\d+)(?:\s+(\d+)[.:](\d+))?/.exec(t||'');
 const fdate=d=>d?d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
 const ftime=d=>d?d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):'';
 const nice=t=>(t&&(t===t.toUpperCase()||t===t.toLowerCase()))?t.toLowerCase().replace(/(^|[\s'’-])\S/g,c=>c.toUpperCase()):(t||'');
-let seatIdx=new Map(),games=[];
-function buildOcc(rows){
+let seatIdx=new Map();
+let nGames=1;
+function seatRows(rows){
   const by=new Map();
   for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null)continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
-  const out=new Array(seats.length).fill(null); let last=null;
-  for(const [i,v] of by){
-    v.sort((a,b)=>(pdate(a.buy_date)||0)-(pdate(b.buy_date)||0)); const r=v[v.length-1];
-    const holder=[r.user_name,r.user_last_name].filter(Boolean).join(' ').trim(), buyer=[r.name,r.last_name].filter(Boolean).join(' ').trim();
-    const bd=pdate(r.buy_date); if(bd&&(!last||bd>last))last=bd;
-    out[i]=[nice(holder||buyer),r.sell||'',r.discount_type||'',Math.round((+r.comercial_value||0)*100)/100,fdate(bd),v.length,r.giveawaytype||'',!holder&&!!buyer];
-  }
-  return {occ:out,last};
+  for(const v of by.values()) v.sort((a,b)=>(pdate(a.buy_date)||0)-(pdate(b.buy_date)||0));
+  return by;
 }
-function applyGame(g,rows){
-  const b=buildOcc(rows); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
-  const tot={},vals=[],acc={};
-  seats.forEach((s,i)=>{const o=occ[i],kd=kind(o); tot[kd]=(tot[kd]||0)+1;
-    if(o){sold++; if(o[3]>0){vals.push(o[3]); const a=acc[s[5]]||(acc[s[5]]=[0,0]); a[0]+=o[3]; a[1]++;}}});
-  for(const z in acc) avg[z]=Math.round(acc[z][0]/acc[z][1]*100)/100;
-  vals.sort((a,b)=>a-b); vmin=vals[Math.floor(vals.length*0.02)]||0; vmax=vals[Math.floor(vals.length*0.97)]||1;
-  cols=occ.map(colorOf);
-  const gd=pdate(g.date); meta={asof:b.last?fdate(b.last):'—'};
-  document.getElementById('title').textContent=`Varese – ${g.gm}`; document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:'';
-  const pct=Math.round(sold/seats.length*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
+function rowInfo(v){ const r=v[v.length-1];
+  const holder=[r.user_name,r.user_last_name].filter(Boolean).join(' ').trim(), buyer=[r.name,r.last_name].filter(Boolean).join(' ').trim();
+  return {r,name:nice(holder||buyer),fromBuyer:!holder&&!!buyer,val:Math.round((+r.comercial_value||0)*100)/100,bd:pdate(r.buy_date),n:v.length}; }
+function build(list){
+  nGames=list.length; const per=list.map(x=>seatRows(x.rows)); const out=new Array(seats.length).fill(null); let last=null; const zacc={};
+  for(let i=0;i<seats.length;i++){
+    const infos=per.map(m=>m.has(i)?rowInfo(m.get(i)):null), got=infos.filter(Boolean); if(!got.length) continue;
+    for(const f of got){ if(f.bd&&(!last||f.bd>last))last=f.bd; if(f.val>0){const a=zacc[seats[i][5]]||(zacc[seats[i][5]]=[0,0]); a[0]+=f.val; a[1]++;} }
+    const L=got[got.length-1];
+    if(nGames===1){ out[i]=[L.name,L.r.sell||'',L.r.discount_type||'',L.val,fdate(L.bd),L.n,L.r.giveawaytype||'',L.fromBuyer]; continue; }
+    const uniq=a=>[...new Set(a.filter(Boolean))], total=got.reduce((t,f)=>t+f.val,0), names=uniq(got.map(f=>f.name));
+    out[i]=[names.length===1?names[0]:`${names.length} personas`, L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', L.fromBuyer,
+            uniq(got.map(f=>f.r.sell)), nGames-got.length, {sold:got.length,total:Math.round(total*100)/100,names,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
+  }
+  return {occ:out,last,zacc};
+}
+function applyGames(list){
+  const b=build(list); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
+  const tot={},vals=[];
+  occ.forEach((o,i)=>{ if(!o){tot.Libre=(tot.Libre||0)+nGames; return;}
+    if(o[10]){ sold+=o[10].sold; tot.Libre=(tot.Libre||0)+o[9]; for(const x of o[10].sells) tot[x]=(tot[x]||0)+1; }
+    else { sold++; tot[o[1]||'Sin sell']=(tot[o[1]||'Sin sell']||0)+1; }
+    if(o[3]>0) vals.push(o[3]); });
+  for(const z in b.zacc) avg[z]=Math.round(b.zacc[z][0]/b.zacc[z][1]*100)/100;
+  vals.sort((a,c)=>a-c); vmin=vals[Math.floor(vals.length*0.02)]||0; vmax=vals[Math.floor(vals.length*0.97)]||1;
+  cols=occ.map(colorOf); meta={asof:b.last?fdate(b.last):'—'};
+  const ds=list.map(x=>pdate(x.g.date)).filter(Boolean).sort((a,c)=>a-c);
+  if(nGames===1){ const g=list[0].g,gd=ds[0]; document.getElementById('title').textContent=`Varese – ${g.gm}`; document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:''; }
+  else { document.getElementById('title').textContent=`Varese · ${nGames} partidos`; document.getElementById('when').textContent=ds.length?`${fdate(ds[0])} – ${fdate(ds[ds.length-1])}`:''; }
+  document.getElementById('scalelabel').textContent=nGames>1?'valor medio por partido':'valor por partido';
+  const pct=Math.round(sold/(seats.length*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
   document.getElementById('grad').style.background=`linear-gradient(90deg,${[0,.33,.66,1].map(ramp).join(',')})`;
   const lg=document.getElementById('legend'); lg.querySelectorAll('.chip').forEach(c=>c.remove());
@@ -310,14 +331,18 @@ function applyGame(g,rows){
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
   showTip(-1); count(); fit();
 }
-function loadGame(gm){
-  const g=games.find(x=>x.gm===gm); if(!g)return;
+const keyOf=g=>g.season+'|'+g.gm;
+let allGames=[],selection=[];
+function load(gs){
+  if(!gs.length){document.getElementById('count').textContent='Sin partidos para esta selección';return;}
   document.getElementById('count').textContent='cargando…';
-  api(`/api/ticketing/seats?season=${encodeURIComponent(SEASON)}&gm=${encodeURIComponent(gm)}`)
-    .then(rows=>applyGame(g,rows))
-    .catch(()=>{document.getElementById('count').textContent='No se pudieron cargar las ventas de este partido';});
+  Promise.all(gs.map(g=>api(`/api/ticketing/seats?season=${encodeURIComponent(g.season)}&gm=${encodeURIComponent(g.gm)}`).then(rows=>({g,rows}))))
+    .then(applyGames)
+    .catch(()=>{document.getElementById('count').textContent='No se pudieron cargar las ventas';});
 }
-Promise.all([fetch('seats.json').then(r=>r.json()),api(`/api/ticketing/seat-games?season=${encodeURIComponent(SEASON)}`)]).then(([data,gl])=>{
+const wanted=params.getAll('g').map(x=>{const k=x.indexOf('|');return k>0?{season:x.slice(0,k),gm:x.slice(k+1)}:null;}).filter(Boolean);
+const seasons=[...new Set([SEASON,...wanted.map(w=>w.season)])];
+Promise.all([fetch('seats.json').then(r=>r.json()),...seasons.map(se=>api(`/api/ticketing/seat-games?season=${encodeURIComponent(se)}`).then(l=>l.map(g=>({...g,season:g.season||se}))))]).then(([data,...lists])=>{
   seats=data; occ=new Array(seats.length).fill(null); cols=occ.map(colorOf);
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   data.forEach((s,i)=>{
@@ -326,16 +351,20 @@ Promise.all([fetch('seats.json').then(r=>r.json()),api(`/api/ticketing/seat-game
     seatIdx.set(crmName(s),i);
   });
   bounds=[x0,y0,x1,y1];
-  games=gl.filter(g=>g.gm).sort((a,b)=>(pdate(a.date)||0)-(pdate(b.date)||0));
+  allGames=lists.flat().filter(g=>g.gm).sort((a,b)=>(pdate(a.date)||0)-(pdate(b.date)||0));
+  const byKey=new Map(allGames.map(g=>[keyOf(g),g]));
+  selection=wanted.map(w=>byKey.get(keyOf(w))||allGames.find(g=>g.season===w.season&&g.gm.toLowerCase()===w.gm.toLowerCase())).filter(Boolean);
   const sel=document.getElementById('game'); sel.replaceChildren();
-  for(const g of games){const o=document.createElement('option'); o.value=g.gm; const d=pdate(g.date); o.textContent=`${g.gm} · ${d?fdate(d):''}`; sel.append(o);}
-  const want=params.get('gm'), now=new Date(Date.now()-3*3600e3);
-  const pick=(want&&games.find(g=>g.gm.toLowerCase()===want.toLowerCase()))||games.find(g=>(pdate(g.date)||0)>=now)||games[games.length-1];
+  if(selection.length>1){const o=document.createElement('option'); o.value='__sel'; o.textContent=`Selección · ${selection.length} partidos`; sel.append(o);}
+  for(const g of allGames.filter(g=>g.season===SEASON||selection.includes(g))){const o=document.createElement('option'); o.value=keyOf(g); const d=pdate(g.date); o.textContent=`${g.gm} · ${d?fdate(d):''}`; sel.append(o);}
   resize(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
-  if(pick){sel.value=pick.gm; loadGame(pick.gm);} else document.getElementById('count').textContent='Sin partidos para esta temporada';
-  sel.addEventListener('change',()=>loadGame(sel.value));
+  const now=new Date(Date.now()-3*3600e3), season=allGames.filter(g=>g.season===SEASON);
+  const next=season.find(g=>(pdate(g.date)||0)>=now)||season[season.length-1];
+  const start=selection.length?selection:(next?[next]:[]);
+  sel.value=selection.length>1?'__sel':(start[0]?keyOf(start[0]):'');
+  load(start);
+  sel.addEventListener('change',()=>{ load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean)); });
 }).catch(()=>{document.getElementById('count').textContent='No se pudieron cargar los datos';});
-window.addEventListener('message',e=>{ if(e.origin===location.origin&&e.data&&e.data.type==='pv-seatmap-game'&&games.some(g=>g.gm===e.data.gm)){document.getElementById('game').value=e.data.gm; loadGame(e.data.gm);} });
 </script>
 </body>
 </html>
