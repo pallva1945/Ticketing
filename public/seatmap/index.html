@@ -122,6 +122,16 @@ button,input{font:inherit;color:inherit}
 .lgtitle{display:none;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
 </style>
 <script>
+const LANG=(()=>{let p=null; try{p=new URLSearchParams(location.search).get('lang');}catch(e){} const n=String(p||navigator.language||'en').slice(0,2).toLowerCase(); return ['es','it','en'].includes(n)?n:'en';})();
+const LOC=LANG==='en'?'en-GB':LANG==='it'?'it-IT':'es-ES';
+const I18N={"Asiento libre": {"it": "Posto libero", "en": "Free seat"}, "Sin nombre": {"it": "Senza nome", "en": "No name"}, "Comprador · ": {"it": "Acquirente · ", "en": "Buyer · "}, "Fila": {"it": "Fila", "en": "Row"}, "Vendido en": {"it": "Venduto in", "en": "Sold in"}, "{0} de {1} partidos": {"it": "{0} su {1} partite", "en": "{0} of {1} games"}, "Venta": {"it": "Vendita", "en": "Sale"}, "Discount type": {"it": "Tipo sconto", "en": "Discount type"}, "Giveaway type": {"it": "Tipo omaggio", "en": "Giveaway type"}, "Valor partido": {"it": "Valore partita", "en": "Game value"}, "Compra": {"it": "Acquisto", "en": "Bought"}, "Precio medio {0}": {"it": "Prezzo medio {0}", "en": "Average price {0}"}, "sin ventas": {"it": "nessuna vendita", "en": "no sales"}, "Personas": {"it": "Persone", "en": "People"}, " y {0} más": {"it": " e altri {0}", "en": " and {0} more"}, "{0} personas": {"it": "{0} persone", "en": "{0} people"}, "Asiento con {0} ventas para este partido: se muestra la última.": {"it": "Posto con {0} vendite per questa partita: si mostra l'ultima.", "en": "Seat with {0} sales for this game: showing the latest."}, "{0} encontrados": {"it": "{0} trovati", "en": "{0} found"}, "{0} asientos": {"it": "{0} posti", "en": "{0} seats"}, "{0} de {1} asientos · datos al {2}": {"it": "{0} su {1} posti · dati al {2}", "en": "{0} of {1} seats · data as of {2}"}, "{0} de {1} entradas en {2} partidos · datos al {3}": {"it": "{0} su {1} biglietti in {2} partite · dati al {3}", "en": "{0} of {1} tickets in {2} games · data as of {3}"}, "Varese · {0} partidos": {"it": "Varese · {0} partite", "en": "Varese · {0} games"}, "Selección · {0} partidos": {"it": "Selezione · {0} partite", "en": "Selection · {0} games"}, "Sin partidos para esta selección": {"it": "Nessuna partita per questa selezione", "en": "No games for this selection"}, "No se pudieron cargar las ventas": {"it": "Impossibile caricare le vendite", "en": "Could not load sales"}, "No se pudieron cargar los datos": {"it": "Impossibile caricare i dati", "en": "Could not load data"}, "cargando…": {"it": "caricamento…", "en": "loading…"}, "Ver todo": {"it": "Vedi tutto", "en": "Show all"}, "valor por partido": {"it": "valore per partita", "en": "value per game"}, "Tipo de venta": {"it": "Tipo di vendita", "en": "Sale type"}, "Partido": {"it": "Partita", "en": "Game"}, "Buscar asiento o nombre": {"it": "Cerca posto o nome", "en": "Search seat or name"}, "Mapa de asientos": {"it": "Mappa dei posti", "en": "Seat map"}, "Leyenda": {"it": "Legenda", "en": "Legend"}, "Libre": {"it": "Libero", "en": "Free"}, "Sin sell": {"it": "Senza tipo", "en": "No sale type"}};
+const T=(k,...a)=>{let s=(LANG!=='es'&&I18N[k]&&I18N[k][LANG])||k; a.forEach((v,i)=>{s=s.split('{'+i+'}').join(v);}); return s;};
+(()=>{document.documentElement.lang=LANG; const $=id=>document.getElementById(id), set=(e,f)=>{if(e)f(e);};
+ set($('count'),e=>e.textContent=T('cargando…')); set($('reset'),e=>e.textContent=T('Ver todo')); set($('scalelabel'),e=>e.textContent=T('valor por partido'));
+ document.querySelectorAll('.lgtitle').forEach(e=>e.textContent=T('Tipo de venta'));
+ set($('q'),e=>{e.placeholder=T('Buscar asiento o nombre'); e.setAttribute('aria-label',T('Buscar asiento o nombre'));});
+ set(document.querySelector('#gamewrap span'),e=>e.textContent=T('Partido')); set($('game'),e=>e.setAttribute('aria-label',T('Partido')));
+ set($('c'),e=>e.setAttribute('aria-label',T('Mapa de asientos'))); set($('legend'),e=>e.setAttribute('aria-label',T('Leyenda')));})();
 const TEAM_LOGOS={'Bologna':'bologna.png','Cantù':'cantu.png','Milano':'milano.png','Napoli':'napoli.png','Reggio Emilia':'reggio-emilia.png','Scafati':'scafati.png','Tortona':'tortona.png','Trento':'trento.png','Treviso':'treviso.png','Trieste':'trieste.png','Udine':'udine.png','Venezia':'venezia.png'};
 function setCrest(id,src,alt){const im=document.getElementById(id); if(!src){im.hidden=true;return;} im.onerror=()=>{im.hidden=true;}; im.onload=()=>{im.hidden=false;}; im.alt=alt||''; im.src=src;}
 const TEAM_CODES={'Varese':'VAR','Treviso':'TVB'};
@@ -138,7 +148,7 @@ let seats=[],occ=[],meta={asof:'—'},cols=[],grid=new Map(),G=60,hover=-1,found
 let avg={};
 let W=0,H=0,dpr=1,k=1,tx=0,ty=0,bounds=[0,0,8320,6240],view=null,vmin=0,vmax=1;
 const crmName=s=>((/^SKYBOX|^DIVANETTI/.test(s[2])?'Settore ':'')+s[2]+(s[3]?' Fila '+s[3]:'')+' Posto '+s[4]);
-const eur=v=>v.toLocaleString('es',{style:'currency',currency:'EUR',maximumFractionDigits:v<100&&v%1?2:0});
+const eur=v=>v.toLocaleString(LOC,{style:'currency',currency:'EUR',maximumFractionDigits:v<100&&v%1?2:0});
 function ramp(t){t=Math.min(1,Math.max(0,t))*(STOPS.length-1);const i=Math.min(STOPS.length-2,Math.floor(t)),f=t-i,a=STOPS[i],b=STOPS[i+1];
   return `rgb(${Math.round(a[0]+(b[0]-a[0])*f)},${Math.round(a[1]+(b[1]-a[1])*f)},${Math.round(a[2]+(b[2]-a[2])*f)})`;}
 const scaleT=v=>(Math.sqrt(v)-Math.sqrt(vmin))/(Math.sqrt(vmax)-Math.sqrt(vmin));
@@ -237,19 +247,19 @@ function showTip(i,px,py){
   if(i<0){tip.style.display='none';return;}
   const s=seats[i],o=occ[i]; tip.replaceChildren();
   tip.style.borderLeftColor=o?cols[i]:'#5a5e68';
-  tip.append(el('div','who',o?(o[0]||'Sin nombre'):'Asiento libre'), el('div','where',(o&&o[7]?'Comprador · ':'')+s[5]+' · '+s[2]+(s[3]?' · Fila '+s[3]:'')+' · '+s[4]));
+  tip.append(el('div','who',o?(o[0]||T('Sin nombre')):T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
   const rows=[];
   if(o&&o[10]){ const m=o[10];
-    rows.push(['Vendido en',`${m.sold} de ${nGames} partidos`]); rows.push(['Venta',o[8].join(', ')||'—']);
-    rows.push(['Discount type',m.disc.join(', ')||'—']); rows.push(['Valor total',eur(m.total)]); rows.push(['Medio por partido',eur(o[3])]);
-    if(m.names.length>1) rows.push(['Personas',m.names.slice(0,3).join(', ')+(m.names.length>3?` y ${m.names.length-3} más`:'')]); }
-  else if(o){ rows.push(['Venta',o[1]||'—']); rows.push(['Discount type',o[2]||'—']);
-    if(o[6])rows.push(['Giveaway type',o[6]]);
-    rows.push(['Valor partido',o[3]>0?eur(o[3]):'0 €']);
-    if(o[4])rows.push(['Compra',o[4]]); }
-  else rows.push(['Precio medio '+s[5],avg[s[5]]!=null?eur(avg[s[5]]):'sin ventas']);
+    rows.push([T('Vendido en'),T('{0} de {1} partidos',m.sold,nGames)]); rows.push([T('Venta'),o[8].join(', ')||'—']);
+    rows.push([T('Discount type'),m.disc.join(', ')||'—']); rows.push(['Valor total',eur(m.total)]); rows.push(['Medio por partido',eur(o[3])]);
+    if(m.names.length>1) rows.push([T('Personas'),m.names.slice(0,3).join(', ')+(m.names.length>3?T(' y {0} más',m.names.length-3):'')]); }
+  else if(o){ rows.push([T('Venta'),o[1]||'—']); rows.push([T('Discount type'),o[2]||'—']);
+    if(o[6])rows.push([T('Giveaway type'),o[6]]);
+    rows.push([T('Valor partido'),o[3]>0?eur(o[3]):'0 €']);
+    if(o[4])rows.push([T('Compra'),o[4]]); }
+  else rows.push([T('Precio medio {0}',s[5]),avg[s[5]]!=null?eur(avg[s[5]]):T('sin ventas')]);
   for(const [a,v] of rows){ const r=el('div','r'); r.append(el('span',null,a),el('span',null,v)); tip.append(r);}
-  if(o&&o[5]>1) tip.append(el('div','crm',`Asiento con ${o[5]} ventas para este partido: se muestra la última.`));
+  if(o&&o[5]>1) tip.append(el('div','crm',T('Asiento con {0} ventas para este partido: se muestra la última.',o[5])));
   tip.style.display='block';
   const tw=tip.offsetWidth,th=tip.offsetHeight,vw=innerWidth,vh=innerHeight;
   tip.style.left=Math.min(vw-tw-8,Math.max(8,px+16))+'px';
@@ -284,9 +294,9 @@ cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*0.001
 let sold=0;
 function count(){
   const c=document.getElementById('count');
-  if(found) c.textContent=`${found.size.toLocaleString('es')} encontrados`;
-  else if(filter.size) c.textContent=`${[...filter].join(' + ')} · ${seats.reduce((n,_,i)=>n+!isDim(i),0).toLocaleString('es')} asientos`;
-  else c.textContent=nGames>1?`${sold.toLocaleString('es')} de ${(seats.length*nGames).toLocaleString('es')} entradas en ${nGames} partidos · datos al ${meta.asof}`:`${sold.toLocaleString('es')} de ${seats.length.toLocaleString('es')} asientos · datos al ${meta.asof}`;
+  if(found) c.textContent=T('{0} encontrados',found.size.toLocaleString(LOC));
+  else if(filter.size) c.textContent=[...filter].map(f=>T(f)).join(' + ')+' · '+T('{0} asientos',seats.reduce((n,_,i)=>n+!isDim(i),0).toLocaleString(LOC));
+  else c.textContent=nGames>1?T('{0} de {1} entradas en {2} partidos · datos al {3}',sold.toLocaleString(LOC),(seats.length*nGames).toLocaleString(LOC),nGames,meta.asof):T('{0} de {1} asientos · datos al {2}',sold.toLocaleString(LOC),seats.length.toLocaleString(LOC),meta.asof);
 }
 function boxOf(idx){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const i of idx){const s=seats[i];x0=Math.min(x0,s[0]);y0=Math.min(y0,s[1]);x1=Math.max(x1,s[0]);y1=Math.max(y1,s[1]);}
@@ -327,7 +337,7 @@ const EMBED=params.get('embed')==='1';
 if(EMBED) document.getElementById('gamewrap').hidden=true;
 const api=(p)=>fetch(p,{credentials:'include'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});
 const pdate=t=>{const m=/(\d+)\/(\d+)\/(\d+)(?:\s+(\d+)[.:](\d+))?/.exec(t||'');return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)):null;};
-const fdate=d=>d?d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
+const fdate=d=>d?d.toLocaleDateString(LOC,{day:'2-digit',month:'2-digit',year:'numeric'}):'';
 const ftime=d=>d?d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):'';
 const nice=t=>(t&&(t===t.toUpperCase()||t===t.toLowerCase()))?t.toLowerCase().replace(/(^|[\s'’-])\S/g,c=>c.toUpperCase()):(t||'');
 let seatIdx=new Map();
@@ -349,7 +359,7 @@ function build(list){
     const L=got[got.length-1];
     if(nGames===1){ out[i]=[L.name,L.r.sell||'',L.r.discount_type||'',L.val,fdate(L.bd),L.n,L.r.giveawaytype||'',L.fromBuyer]; continue; }
     const uniq=a=>[...new Set(a.filter(Boolean))], total=got.reduce((t,f)=>t+f.val,0), names=uniq(got.map(f=>f.name));
-    out[i]=[names.length===1?names[0]:`${names.length} personas`, L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', L.fromBuyer,
+    out[i]=[names.length===1?names[0]:T('{0} personas',names.length), L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', L.fromBuyer,
             uniq(got.map(f=>f.r.sell)), nGames-got.length, {sold:got.length,total:Math.round(total*100)/100,names,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
   }
   return {occ:out,last,zacc};
@@ -366,7 +376,7 @@ function applyGames(list){
   cols=occ.map(colorOf); meta={asof:b.last?fdate(b.last):'—'};
   const ds=list.map(x=>pdate(x.g.date)).filter(Boolean).sort((a,c)=>a-c);
   if(nGames===1){ const g=list[0].g,gd=ds[0]; document.getElementById('title').textContent=matchName(g.gm); document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:''; }
-  else { document.getElementById('title').textContent=`Varese · ${nGames} partidos`; document.getElementById('when').textContent=ds.length?`${fdate(ds[0])} – ${fdate(ds[ds.length-1])}`:''; }
+  else { document.getElementById('title').textContent=T('Varese · {0} partidos',nGames); document.getElementById('when').textContent=ds.length?`${fdate(ds[0])} – ${fdate(ds[ds.length-1])}`:''; }
   {const comps=[...new Set(list.map(x=>(x.g.competition||'').toUpperCase()).filter(Boolean))], c=document.getElementById('comp');
    if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')) setCrest('comp',comps[0]==='BCL'?'bcl-light.png':'/report-logos/lba.svg',comps[0]); else c.hidden=true;}
   setCrest('opp',nGames===1&&TEAM_LOGOS[list[0].g.gm]?'/report-logos/'+TEAM_LOGOS[list[0].g.gm]:null,nGames===1?list[0].g.gm:'');
@@ -379,18 +389,18 @@ function applyGames(list){
   for(const f of order.concat(Object.keys(tot).filter(x=>!order.includes(x)))){ if(!tot[f])continue;
     const bt=el('button','chip'); bt.type='button'; bt.dataset.f=f; bt.setAttribute('aria-pressed','false');
     if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
-    bt.append(el('span',null,f),el('small',null,tot[f].toLocaleString('es')));
+    bt.append(el('span',null,T(f)),el('small',null,tot[f].toLocaleString(LOC)));
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
   showTip(-1); count(); fit();
 }
 const keyOf=g=>g.season+'|'+g.gm;
 let allGames=[],selection=[];
 function load(gs){
-  if(!gs.length){document.getElementById('count').textContent='Sin partidos para esta selección';return;}
-  document.getElementById('count').textContent='cargando…';
+  if(!gs.length){document.getElementById('count').textContent=T('Sin partidos para esta selección');return;}
+  document.getElementById('count').textContent=T('cargando…');
   Promise.all(gs.map(g=>api(`/api/ticketing/seats?season=${encodeURIComponent(g.season)}&gm=${encodeURIComponent(g.gm)}`).then(rows=>({g,rows}))))
     .then(applyGames)
-    .catch(()=>{document.getElementById('count').textContent='No se pudieron cargar las ventas';});
+    .catch(()=>{document.getElementById('count').textContent=T('No se pudieron cargar las ventas');});
 }
 const wanted=params.getAll('g').map(x=>{const k=x.indexOf('|');return k>0?{season:x.slice(0,k),gm:x.slice(k+1)}:null;}).filter(Boolean);
 const seasons=[...new Set([SEASON,...wanted.map(w=>w.season)])];
@@ -407,7 +417,7 @@ Promise.all([fetch('seats.json').then(r=>r.json()),...seasons.map(se=>api(`/api/
   const byKey=new Map(allGames.map(g=>[keyOf(g),g]));
   selection=wanted.map(w=>byKey.get(keyOf(w))||allGames.find(g=>g.season===w.season&&g.gm.toLowerCase()===w.gm.toLowerCase())).filter(Boolean);
   const sel=document.getElementById('game'); sel.replaceChildren();
-  if(selection.length>1){const o=document.createElement('option'); o.value='__sel'; o.textContent=`Selección · ${selection.length} partidos`; sel.append(o);}
+  if(selection.length>1){const o=document.createElement('option'); o.value='__sel'; o.textContent=T('Selección · {0} partidos',selection.length); sel.append(o);}
   for(const g of allGames.filter(g=>g.season===SEASON||selection.includes(g))){const o=document.createElement('option'); o.value=keyOf(g); const d=pdate(g.date); o.textContent=`${matchName(g.gm)} · ${d?fdate(d):''}`; sel.append(o);}
   resize(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
   const now=new Date(Date.now()-3*3600e3), season=allGames.filter(g=>g.season===SEASON);
@@ -416,7 +426,7 @@ Promise.all([fetch('seats.json').then(r=>r.json()),...seasons.map(se=>api(`/api/
   sel.value=selection.length>1?'__sel':(start[0]?keyOf(start[0]):'');
   load(start);
   sel.addEventListener('change',()=>{ load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean)); });
-}).catch(()=>{document.getElementById('count').textContent='No se pudieron cargar los datos';});
+}).catch(()=>{document.getElementById('count').textContent=T('No se pudieron cargar los datos');});
 </script>
 </body>
 </html>
