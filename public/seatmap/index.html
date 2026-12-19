@@ -140,7 +140,7 @@ const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
 const matchName=gm=>`VAR - ${teamCode(gm)}`;
 
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
-const EMPTY='#383b45',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
+const EMPTY='#656976',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip'),stage=document.getElementById('stage');
 const COURT=[2968,2640,5253,4119];
 const logo=new Image(); logo.onload=()=>draw(); logo.src='logo.png';
