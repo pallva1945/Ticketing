@@ -47,7 +47,7 @@ export const SeatMap = React.memo(function SeatMap({ season, games, crmData, use
   }, [games, names, useNextGame]);
 
   const src = useMemo(() => {
-    const params = new URLSearchParams({ season: dropdown });
+    const params = new URLSearchParams({ season: dropdown, embed: '1' });
     if (joined) for (const key of joined.split('\n')) params.append('g', key);
     return `/seatmap/index.html?${params}`;
   }, [dropdown, joined]);

@@ -37,6 +37,7 @@ button,input{font:inherit;color:inherit}
 #q:focus-visible,#reset:focus-visible,.chip:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 #reset{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 12px;cursor:pointer;white-space:nowrap}
 #reset:hover,.chip:hover{border-color:#4a4b55}
+#gamewrap[hidden]{display:none}
 #gamewrap{display:flex;flex-direction:column;gap:3px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 #game{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--text);font:600 15px/1.1 var(--display);letter-spacing:.03em;cursor:pointer}
 #game:focus-visible{outline:2px solid var(--red);outline-offset:2px}
@@ -276,6 +277,8 @@ new ResizeObserver(resize).observe(stage);
 // ---- datos: geometría estática + un partido por vez desde la ruta autenticada de pallva.it
 const params=new URLSearchParams(location.search);
 const SEASON=params.get('season')||'26-27';
+const EMBED=params.get('embed')==='1';
+if(EMBED) document.getElementById('gamewrap').hidden=true;
 const api=(p)=>fetch(p,{credentials:'include'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});
 const pdate=t=>{const m=/(\d+)\/(\d+)\/(\d+)(?:\s+(\d+)[.:](\d+))?/.exec(t||'');return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)):null;};
 const fdate=d=>d?d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
