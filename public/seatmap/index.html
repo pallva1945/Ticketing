@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seat map Itelyum Arena</title>
+<meta name="claude:search" content="Mapa interactivo de asientos de la Itelyum Arena de Varese para un partido: los 5.670 asientos en gris y los vendidos pintados en una escala de crema a rojo según el valor del ticket, alrededor de la cancha con el escudo del club. Al pasar el cursor por un asiento muestra quién lo ocupa, zona, sector, fila, número, tipo de venta, discount type y valor; en los libres, el precio medio de la zona. Fondo oscuro, porcentaje vendido, filtros combinables por tipo de venta, buscador por asiento o nombre, zoom y arrastre. Seat map, ocupación, mappa posti, heatmap de ventas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Arena de noche: fondo casi negro con un foco sobre la cancha, rojo del club como único acento, cifras en condensada */
+:root{--bg:#0b0c0f;--spot:#1b1c22;--panel:#16171c;--line:#2a2b32;--text:#f4f1ee;--muted:#9a9ba3;--red:#d4202f;--empty:#383b45;--free:#7fb0dc;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 var(--body);overflow:hidden}
+body{display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#bar{flex:none;display:flex;gap:10px 22px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:linear-gradient(180deg,#131419,#0e0f13)}
+#brand{display:flex;align-items:center;gap:12px;min-width:0}
+#brand img{height:38px;width:auto;flex:none}
+#brand h1{font:700 24px/1 var(--display);letter-spacing:.04em;text-transform:uppercase;margin:0;white-space:nowrap}
+#when{color:var(--muted);font-size:12.5px;margin-top:3px}
+#kpi{display:flex;align-items:center;gap:12px;min-width:0}
+#pct{font:700 30px/1 var(--display);font-variant-numeric:tabular-nums}
+#meter{display:flex;flex-direction:column;gap:5px;min-width:150px}
+#track{height:5px;border-radius:3px;background:var(--empty);overflow:hidden}
+#fill{height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#f4b8a0,var(--red));transition:width .5s ease}
+#count{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+#tools{margin-left:auto;display:flex;gap:8px;flex:1 1 230px;justify-content:flex-end;min-width:0}
+#q{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 12px;flex:1 1 auto;min-width:0;max-width:270px}
+#q::placeholder{color:#6f707a}
+#q:focus-visible,#reset:focus-visible,.chip:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+#reset{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+#reset:hover,.chip:hover{border-color:#4a4b55}
+#gamewrap{display:flex;flex-direction:column;gap:3px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+#game{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--text);font:600 15px/1.1 var(--display);letter-spacing:.03em;cursor:pointer}
+#game:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+</style>
+<div id="bar">
+  <div id="brand"><img src="logo.png" alt="Pallacanestro Varese"><div><h1 id="title">Itelyum Arena</h1><div id="when">&nbsp;</div></div></div>
+  <label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
+  <div id="kpi"><span id="pct">–</span><div id="meter"><div id="track"><div id="fill"></div></div><span id="count">cargando…</span></div></div>
+  <div id="tools">
+    <input id="q" type="search" placeholder="Buscar asiento o nombre" aria-label="Buscar asiento o nombre">
+    <button id="reset" type="button">Ver todo</button>
+  </div>
+</div>
+
+<style>
+#stage{flex:1 1 auto;position:relative;min-height:0;background:radial-gradient(ellipse 62% 58% at 50% 50%,var(--spot) 0%,#121318 55%,var(--bg) 100%)}
+#c{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;display:block}
+#c.drag{cursor:grabbing}
+#tip{position:fixed;pointer-events:none;background:rgba(22,23,28,.97);border:1px solid var(--line);border-left:4px solid #5a5e68;border-radius:10px;padding:11px 14px 12px;z-index:4;display:none;min-width:220px;max-width:310px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
+#tip .who{font:700 21px/1.1 var(--display);letter-spacing:.02em}
+#tip .where{color:var(--muted);font-size:12.5px;margin:3px 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+#tip .r{display:flex;justify-content:space-between;gap:18px;color:var(--muted);line-height:1.6}
+#tip .r span:last-child{color:var(--text);font-variant-numeric:tabular-nums;text-align:right;font-weight:500}
+#tip .crm{margin-top:7px;padding-top:7px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+</style>
+<div id="stage"><canvas id="c" aria-label="Mapa de asientos"></canvas></div>
+<div id="tip" role="status"></div>
+
+<style>
+#legend{flex:none;display:flex;flex-wrap:wrap;gap:7px 8px;padding:10px 16px;border-top:1px solid var(--line);justify-content:center;align-items:center;background:#0e0f13}
+#scale{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px;margin-right:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#scale b{display:block;width:150px;height:8px;border-radius:4px}
+#zero{width:9px;height:9px;border-radius:50%;background:var(--free);margin-left:10px}
+.chip{display:flex;align-items:baseline;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;font:600 15px/1 var(--display);letter-spacing:.05em;white-space:nowrap;transition:border-color .15s,background .15s}
+.chip i{width:9px;height:9px;border-radius:50%;flex:none;align-self:center}
+.chip small{color:var(--muted);font:500 12px/1 var(--body);letter-spacing:0;font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{border-color:var(--red);background:rgba(212,32,47,.16)}
+.chip[aria-pressed="true"] small{color:var(--text)}
+.chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
+</style>
+<div id="legend" aria-label="Leyenda">
+  <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span>valor por partido</span><i id="zero"></i><span>0 €</span></div>
+</div>
+
+<script>
+const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
+const EMPTY='#383b45',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip'),stage=document.getElementById('stage');
+const COURT=[2968,2640,5253,4119];
+const logo=new Image(); logo.onload=()=>draw(); logo.src='logo.png';
+let seats=[],occ=[],meta={asof:'—'},cols=[],grid=new Map(),G=60,hover=-1,found=null,pinned=-1,filter=new Set();
+let avg={};
+let W=0,H=0,dpr=1,k=1,tx=0,ty=0,bounds=[0,0,8320,6240],view=null,vmin=0,vmax=1;
+const crmName=s=>((/^SKYBOX|^DIVANETTI/.test(s[2])?'Settore ':'')+s[2]+(s[3]?' Fila '+s[3]:'')+' Posto '+s[4]);
+const eur=v=>v.toLocaleString('es',{style:'currency',currency:'EUR',maximumFractionDigits:v<100&&v%1?2:0});
+function ramp(t){t=Math.min(1,Math.max(0,t))*(STOPS.length-1);const i=Math.min(STOPS.length-2,Math.floor(t)),f=t-i,a=STOPS[i],b=STOPS[i+1];
+  return `rgb(${Math.round(a[0]+(b[0]-a[0])*f)},${Math.round(a[1]+(b[1]-a[1])*f)},${Math.round(a[2]+(b[2]-a[2])*f)})`;}
+const scaleT=v=>(Math.sqrt(v)-Math.sqrt(vmin))/(Math.sqrt(vmax)-Math.sqrt(vmin));
+const colorOf=o=>!o?EMPTY:o[3]<=0?FREE:ramp(scaleT(o[3]));
+const kind=o=>!o?'Libre':(o[1]||'Sin sell');
+
+function fit(b){
+  const [x0,y0,x1,y1]=b||bounds,pad=Math.min(28,W*0.04);
+  k=Math.min((W-2*pad)/(x1-x0),(H-2*pad)/(y1-y0));
+  tx=(W-(x1-x0)*k)/2-x0*k; ty=(H-(y1-y0)*k)/2-y0*k; draw();
+}
+function resize(){
+  dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=stage.clientHeight;
+  if(!W||!H)return;
+  cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); fit(view);
+}
+function isDim(i){
+  if(found) return !found.has(i);
+  if(filter.size) return !filter.has(kind(occ[i]));
+  return false;
+}
+function draw(){
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  ctx.save(); ctx.translate(tx,ty); ctx.scale(k,k);
+  drawCourt();
+  const r=Math.max(8.6,2.2/k);
+  for(let i=0;i<seats.length;i++){
+    const s=seats[i];
+    ctx.globalAlpha=isDim(i)?0.12:1;
+    const hiFree=!occ[i]&&filter.has('Libre');
+    ctx.fillStyle=hiFree?EMPTY_HI:cols[i]; ctx.beginPath(); ctx.arc(s[0],s[1],occ[i]||hiFree?r:r*0.86,0,7); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  const sel=hover>=0?hover:pinned;
+  if(sel>=0){const s=seats[sel];
+    ctx.save(); ctx.shadowColor='rgba(255,255,255,.75)'; ctx.shadowBlur=14*dpr;
+    ctx.lineWidth=Math.max(5,2.5/k); ctx.strokeStyle='#fff';
+    ctx.beginPath(); ctx.arc(s[0],s[1],r+7,0,7); ctx.stroke(); ctx.restore();}
+  ctx.restore();
+}
+function drawCourt(){
+  const [a,b,c,d]=COURT,cw=c-a,ch=d-b,cx=a+cw/2,cy=b+ch/2;
+  const u=(ch*0.745)/15,L=28*u,Wd=15*u,x0=cx-L/2,y0=cy-Wd/2,x1=cx+L/2,y1=cy+Wd/2;
+  const RED='#d0202e',WOOD='#e6cc9c',WOOD2='#f1e1c1',LINE='#2b2b2b';
+  const rr=(x,y,w,h,r)=>{const p=new Path2D();p.moveTo(x+r,y);p.arcTo(x+w,y,x+w,y+h,r);p.arcTo(x+w,y+h,x,y+h,r);p.arcTo(x,y+h,x,y,r);p.arcTo(x,y,x+w,y,r);p.closePath();return p;};
+  ctx.save(); ctx.shadowColor='rgba(0,0,0,.65)'; ctx.shadowBlur=60*k*dpr; ctx.shadowOffsetY=18*k*dpr;
+  const ap=ctx.createLinearGradient(0,b,0,d); ap.addColorStop(0,'#dc2636'); ap.addColorStop(1,'#bd1a29');
+  ctx.fillStyle=ap; ctx.fill(rr(a,b,cw,ch,46)); ctx.restore();
+  ctx.strokeStyle='rgba(255,255,255,.16)'; ctx.lineWidth=5; ctx.stroke(rr(a+16,b+16,cw-32,ch-32,34));
+  ctx.fillStyle=WOOD; ctx.fillRect(x0,y0,L,Wd);
+  ctx.strokeStyle='rgba(120,80,30,.09)'; ctx.lineWidth=3; ctx.beginPath();
+  for(let px=x0+L/40;px<x1-1;px+=L/40){ctx.moveTo(px,y0);ctx.lineTo(px,y1);} ctx.stroke();
+  ctx.lineWidth=7; ctx.strokeStyle=LINE; ctx.lineJoin='round';
+  const R3=6.75*u,bk=1.575*u,cor=0.9*u,keyW=4.9*u,keyL=5.8*u,rc=1.8*u,nc=1.25*u;
+  const yy=Wd/2-cor,ang=Math.asin(yy/R3),xs=bk+R3*Math.cos(ang);
+  for(const s of [1,-1]){
+    const bx=s>0?x0:x1,hx=bx+s*bk;
+    const arc=new Path2D();
+    arc.moveTo(bx,cy-yy); arc.lineTo(bx+s*xs,cy-yy);
+    if(s>0) arc.arc(hx,cy,R3,-ang,ang); else arc.arc(hx,cy,R3,Math.PI+ang,Math.PI-ang,true);
+    arc.lineTo(bx,cy+yy);
+    const fill=new Path2D(arc); fill.closePath();
+    ctx.fillStyle=WOOD2; ctx.fill(fill); ctx.stroke(arc);
+    ctx.strokeRect(Math.min(bx,bx+s*keyL),cy-keyW/2,keyL,keyW);
+    ctx.beginPath(); ctx.arc(bx+s*keyL,cy,rc,0,7); ctx.stroke();
+    ctx.beginPath(); if(s>0) ctx.arc(hx,cy,nc,-Math.PI/2,Math.PI/2); else ctx.arc(hx,cy,nc,Math.PI/2,Math.PI*1.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx,cy,0.23*u,0,7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx+s*1.2*u,cy-0.9*u); ctx.lineTo(bx+s*1.2*u,cy+0.9*u); ctx.stroke();
+  }
+  ctx.strokeRect(x0,y0,L,Wd);
+  ctx.beginPath(); ctx.moveTo(cx,y0); ctx.lineTo(cx,y1); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,cy,rc,0,7); ctx.stroke();
+  // escudo central
+  if(logo.complete&&logo.naturalWidth){ const lh=5.2*u,lw=lh*logo.naturalWidth/logo.naturalHeight;
+    ctx.drawImage(logo,cx-lw/2,cy-lh*0.47,lw,lh); }
+  ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  // marca en la franja roja
+  ctx.font=`700 ${(y0-b)*0.62}px "Barlow Condensed",system-ui,sans-serif`; ctx.fillStyle='rgba(255,255,255,.94)';
+  try{ctx.letterSpacing=`${(y0-b)*0.12}px`;}catch(e){}
+  ctx.fillText('VARESE',cx,(b+y0)/2+4); ctx.fillText('VARESE',cx,(y1+d)/2+4);
+  try{ctx.letterSpacing='0px';}catch(e){}
+}
+function pick(px,py){
+  const rc=cv.getBoundingClientRect(),x=(px-rc.left-tx)/k,y=(py-rc.top-ty)/k,gx=Math.floor(x/G),gy=Math.floor(y/G);
+  let best=-1,bd=Math.max(22,10/k)**2;
+  for(let i=gx-1;i<=gx+1;i++)for(let j=gy-1;j<=gy+1;j++){
+    const cell=grid.get(i+','+j); if(!cell)continue;
+    for(const n of cell){const s=seats[n],dd=(s[0]-x)**2+(s[1]-y)**2; if(dd<bd){bd=dd;best=n;}}
+  }
+  return best;
+}
+function el(tag,cls,text){const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e;}
+function showTip(i,px,py){
+  if(i<0){tip.style.display='none';return;}
+  const s=seats[i],o=occ[i]; tip.replaceChildren();
+  tip.style.borderLeftColor=o?cols[i]:'#5a5e68';
+  tip.append(el('div','who',o?(o[0]||'Sin nombre'):'Asiento libre'), el('div','where',(o&&o[7]?'Comprador · ':'')+s[5]+' · '+s[2]+(s[3]?' · Fila '+s[3]:'')+' · '+s[4]));
+  const rows=[];
+  if(o){ rows.push(['Venta',o[1]||'—']); rows.push(['Discount type',o[2]||'—']);
+    if(o[6])rows.push(['Giveaway type',o[6]]);
+    rows.push(['Valor partido',o[3]>0?eur(o[3]):'0 €']);
+    if(o[4])rows.push(['Compra',o[4]]); }
+  else rows.push(['Precio medio '+s[5],avg[s[5]]!=null?eur(avg[s[5]]):'sin ventas']);
+  for(const [a,v] of rows){ const r=el('div','r'); r.append(el('span',null,a),el('span',null,v)); tip.append(r);}
+  if(o&&o[5]>1) tip.append(el('div','crm',`Asiento con ${o[5]} ventas para este partido: se muestra la última.`));
+  tip.style.display='block';
+  const tw=tip.offsetWidth,th=tip.offsetHeight,vw=innerWidth,vh=innerHeight;
+  tip.style.left=Math.min(vw-tw-8,Math.max(8,px+16))+'px';
+  tip.style.top=(py+16+th>vh-8?Math.max(8,py-th-12):py+16)+'px';
+}
+let drag=null,moved=false;const ptrs=new Map();let pinch=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);drag=[e.clientX,e.clientY];moved=false;cv.classList.add('drag');pinch=0;});
+cv.addEventListener('pointermove',e=>{
+  if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size===2){
+    const [p,q]=[...ptrs.values()],dd=Math.hypot(p[0]-q[0],p[1]-q[1]);
+    if(pinch)zoom(dd/pinch,(p[0]+q[0])/2,(p[1]+q[1])/2); pinch=dd; moved=true; return;
+  }
+  if(drag){
+    const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
+    if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
+    if(moved){tx+=dx;ty+=dy;showTip(-1);draw();}
+    drag=[e.clientX,e.clientY];return;
+  }
+  const i=pick(e.clientX,e.clientY);
+  if(i!==hover){hover=i;draw();}
+  if(i>=0)showTip(i,e.clientX,e.clientY); else if(pinned<0)showTip(-1);
+});
+const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=0;
+  if(drag&&!moved){pinned=pick(e.clientX,e.clientY);showTip(pinned,e.clientX,e.clientY);draw();}
+  drag=null;cv.classList.remove('drag');};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerleave',()=>{if(hover>=0){hover=-1;draw();}if(pinned<0)showTip(-1);});
+function zoom(f,px,py){const rc=cv.getBoundingClientRect(),cx=px-rc.left,cy=py-rc.top,nk=Math.min(6,Math.max(0.04,k*f));f=nk/k;tx=cx-(cx-tx)*f;ty=cy-(cy-ty)*f;k=nk;draw();}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*0.0015),e.clientX,e.clientY);showTip(-1);},{passive:false});
+
+let sold=0;
+function count(){
+  const c=document.getElementById('count');
+  if(found) c.textContent=`${found.size.toLocaleString('es')} encontrados`;
+  else if(filter.size) c.textContent=`${[...filter].join(' + ')} · ${occ.reduce((n,o)=>n+filter.has(kind(o)),0).toLocaleString('es')} asientos`;
+  else c.textContent=`${sold.toLocaleString('es')} de ${seats.length.toLocaleString('es')} asientos · datos al ${meta.asof}`;
+}
+function boxOf(idx){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const i of idx){const s=seats[i];x0=Math.min(x0,s[0]);y0=Math.min(y0,s[1]);x1=Math.max(x1,s[0]);y1=Math.max(y1,s[1]);}
+  const m=Math.max(260,(x1-x0)*.25,(y1-y0)*.25); return [x0-m,y0-m,x1+m,y1+m];}
+function setFilter(f){
+  if(filter.has(f))filter.delete(f); else filter.add(f); found=null; pinned=-1; view=null; document.getElementById('q').value=''; showTip(-1);
+  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',filter.has(c.dataset.f)));
+  count(); fit();
+}
+document.getElementById('reset').addEventListener('click',()=>{found=null;filter.clear();pinned=-1;view=null;document.getElementById('q').value='';
+  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed','false'));showTip(-1);count();fit();});
+const fold=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const norm=t=>fold(t).replace(/\bpar\b/g,'parterre').replace(/\bgall?\b/g,'galleria').replace(/\btrib\b/g,'tribuna');
+document.getElementById('q').addEventListener('input',e=>{
+  const raw=fold(e.target.value).split(/\s+/).filter(Boolean),words=norm(e.target.value).split(/\s+/).filter(Boolean);
+  found=null; pinned=-1; view=null;
+  if(words.length){
+    const isNum=w=>/^\d+(-[a-z])?$/.test(w),nums=words.filter(isNum),txt=words.filter(w=>!isNum(w));
+    found=new Set();
+    seats.forEach((s,i)=>{
+      const name=norm(s[2]),toks=name.split(' '),fila=s[3].toLowerCase(),posto=s[4].toLowerCase();
+      let ok=true; const n=[...nums];
+      for(const w of txt){ if(name.includes(w))continue; if(w.length===1&&fila===w)continue; ok=false;break; }
+      if(ok&&n.length){ const p=n.pop(); if(posto!==p)ok=false; for(const w of n) if(!(toks.includes(w)||fila===w)) ok=false; }
+      if(!ok&&occ[i]&&!nums.length&&raw.join('').length>=2){ const who=fold(occ[i][0]); ok=raw.every(w=>who.includes(w)); }
+      if(ok)found.add(i);
+    });
+    if(found.size&&found.size<400){ view=boxOf(found); if(found.size===1)pinned=[...found][0]; }
+  }
+  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed','false')); filter.clear();
+  count(); fit(view);
+});
+new ResizeObserver(resize).observe(stage);
+// ---- datos: geometría estática + un partido por vez desde la ruta autenticada de pallva.it
+const params=new URLSearchParams(location.search);
+const SEASON=params.get('season')||'26-27';
+const api=(p)=>fetch(p,{credentials:'include'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json();});
+const pdate=t=>{const m=/(\d+)\/(\d+)\/(\d+)(?:\s+(\d+)[.:](\d+))?/.exec(t||'');return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)):null;};
+const fdate=d=>d?d.toLocaleDateString('es',{day:'2-digit',month:'2-digit',year:'numeric'}):'';
+const ftime=d=>d?d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):'';
+const nice=t=>(t&&(t===t.toUpperCase()||t===t.toLowerCase()))?t.toLowerCase().replace(/(^|[\s'’-])\S/g,c=>c.toUpperCase()):(t||'');
+let seatIdx=new Map(),games=[];
+function buildOcc(rows){
+  const by=new Map();
+  for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null)continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
+  const out=new Array(seats.length).fill(null); let last=null;
+  for(const [i,v] of by){
+    v.sort((a,b)=>(pdate(a.buy_date)||0)-(pdate(b.buy_date)||0)); const r=v[v.length-1];
+    const holder=[r.user_name,r.user_last_name].filter(Boolean).join(' ').trim(), buyer=[r.name,r.last_name].filter(Boolean).join(' ').trim();
+    const bd=pdate(r.buy_date); if(bd&&(!last||bd>last))last=bd;
+    out[i]=[nice(holder||buyer),r.sell||'',r.discount_type||'',Math.round((+r.comercial_value||0)*100)/100,fdate(bd),v.length,r.giveawaytype||'',!holder&&!!buyer];
+  }
+  return {occ:out,last};
+}
+function applyGame(g,rows){
+  const b=buildOcc(rows); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
+  const tot={},vals=[],acc={};
+  seats.forEach((s,i)=>{const o=occ[i],kd=kind(o); tot[kd]=(tot[kd]||0)+1;
+    if(o){sold++; if(o[3]>0){vals.push(o[3]); const a=acc[s[5]]||(acc[s[5]]=[0,0]); a[0]+=o[3]; a[1]++;}}});
+  for(const z in acc) avg[z]=Math.round(acc[z][0]/acc[z][1]*100)/100;
+  vals.sort((a,b)=>a-b); vmin=vals[Math.floor(vals.length*0.02)]||0; vmax=vals[Math.floor(vals.length*0.97)]||1;
+  cols=occ.map(colorOf);
+  const gd=pdate(g.date); meta={asof:b.last?fdate(b.last):'—'};
+  document.getElementById('title').textContent=`Varese – ${g.gm}`; document.getElementById('when').textContent=gd?`${fdate(gd)} ${ftime(gd)}`:'';
+  const pct=Math.round(sold/seats.length*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
+  document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
+  document.getElementById('grad').style.background=`linear-gradient(90deg,${[0,.33,.66,1].map(ramp).join(',')})`;
+  const lg=document.getElementById('legend'); lg.querySelectorAll('.chip').forEach(c=>c.remove());
+  const order=['ABB','TIX','CORP','MP','VB','PROTOCOL','GIVEAWAY','Libre'];
+  for(const f of order.concat(Object.keys(tot).filter(x=>!order.includes(x)))){ if(!tot[f])continue;
+    const bt=el('button','chip'); bt.type='button'; bt.dataset.f=f; bt.setAttribute('aria-pressed','false');
+    if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
+    bt.append(el('span',null,f),el('small',null,tot[f].toLocaleString('es')));
+    bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
+  showTip(-1); count(); fit();
+}
+function loadGame(gm){
+  const g=games.find(x=>x.gm===gm); if(!g)return;
+  document.getElementById('count').textContent='cargando…';
+  api(`/api/ticketing/seats?season=${encodeURIComponent(SEASON)}&gm=${encodeURIComponent(gm)}`)
+    .then(rows=>applyGame(g,rows))
+    .catch(()=>{document.getElementById('count').textContent='No se pudieron cargar las ventas de este partido';});
+}
+Promise.all([fetch('seats.json').then(r=>r.json()),api(`/api/ticketing/seat-games?season=${encodeURIComponent(SEASON)}`)]).then(([data,gl])=>{
+  seats=data; occ=new Array(seats.length).fill(null); cols=occ.map(colorOf);
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  data.forEach((s,i)=>{
+    const key=Math.floor(s[0]/G)+','+Math.floor(s[1]/G); (grid.get(key)||grid.set(key,[]).get(key)).push(i);
+    x0=Math.min(x0,s[0]);y0=Math.min(y0,s[1]);x1=Math.max(x1,s[0]);y1=Math.max(y1,s[1]);
+    seatIdx.set(crmName(s),i);
+  });
+  bounds=[x0,y0,x1,y1];
+  games=gl.filter(g=>g.gm).sort((a,b)=>(pdate(a.date)||0)-(pdate(b.date)||0));
+  const sel=document.getElementById('game'); sel.replaceChildren();
+  for(const g of games){const o=document.createElement('option'); o.value=g.gm; const d=pdate(g.date); o.textContent=`${g.gm} · ${d?fdate(d):''}`; sel.append(o);}
+  const want=params.get('gm'), now=new Date(Date.now()-3*3600e3);
+  const pick=(want&&games.find(g=>g.gm.toLowerCase()===want.toLowerCase()))||games.find(g=>(pdate(g.date)||0)>=now)||games[games.length-1];
+  resize(); if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
+  if(pick){sel.value=pick.gm; loadGame(pick.gm);} else document.getElementById('count').textContent='Sin partidos para esta temporada';
+  sel.addEventListener('change',()=>loadGame(sel.value));
+}).catch(()=>{document.getElementById('count').textContent='No se pudieron cargar los datos';});
+window.addEventListener('message',e=>{ if(e.origin===location.origin&&e.data&&e.data.type==='pv-seatmap-game'&&games.some(g=>g.gm===e.data.gm)){document.getElementById('game').value=e.data.gm; loadGame(e.data.gm);} });
+</script>
+</body>
+</html>
