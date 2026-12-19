@@ -79,9 +79,40 @@ button,input{font:inherit;color:inherit}
 .chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
 </style>
 <div id="legend" aria-label="Leyenda">
-  <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span id="scalelabel">valor por partido</span><i id="zero"></i><span>0 €</span></div>
+  <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span id="scalelabel">valor por partido</span><i id="zero"></i><span id="zerolabel">0 €</span></div>
+  <div class="lgtitle">Tipo de venta</div>
 </div>
 
+<style>
+/* Pantalla ancha: datos a los costados, la arena redonda en el centro */
+@media (min-width:880px){
+  body{display:grid;grid-template-columns:minmax(220px,260px) minmax(0,1fr) minmax(200px,240px);grid-template-rows:minmax(0,100%)}
+  #bar{grid-column:1;grid-row:1;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;gap:22px;padding:20px 18px;border-bottom:0;border-right:1px solid var(--line);overflow-y:auto;background:linear-gradient(180deg,#131419,#0e0f13)}
+  #brand{align-items:flex-start;gap:12px}
+  #brand img{height:46px}
+  #brand h1{white-space:normal;font-size:27px;line-height:1.02;text-wrap:balance}
+  #when{margin-top:6px}
+  #kpi{flex-direction:column;align-items:stretch;gap:10px;padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  #pct{font-size:64px;line-height:.9}
+  #meter{min-width:0;width:100%;gap:8px}
+  #track{height:7px}
+  #count{line-height:1.45}
+  #tools{margin-left:0;flex:none;flex-direction:column;justify-content:flex-start;gap:8px}
+  #q{max-width:none;width:100%}
+  #gamewrap{width:100%} #game{width:100%}
+  #stage{grid-column:2;grid-row:1}
+  #legend{grid-column:3;grid-row:1;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;gap:8px;padding:20px 18px;border-top:0;border-left:1px solid var(--line);overflow-y:auto}
+  #scale{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:0 0 14px;padding-bottom:16px;border-bottom:1px solid var(--line);white-space:normal}
+  #scalelabel{grid-column:1/-1;order:-1;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+  #scale b{width:auto}
+  #zero{grid-column:1;margin-left:0;justify-self:center}
+  #zerolabel{grid-column:2/-1}
+  #legend .lgtitle{display:block}
+  .chip{justify-content:space-between;padding:8px 12px;border-radius:10px}
+  .chip span{margin-right:auto}
+}
+.lgtitle{display:none;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
+</style>
 <script>
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
 const EMPTY='#383b45',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
