@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useLanguage } from '../contexts/LanguageContext';
 import type { CRMRecord, GameData } from '../types';
 import { crmGameDate, getCRMSeason, normalizeCRMSeason } from '../utils/crmGames';
 import { fixtureDay } from '../utils/fixtureEligibility';
@@ -28,6 +29,7 @@ function crmOpponents(rows: CRMRecord[]) {
 }
 
 export const SeatMap = React.memo(function SeatMap({ season, games, crmData, useNextGame }: SeatMapProps) {
+  const { language } = useLanguage();
   const dropdown = season && season !== 'All' ? normalizeCRMSeason(season) : '26-27';
   const names = useMemo(() => crmOpponents(crmData), [crmData]);
   const gameKey = useMemo(() => {
@@ -44,10 +46,10 @@ export const SeatMap = React.memo(function SeatMap({ season, games, crmData, use
   }, [games, names, useNextGame]);
 
   const src = useMemo(() => {
-    const params = new URLSearchParams({ season: dropdown });
+    const params = new URLSearchParams({ season: dropdown, lang: language });
     if (gameKey) params.set('g', gameKey);
     return `/seatmap/index.html?${params}`;
-  }, [dropdown, gameKey]);
+  }, [dropdown, gameKey, language]);
 
   return (
     <iframe
