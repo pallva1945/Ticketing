@@ -84,3 +84,31 @@ mtime_ms = 1797751510737
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/046b1fb2-4b9c-4a8f-b622-d4e50624e84d/92d1bea5-d92f-4c7a-bc6b-ca994bbc87bc"
 storage_version_token = "1797751525100527"
 content_type = "image/png"
+
+[[outputs]]
+id = "l3ZLZNadPTkWcfREvO-fd"
+uri = "file://generated-artifacts/arena-preview.png"
+type = "image"
+title = "Full arena • current preview"
+description = "All 5,670 seat positions from the development map. Colours highlight sections, not ticket sales."
+logical_id = "39f21351-903a-4f77-9567-0f617e27c1b4"
+content_hash = "sha256:356321ae03e107f3265ed80a3575ec61b543472773b1a668637a50a959209fed"
+size = 1902960
+mtime_ms = 1797751585528
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/39f21351-903a-4f77-9567-0f617e27c1b4/e7db9e1d-b446-408d-a05f-8765cd08c30a"
+storage_version_token = "1797751589703983"
+content_type = "image/png"
+
+[[outputs]]
+id = "QoZnnYOIWREz1b0OFpx5k"
+uri = "file://generated-artifacts/tribuna-join.png"
+type = "image"
+title = "Tribuna Ovest • close-up"
+description = "The adjusted inner curve and the short Skybox rows behind it."
+logical_id = "e7610abd-4e8f-4b63-b96c-025e293b2ebd"
+content_hash = "sha256:4ddd415b804fed57f5b2854e22eed49fa2e6702f6ea100e6946ef729108c9eab"
+size = 558212
+mtime_ms = 1797751585649
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/e7610abd-4e8f-4b63-b96c-025e293b2ebd/3b235589-9da7-4f82-b3c0-057042acaa94"
+storage_version_token = "1797751590099450"
+content_type = "image/png"
