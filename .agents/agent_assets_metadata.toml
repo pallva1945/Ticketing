@@ -112,3 +112,31 @@ mtime_ms = 1797751585649
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/e7610abd-4e8f-4b63-b96c-025e293b2ebd/3b235589-9da7-4f82-b3c0-057042acaa94"
 storage_version_token = "1797751590099450"
 content_type = "image/png"
+
+[[outputs]]
+id = "cN6UswswTbJFUxriGFHC7"
+uri = "file://generated-artifacts/ticketing-ytd.html"
+type = "html"
+title = "Ticketing report — YTD · 8 games"
+description = "Three-page print-ready HTML with both SVG maps on page 3."
+logical_id = "8564c11c-c21b-4614-947a-5915e98398e6"
+content_hash = "sha256:75ec0f5ed66a4cf11d4133864c49f576ccf4a360cf716ac9e89d1dbcb824b459"
+size = 1163334
+mtime_ms = 1797754639277
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/8564c11c-c21b-4614-947a-5915e98398e6/562a8cf4-e45f-4710-b013-c9c2e9318a6c"
+storage_version_token = "1797754682592328"
+content_type = "text/html"
+
+[[outputs]]
+id = "WmmItIO_2ewWC71jpVc_b"
+uri = "file://generated-artifacts/ticketing-game.html"
+type = "html"
+title = "Ticketing report — Bologna · 27 September 2026"
+description = "Three-page print-ready HTML with both SVG maps on page 3."
+logical_id = "162cdb35-1f0c-40e0-a80e-096c312798e0"
+content_hash = "sha256:a10e09e0ce4ed31428017703f2f867ff594f05b81a4e98a322aaed1de39b8a10"
+size = 1145134
+mtime_ms = 1797754640301
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/162cdb35-1f0c-40e0-a80e-096c312798e0/a49ff7d2-b041-4996-b09f-8ff77088a9bd"
+storage_version_token = "1797754683075141"
+content_type = "text/html"

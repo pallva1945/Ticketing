@@ -2,7 +2,9 @@ import type { Aggregate, TicketingReport } from '../utils/ticketingBoardReport';
 import { growth, seasonLabel, shortDay } from '../utils/ticketingBoardReport';
 import { card, columnChart, DASH, delta, e0, e2, esc, footer, header, it, legend, mainGoalPanel, n0, p1, pp, printReportHtml, reportDocument, rowBars, sideGoalPanel } from './boardReportKit';
 
-/** Two A4 pages in the layout of the ticket office's board report, printed from a pop-up ("Save as PDF"). */
+import { heatPage, loadHeatMap, type HeatMap } from './ticketingHeatMap';
+
+/** First two A4 pages in the layout of the ticket office's board report, printed from a pop-up ("Save as PDF"). */
 
 function composition(r: TicketingReport) {
   const c = r.current; const p = r.previousAvg;
@@ -158,10 +160,25 @@ function page2(r: TicketingReport) {
     ${footer('Ticketing', r.generatedOn)}</article>`;
 }
 
-export function ticketingReportHtml(r: TicketingReport) {
-  return reportDocument(r.fileName, `${page1(r)}${page2(r)}`);
+export function ticketingReportHtml(r: TicketingReport, heat?: HeatMap) {
+  return reportDocument(r.fileName, page1(r) + page2(r) + (heat ? heatPage(r,heat) : ''));
 }
 
 export function printTicketingReport(r: TicketingReport): boolean {
-  return printReportHtml(ticketingReportHtml(r));
+  if (!r.heatGames.length) return printReportHtml(ticketingReportHtml(r));
+  // Open synchronously during the click, before the authenticated report query.
+  const popup = window.open('', '_blank');
+  if (!popup) return false;
+  popup.document.body.textContent = 'Preparazione della heat map…';
+  void loadHeatMap(r).then(heat => {
+    if (!popup.closed) printReportHtml(ticketingReportHtml(r,heat), popup);
+  }).catch(() => {
+    if (popup.closed) return;
+    popup.document.body.textContent = 'Heat map non disponibile. Riprova oppure ';
+    const button = popup.document.createElement('button');
+    button.textContent = 'Stampa solo le prime due pagine';
+    button.onclick = () => printReportHtml(ticketingReportHtml(r), popup);
+    popup.document.body.append(button);
+  });
+  return true;
 }

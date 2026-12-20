@@ -101,6 +101,7 @@ export interface GamedayRow {
 export interface TicketingReport {
   scope: ReportScope; season: string; previous: string | null; seasons: string[];
   primaryLeague: string; title: string; subtitle: string;
+  heatGames: GameFigures[];
   scopeGames: GameFigures[]; current: Aggregate; previousAvg: Aggregate | null; previousPositions: Aggregate | null;
   previousCount: number; previousExcluded: string[]; positionsLabel: string;
   goals: GoalBlock[]; seasonToDateTotal: number; seasonToDateLeagues: string[];
@@ -270,6 +271,7 @@ export function buildTicketingReport(input: ReportInput): TicketingReport {
   const ytdLeagues = goalLeagues;
   return {
     scope: input.scope, season, previous, seasons, primaryLeague, title, subtitle,
+    heatGames: scope.filter(g => !excluded.has(g.id) && g.season === '26-27'),
     scopeGames: scopeL, current: aggregate(scopeL), previousAvg: prevBase.length ? aggregate(prevBase) : null,
     previousPositions: prevPositionGames.length ? aggregate(prevPositionGames) : null,
     previousCount: prevBase.length, previousExcluded, positionsLabel,

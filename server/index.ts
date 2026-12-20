@@ -14,6 +14,7 @@ import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
+import { heatMapHandler } from "./ticketingHeatMap.js";
 import { seatMapHandler } from "./seatMapRoutes.js";
 import { capacityHandler } from "./seatCapacity.js";
 import { registerFBRoutes } from "./fbRoutes.js";
@@ -1302,6 +1303,7 @@ const loadCRMCache = () => {
 // Ticketing page, checked in the database on every request; never cached by the browser.
 const seatAccess = (req: express.Request) =>
   hasMembershipAccess(req, { authenticateUser, getUserByEmail, getUserPermissions });
+app.post("/api/ticketing/report-heat-map", heatMapHandler(seatAccess));
 app.get("/api/seat-capacity", capacityHandler(seatAccess));
 app.get("/api/ticketing/seat-games", seatMapHandler("games", seatAccess));
 app.get("/api/ticketing/seats", seatMapHandler("seats", seatAccess));
