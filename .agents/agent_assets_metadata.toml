@@ -56,3 +56,17 @@ mtime_ms = 1797751232973
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/f0ca9869-a589-4ef6-ae51-a7a0eba9b7ef/b41f04b0-f133-4aa0-b9b3-7191c25350d3"
 storage_version_token = "1797751246088771"
 content_type = "image/png"
+
+[[outputs]]
+id = "c0jxReFMR5deglqlfo7Ya"
+uri = "file://generated-artifacts/ends.png"
+type = "image"
+title = "Curva Nord and Stampa–Ospiti alignment"
+description = "Previous geometry on the left, updated preview on the right. Peach highlights the repositioned seats."
+logical_id = "30c82cc3-b804-4a37-9750-b76db1dd0074"
+content_hash = "sha256:b0fcdd6e9c2f2b59ce66260fad9f6168b3e3c3206631436d8eb8f9413ce2ab9e"
+size = 759850
+mtime_ms = 1797751311979
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/30c82cc3-b804-4a37-9750-b76db1dd0074/893078c9-2d94-421e-8607-adb27ab7ab21"
+storage_version_token = "1797751326611361"
+content_type = "image/png"
