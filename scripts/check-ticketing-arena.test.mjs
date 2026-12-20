@@ -6,7 +6,7 @@ import { loadMap } from './seat-map-harness.mjs';
 const header = [
   'Dal',
   'Al (vuoto = sempre)',
-  'Partita (opzionale)',
+  'Partita (Game_ID, opzionale)',
   'Livello',
   'Valore',
   'In vendita',
@@ -18,22 +18,22 @@ const seats = [1, 47, 49].map((n) => ({
   sector: 'TRIBUNA STAMPA',
   zone: n === 1 ? 'Stampa' : 'Trib S',
 }));
-const fixture = { date: '2026-10-12', gm: 'Test', league: 'LBA' };
+const fixture = { date: '2026-10-12', gm: 'Test', gameId: '46307,5Test' };
 const sale = new Map(seats.map((s) => [s.seat_label, 'TIX']));
 const snapshot = (rows, game = fixture) =>
   calculateCapacity(seats, parseRules([header, ...rows], seats), game, sale);
 
-test('Partita alone identifies the exact fixture; column K is not a rule', () => {
-  const game = {gm:'Treviso', league:'LBA', date:'2026-12-27'};
-  const choice = 'Treviso - LBA - 27/12/2026';
-  const rules = [['', '', choice, 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'], [...Array(10), choice]];
+test('Partita matches only the exact Game_ID, with no date bounds required', () => {
+  const game = {gm:'Treviso', gameId:'46383,7292Treviso', date:'2026-12-27'};
+  const rules = [['', '', game.gameId, 'Settore', 'TRIBUNA STAMPA', 'No', 'Press']];
   assert.equal(snapshot(rules, game).sellable, 0);
-  for (const diff of [{league:'BCL'}, {date:'2026-12-28'}, {gm:'Other'}])
-    assert.equal(snapshot(rules, {...game,...diff}).sellable, 3);
-  rules[0][2] = 'Treviso';
-  assert.equal(snapshot(rules, game).sellable, 3);
-  rules[0][2] = 'Maxima - LBA - Pre Season - 19/09/2026';
-  assert.equal(snapshot(rules, {gm:'Maxima', league:'LBA - Pre Season', date:'2026-09-19'}).sellable, 0);
+  assert.equal(snapshot(rules, {...game, gm:'Renamed', date:'2026-12-28'}).sellable, 0);
+  for (const gameId of ['46383,7293Treviso', '46383.7292Treviso', null])
+    assert.equal(snapshot(rules, {...game,gameId}).sellable, 3);
+  for (const oldValue of ['Treviso', 'Treviso - LBA - 27/12/2026']) {
+    rules[0][2] = oldValue;
+    assert.equal(snapshot(rules, game).sellable, 3);
+  }
   const dated = [['12/10/2026','12/10/2026','','Zona','Trib S','No','']];
   assert.equal(snapshot(dated).sellable, 1);
   assert.equal(snapshot(dated,game).sellable, 3);
@@ -41,7 +41,7 @@ test('Partita alone identifies the exact fixture; column K is not a rule', () =>
 
 test('no implicit blocks; inclusive dates, match scope, levels, later ties and explicit reopening', () => {
   const rules = [
-    ['12/10/2026', '12/10/2026', 'Test - LBA - 12/10/2026', 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'],
+    ['12/10/2026', '12/10/2026', fixture.gameId, 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'],
     [46204, '', '', 'Posto', label(47), 'No', 'Old'],
     [46204, '', '', 'Posto', label(47), 'Sì', 'Reopen'],
     [46204, '', '', 'Zona', 'Trib S', 'Sì', 'Open'],
@@ -49,7 +49,7 @@ test('no implicit blocks; inclusive dates, match scope, levels, later ties and e
   assert.equal(snapshot([]).sellable, 3);
   assert.equal(snapshot(rules).sellable, 1);
   assert.equal(snapshot(rules).zones['Trib S'].reasons.Press, 1);
-  assert.equal(snapshot(rules, { ...fixture, gm: 'Other' }).sellable, 3);
+  assert.equal(snapshot(rules, { ...fixture, gameId: 'other' }).sellable, 3);
   for (const date of ['2026-10-11', '2026-10-13'])
     assert.equal(snapshot(rules, { ...fixture, date }).sellable, 3);
   assert.throws(() => snapshot([[46204, '', '', 'Zona', 'typo', 'No']]));
