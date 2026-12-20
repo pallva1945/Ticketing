@@ -196,3 +196,31 @@ mtime_ms = 1797755223112
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/cf92a115-745c-4bd7-ad35-abe5fcd9a4ac/1901bbff-14a7-45f7-9de1-00988f67dff3"
 storage_version_token = "1797755245974551"
 content_type = "text/html"
+
+[[outputs]]
+id = "R5JKpvu_N8DDZaD4o9gW5"
+uri = "file://generated-artifacts/arena-cloud.jpg"
+type = "image"
+title = "YTD · Mapa de calor continuo"
+description = "Página 3 con los ocho partidos jugados, sin puntos individuales en las zonas vendibles."
+logical_id = "0830b956-8ac8-4bdd-9e62-9604f14d9960"
+content_hash = "sha256:7e9fb01365af3dff2a4841f866be9f77454345d746f1aab74be6818c360bc6e9"
+size = 360535
+mtime_ms = 1797755504777
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/0830b956-8ac8-4bdd-9e62-9604f14d9960/2b8016d6-df0b-435f-81fc-394faf155920"
+storage_version_token = "1797755513272994"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "tmXjtqZbtt7J-Ngd8HZk_"
+uri = "file://generated-artifacts/arena-cloud.html"
+type = "html"
+title = "Informe completo · prueba YTD"
+description = "Tres páginas listas para imprimir."
+logical_id = "300544c4-4460-464a-be9c-f62952c1b644"
+content_hash = "sha256:fd7faebff28d1524f9ae5845005992b3661190dc47b36a311a6efbdc1c914e28"
+size = 2704486
+mtime_ms = 1797755502281
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/300544c4-4460-464a-be9c-f62952c1b644/a140e979-c308-42cc-9ee6-f0f3dc2aabbe"
+storage_version_token = "1797755513713008"
+content_type = "text/html"
