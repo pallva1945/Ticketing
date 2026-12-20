@@ -1,4 +1,5 @@
 import type { TicketingReport } from '../utils/ticketingBoardReport';
+import { heatCloud } from './ticketingHeatCloud';
 import { fixtureKey } from '../config/arenaSeats';
 import { card, e2, esc, footer, header, it, n0, p1 } from './boardReportKit';
 
@@ -69,11 +70,11 @@ function court(id: string, crest: string) {
     </g>`;
 }
 
-const occupancyScale = ['#EDEDED','#9EDFD7','#2BB3AE','#136A91','#102D60'];
 const revenueScale = ['#EDEDED','#F6CB64','#E28732','#AC4368','#451D65'];
 const singleColors = ['#E30613','#7FB0DC','#EDEDED'];
 function arena(data: HeatMap, games: number, revenue: boolean, cap: number) {
-  const palette = revenue ? revenueScale : occupancyScale;
+  const cloud = games > 1 ? heatCloud(data.points,revenue,cap) : null;
+  const palette = revenueScale;
   const rgb = palette.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
   function shade(t: number) {
     const v = Math.max(0,Math.min(1,t))*4, i = Math.min(3,Math.floor(v));
@@ -83,16 +84,16 @@ function arena(data: HeatMap, games: number, revenue: boolean, cap: number) {
   const single = games === 1 && !revenue;
   const id = revenue ? 'income' : 'occupancy';
   const color = (s: Point) => revenue ? shade(cap ? Math.sqrt(s.revenue/cap) : 0) :
-    single ? singleColors[!s.filled ? 2 : s.paid ? 0 : 1] : shade(s.filled/games);
-  const dots = data.points.map(s => `<circle cx="${s.x}" cy="${s.y}" r="13" ${s.available ?
+    singleColors[!s.filled ? 2 : s.paid ? 0 : 1];
+  const dots = data.points.filter(s => !cloud || !s.available).map(s => `<circle cx="${s.x}" cy="${s.y}" r="13" ${s.available ?
     `fill="${color(s)}"` : 'fill="none" stroke="#818995" stroke-width="4"'}/>`).join('');
   const key = single ? ['Venduto','Omaggio','Vuoto'].map((label,i) =>
     `<span><i class="sq" style="border-radius:50%;background:${singleColors[i]}"></i>${label}</span>`).join('') :
-    `<span>${revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${palette.join(',')})"></i>
+    `<span>${revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${cloud?.gradient ?? palette.join(',')})"></i>
      <span>${revenue ? e2(cap)+' e oltre' : games+' gare'}</span>`;
-  return `<section style="min-width:0"><h3>${revenue?'Ricavo per posto':'Occupazione'}<small>${revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
+  return `<section style="min-width:0"><h3>${revenue?'Ricavo per posto':'Occupazione'}<small>${cloud?'Media locale · ':''}${revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="1810 820 5230 4760" style="display:block;width:100%;height:84mm;background:white" role="img" aria-label="${revenue?'Ricavo per posto':'Occupazione'}">
-      ${court(id,data.crest)}${dots}</svg><div class="legend" style="align-items:center;gap:8px">${key}</div></section>`;
+      ${court(id,data.crest)}${cloud?.layer ?? ''}${dots}</svg><div class="legend" style="align-items:center;gap:8px">${key}</div></section>`;
 }
 
 function totals(seats: Point[]) {

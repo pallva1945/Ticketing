@@ -25,3 +25,7 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 - One combined Italian report for a closed month of the books: cover (books by area), GameDay, Merchandising, BOps "advanced report", P&L/BS/CF.
 - BOps section is a placeholder until the club portal's advanced-report-27 page (behind Cognito login) can be read; user said they will arrange access — never ask for credentials in chat.
 - Financial pages only for explicit Finance access; otherwise a "restricted" page and no financial figure anywhere in the document (cover tiles included).
+
+**Arena report preference:** use continuous heat fields for multiple games but retain individual seats for one game.
+**Why:** the user preferred the smoother regional comparison for print, where seats cannot be clicked, but wants the distinction between sold, complimentary and empty for one game.
+**How to apply:** keep this preference specific to the report, not the interactive arena.

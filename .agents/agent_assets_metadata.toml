@@ -224,3 +224,17 @@ mtime_ms = 1797755502281
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/300544c4-4460-464a-be9c-f62952c1b644/a140e979-c308-42cc-9ee6-f0f3dc2aabbe"
 storage_version_token = "1797755513713008"
 content_type = "text/html"
+
+[[outputs]]
+id = "-_Xcnmdg9CHPvdxvL3lFe"
+uri = "file://generated-artifacts/cloud-final-ytd.html"
+type = "html"
+title = "Ticketing YTD · 8 partidos"
+description = "Informe completo con mapas continuos de ocupación e ingresos en la página 3."
+logical_id = "2ae415c8-f1f7-4823-86a1-ac6beaeeabee"
+content_hash = "sha256:c241ee066f2548952331bad76e28053fca7e7e4336ceed0b8cd7a7e68c442a95"
+size = 1412706
+mtime_ms = 1797755623349
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/2ae415c8-f1f7-4823-86a1-ac6beaeeabee/255288af-7f18-4b60-aeab-d63bb2e7d56f"
+storage_version_token = "1797755642677351"
+content_type = "text/html"
