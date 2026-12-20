@@ -68,22 +68,25 @@ function court(id: string, crest: string) {
     </g>`;
 }
 
-const palette = ['#EDEDED','#F4B8A0','#E8685C','#E30613','#8E0A12'];
-const rgb = palette.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
-function shade(t: number) {
-  const v = Math.max(0,Math.min(1,t))*4, i = Math.min(3,Math.floor(v));
-  if (Number.isInteger(v)) return palette[v];
-  return `rgb(${rgb[i].map((a,k)=>Math.round(a+(rgb[i+1][k]-a)*(v-i))).join(',')})`;
-}
+const occupancyScale = ['#EDEDED','#9EDFD7','#2BB3AE','#136A91','#102D60'];
+const revenueScale = ['#EDEDED','#F6CB64','#E28732','#AC4368','#451D65'];
+const singleColors = ['#E30613','#7FB0DC','#EDEDED'];
 function arena(data: HeatMap, games: number, revenue: boolean, cap: number) {
+  const palette = revenue ? revenueScale : occupancyScale;
+  const rgb = palette.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
+  function shade(t: number) {
+    const v = Math.max(0,Math.min(1,t))*4, i = Math.min(3,Math.floor(v));
+    if (Number.isInteger(v)) return palette[v];
+    return `rgb(${rgb[i].map((a,k)=>Math.round(a+(rgb[i+1][k]-a)*(v-i))).join(',')})`;
+  }
   const single = games === 1 && !revenue;
   const id = revenue ? 'income' : 'occupancy';
   const color = (s: Point) => revenue ? shade(cap ? Math.sqrt(s.revenue/cap) : 0) :
-    single ? (!s.filled ? palette[0] : s.paid ? palette[3] : '#7FB0DC') : shade(s.filled/games);
+    single ? singleColors[!s.filled ? 2 : s.paid ? 0 : 1] : shade(s.filled/games);
   const dots = data.points.map(s => `<circle cx="${s.x}" cy="${s.y}" r="13" ${s.available ?
     `fill="${color(s)}"` : 'fill="none" stroke="#818995" stroke-width="4"'}/>`).join('');
   const key = single ? ['Venduto','Omaggio','Vuoto'].map((label,i) =>
-    `<span><i class="sq" style="border-radius:50%;background:${[palette[3],'#7FB0DC',palette[0]][i]}"></i>${label}</span>`).join('') :
+    `<span><i class="sq" style="border-radius:50%;background:${singleColors[i]}"></i>${label}</span>`).join('') :
     `<span>${revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${palette.join(',')})"></i>
      <span>${revenue ? e2(cap)+' e oltre' : games+' gare'}</span>`;
   return `<section style="min-width:0"><h3>${revenue?'Ricavo per posto':'Occupazione'}<small>${revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
