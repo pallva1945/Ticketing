@@ -140,3 +140,31 @@ mtime_ms = 1797754640301
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/162cdb35-1f0c-40e0-a80e-096c312798e0/a49ff7d2-b041-4996-b09f-8ff77088a9bd"
 storage_version_token = "1797754683075141"
 content_type = "text/html"
+
+[[outputs]]
+id = "n6v_rZCM_epK6XfHeKSdw"
+uri = "file://generated-artifacts/YTD-heat-map.jpg"
+type = "image"
+title = "Heat map dell’arena · YTD, 8 games"
+description = "Page 3 preview: teal to navy for occupancy, gold to plum for revenue."
+logical_id = "9a6f79d0-2dbb-4d09-88c5-d4016bd742d9"
+content_hash = "sha256:0235ca72ab531d31f825fee7ab17f686bb40874de42ff197dd4deb016f5a0ace"
+size = 377919
+mtime_ms = 1797754947036
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/9a6f79d0-2dbb-4d09-88c5-d4016bd742d9/140a8439-ac41-4612-83b1-32ade5bb1aef"
+storage_version_token = "1797754957149681"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "FpmowoDNrHMrwVgMUFGV8"
+uri = "file://generated-artifacts/YTD-arena-colour-example.html"
+type = "html"
+title = "Full YTD report · colour example"
+description = "Print-ready three-page example with the original vector seat geometry."
+logical_id = "88e33983-4b79-4f3f-bef9-5dab1f48ff93"
+content_hash = "sha256:d911d4f4a555b3a21315a4ccca0d5fac778707213806c4e929eecefeb0b01926"
+size = 1164161
+mtime_ms = 1797754942208
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/88e33983-4b79-4f3f-bef9-5dab1f48ff93/a29ca8a9-076f-4bf2-8980-266511b9d761"
+storage_version_token = "1797754957557901"
+content_type = "text/html"
