@@ -23,6 +23,19 @@ const sale = new Map(seats.map((s) => [s.seat_label, 'TIX']));
 const snapshot = (rows, game = fixture) =>
   calculateCapacity(seats, parseRules([header, ...rows], seats), game, sale);
 
+test('Settore accepts Ospiti without broadening the rule to the zone or other fixtures', () => {
+  const registry = [
+    {seat_label:'A', sector:'SETTORE OSPITI', zone:'Ospiti'},
+    {seat_label:'B', sector:'OTHER', zone:'Ospiti'},
+  ];
+  const rulesFor = name => parseRules([header,['','',fixture.gameId,'Settore',name,'No','Guest']], registry);
+  const rules = rulesFor('Ospiti');
+  assert.deepEqual(rules, rulesFor('SETTORE OSPITI'));
+  assert.deepEqual(calculateCapacity(registry,rules,fixture).blocked.map(s=>s.seat_label), ['A']);
+  assert.equal(calculateCapacity(registry,rules,{...fixture,gameId:'other'}).sellable, 2);
+  assert.throws(()=>rulesFor('Ospit'));
+});
+
 test('Partita matches only the exact Game_ID, with no date bounds required', () => {
   const game = {gm:'Treviso', gameId:'46383,7292Treviso', date:'2026-12-27'};
   const rules = [['', '', game.gameId, 'Settore', 'TRIBUNA STAMPA', 'No', 'Press']];

@@ -34,8 +34,12 @@ export function parseRules(rows: unknown[][], seats: Seat[]) {
     .filter((row) => row.slice(0, 7).some((v) => normalize(v)))
     .map(([dal, al, partita, livello, valore, vendita, motivo]) => {
       const level = ['zona', 'settore', 'posto'].indexOf(normalize(livello));
-      const value = normalize(valore),
-        sale = normalize(vendita),
+      // The sheet may omit "Settore" when the level already supplies it.
+      // Prefer exact sector names and never broaden a sector rule to a zone.
+      const raw = normalize(valore);
+      const value = level === 1 && raw && !keys[1].has(raw) && keys[1].has(`settore ${raw}`)
+        ? `settore ${raw}` : raw;
+      const sale = normalize(vendita),
         gameId = String(partita ?? '').trim(),
         from = gameId && !normalize(dal) ? '0001-01-01' : day(dal),
         to = normalize(al) ? day(al) : '9999-12-31';
