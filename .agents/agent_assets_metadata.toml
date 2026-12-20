@@ -42,3 +42,17 @@ mtime_ms = 1797750554843
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/a858326e-2681-4ab0-aed4-757f97fcb973/0a51584f-c66c-4419-8b42-052b94db2da7"
 storage_version_token = "1797750562117224"
 content_type = "image/png"
+
+[[outputs]]
+id = "qHoAzM-VzJTKBwsNQW3uK"
+uri = "file://generated-artifacts/corners.png"
+type = "image"
+title = "West corners — before and after"
+description = "Right corner on top, left corner below. The updated geometry is on the right. Colours identify sections, not ticket sales."
+logical_id = "f0ca9869-a589-4ef6-ae51-a7a0eba9b7ef"
+content_hash = "sha256:d296d7d1b33e55b43b461b51c2a0cefc89b3be30d5b34e4b7cb728af45df53ad"
+size = 467383
+mtime_ms = 1797751232973
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/f0ca9869-a589-4ef6-ae51-a7a0eba9b7ef/b41f04b0-f133-4aa0-b9b3-7191c25350d3"
+storage_version_token = "1797751246088771"
+content_type = "image/png"
