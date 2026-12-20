@@ -87,6 +87,7 @@ button,input{font:inherit;color:inherit}
 .chip i{width:9px;height:9px;border-radius:50%;flex:none;align-self:center}
 .chip small{color:var(--muted);font:500 12px/1 var(--body);letter-spacing:0;font-variant-numeric:tabular-nums}
 .chip[aria-pressed="true"]{border-color:var(--red);background:rgba(212,32,47,.16)}
+.chip.press[aria-pressed="true"]{border-color:#a9b4c8cc;background:#a9b4c820}
 .chip[aria-pressed="true"] small{color:var(--text)}
 .chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
 </style>
@@ -141,7 +142,7 @@ const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
 const matchName=gm=>`VAR - ${teamCode(gm)}`;
 
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
-const PRESS='Non in vendita', PRESS_COLOR='#38475c';
+const PRESS='Non in vendita', PRESS_COLOR='#a9b4c8cc';
 const unavailable=new Map();
 const missingLabel=LANG==='it'?'Dati posti non disponibili':'No seat records';
 let capacityForSelection=0, noRecords=false;
@@ -186,7 +187,12 @@ function draw(){
   for(let i=0;i<seats.length;i++){
     const s=seats[i];
     ctx.globalAlpha=isDim(i)?0.12:1;
-    const hiFree=!unavailable.has(i)&&!occ[i]&&filter.has('Libre');
+    if(unavailable.has(i)){
+      ctx.strokeStyle=PRESS_COLOR; ctx.lineWidth=1.5/k;
+      ctx.beginPath(); ctx.arc(s[0],s[1],r,0,2*Math.PI); ctx.stroke();
+      continue;
+    }
+    const hiFree=!occ[i]&&filter.has('Libre');
     ctx.fillStyle=hiFree?EMPTY_HI:cols[i]; ctx.beginPath(); ctx.arc(s[0],s[1],occ[i]||hiFree?r:r*0.86,0,7); ctx.fill();
   }
   ctx.globalAlpha=1;
@@ -412,7 +418,7 @@ function applyGames(list){
   const order=['ABB','TIX','CORP','MP','VB','PROTOCOL','GIVEAWAY','Libre'];
   for(const f of order.concat(Object.keys(tot).filter(x=>!order.includes(x)))){ if(!tot[f])continue;
     const bt=el('button','chip'); bt.type='button'; bt.dataset.f=f; bt.setAttribute('aria-pressed','false');
-    if(f===PRESS){const dot=el('i'); dot.style.background=PRESS_COLOR; bt.classList.add('press'); bt.append(dot);}
+    if(f===PRESS){const ring=el('i'); ring.style.border=`1.5px solid ${PRESS_COLOR}`; bt.classList.add('press'); bt.append(ring);}
     if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
     bt.append(el('span',null,T(f)),el('small',null,tot[f].toLocaleString(LOC)));
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
