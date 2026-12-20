@@ -83,6 +83,7 @@ button,input{font:inherit;color:inherit}
 #scale b{display:block;width:150px;height:8px;border-radius:4px}
 #zero{width:9px;height:9px;border-radius:50%;background:var(--free);margin-left:10px}
 .chip{display:flex;align-items:baseline;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;font:600 15px/1 var(--display);letter-spacing:.05em;white-space:nowrap;transition:border-color .15s,background .15s}
+.chip.press{white-space:normal;text-align:left;letter-spacing:normal}
 .chip i{width:9px;height:9px;border-radius:50%;flex:none;align-self:center}
 .chip small{color:var(--muted);font:500 12px/1 var(--body);letter-spacing:0;font-variant-numeric:tabular-nums}
 .chip[aria-pressed="true"]{border-color:var(--red);background:rgba(212,32,47,.16)}
@@ -140,6 +141,9 @@ const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
 const matchName=gm=>`VAR - ${teamCode(gm)}`;
 
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
+const PRESS='Stampa – non in vendita', PRESS_COLOR='#38475c';
+const unavailable=new Set();
+const sellableCount=()=>seats.length-unavailable.size;
 const EMPTY='#656976',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip'),stage=document.getElementById('stage');
 const COURT=[2968,2640,5253,4119];
@@ -151,8 +155,8 @@ const crmName=s=>((/^SKYBOX|^DIVANETTI/.test(s[2])?'Settore ':'')+s[2]+(s[3]?' F
 const eur=v=>v.toLocaleString(LOC,{style:'currency',currency:'EUR',maximumFractionDigits:v<100&&v%1?2:0});
 function ramp(t){t=Math.min(1,Math.max(0,t))*(STOPS.length-1);const i=Math.min(STOPS.length-2,Math.floor(t)),f=t-i,a=STOPS[i],b=STOPS[i+1];
   return `rgb(${Math.round(a[0]+(b[0]-a[0])*f)},${Math.round(a[1]+(b[1]-a[1])*f)},${Math.round(a[2]+(b[2]-a[2])*f)})`;}
-const scaleT=v=>(Math.sqrt(v)-Math.sqrt(vmin))/(Math.sqrt(vmax)-Math.sqrt(vmin));
-const colorOf=o=>!o?EMPTY:o[3]<=0?FREE:ramp(scaleT(o[3]));
+const scaleT=v=>vmax===vmin?0.5:(Math.sqrt(v)-Math.sqrt(vmin))/(Math.sqrt(vmax)-Math.sqrt(vmin));
+const colorOf=(o,i)=>unavailable.has(i)?PRESS_COLOR:!o?EMPTY:o[3]<=0?FREE:ramp(scaleT(o[3]));
 const kind=o=>!o?'Libre':(o[1]||'Sin sell');
 
 function fit(b){
@@ -167,7 +171,7 @@ function resize(){
 }
 function isDim(i){
   if(found) return !found.has(i);
-  if(filter.size){ const o=occ[i]; if(!o) return !filter.has('Libre');
+  if(filter.size){ if(unavailable.has(i))return !filter.has(PRESS); const o=occ[i]; if(!o) return !filter.has('Libre');
     if(filter.has('Libre')&&o[9]) return false;
     return !(filter.has(o[1])||(o[8]&&o[8].some(x=>filter.has(x)))); }
   return false;
@@ -180,7 +184,7 @@ function draw(){
   for(let i=0;i<seats.length;i++){
     const s=seats[i];
     ctx.globalAlpha=isDim(i)?0.12:1;
-    const hiFree=!occ[i]&&filter.has('Libre');
+    const hiFree=!unavailable.has(i)&&!occ[i]&&filter.has('Libre');
     ctx.fillStyle=hiFree?EMPTY_HI:cols[i]; ctx.beginPath(); ctx.arc(s[0],s[1],occ[i]||hiFree?r:r*0.86,0,7); ctx.fill();
   }
   ctx.globalAlpha=1;
@@ -246,8 +250,9 @@ function el(tag,cls,text){const e=document.createElement(tag); if(cls)e.classNam
 function showTip(i,px,py){
   if(i<0){tip.style.display='none';return;}
   const s=seats[i],o=occ[i]; tip.replaceChildren();
-  tip.style.borderLeftColor=o?cols[i]:'#5a5e68';
-  tip.append(el('div','who',o?(o[0]||T('Sin nombre')):T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
+  const press=unavailable.has(i);
+  tip.style.borderLeftColor=press?PRESS_COLOR:o?cols[i]:'#5a5e68';
+  tip.append(el('div','who',press?PRESS:o?(o[0]||T('Sin nombre')):T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
   const rows=[];
   if(o&&o[10]){ const m=o[10];
     rows.push([T('Vendido en'),T('{0} de {1} partidos',m.sold,nGames)]); rows.push([T('Venta'),o[8].join(', ')||'—']);
@@ -257,7 +262,7 @@ function showTip(i,px,py){
     if(o[6])rows.push([T('Giveaway type'),o[6]]);
     rows.push([T('Valor partido'),o[3]>0?eur(o[3]):'0 €']);
     if(o[4])rows.push([T('Compra'),o[4]]); }
-  else rows.push([T('Precio medio {0}',s[5]),avg[s[5]]!=null?eur(avg[s[5]]):T('sin ventas')]);
+  else if(!press) rows.push([T('Precio medio {0}',s[5]),avg[s[5]]!=null?eur(avg[s[5]]):T('sin ventas')]);
   for(const [a,v] of rows){ const r=el('div','r'); r.append(el('span',null,a),el('span',null,v)); tip.append(r);}
   if(o&&o[5]>1) tip.append(el('div','crm',T('Asiento con {0} ventas para este partido: se muestra la última.',o[5])));
   tip.style.display='block';
@@ -296,7 +301,7 @@ function count(){
   const c=document.getElementById('count');
   if(found) c.textContent=T('{0} encontrados',found.size.toLocaleString(LOC));
   else if(filter.size) c.textContent=[...filter].map(f=>T(f)).join(' + ')+' · '+T('{0} asientos',seats.reduce((n,_,i)=>n+!isDim(i),0).toLocaleString(LOC));
-  else c.textContent=nGames>1?T('{0} de {1} entradas en {2} partidos · datos al {3}',sold.toLocaleString(LOC),(seats.length*nGames).toLocaleString(LOC),nGames,meta.asof):T('{0} de {1} asientos · datos al {2}',sold.toLocaleString(LOC),seats.length.toLocaleString(LOC),meta.asof);
+  else c.textContent=nGames>1?T('{0} de {1} entradas en {2} partidos · datos al {3}',sold.toLocaleString(LOC),(sellableCount()*nGames).toLocaleString(LOC),nGames,meta.asof):T('{0} de {1} asientos · datos al {2}',sold.toLocaleString(LOC),sellableCount().toLocaleString(LOC),meta.asof);
 }
 function boxOf(idx){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const i of idx){const s=seats[i];x0=Math.min(x0,s[0]);y0=Math.min(y0,s[1]);x1=Math.max(x1,s[0]);y1=Math.max(y1,s[1]);}
@@ -344,7 +349,7 @@ let seatIdx=new Map();
 let nGames=1;
 function seatRows(rows){
   const by=new Map();
-  for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null)continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
+  for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null||unavailable.has(i))continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
   for(const v of by.values()) v.sort((a,b)=>(pdate(a.buy_date)||0)-(pdate(b.buy_date)||0));
   return by;
 }
@@ -367,7 +372,8 @@ function build(list){
 function applyGames(list){
   const b=build(list); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
   const tot={},vals=[];
-  occ.forEach((o,i)=>{ if(!o){tot.Libre=(tot.Libre||0)+nGames; return;}
+  if(unavailable.size) tot[PRESS]=unavailable.size;
+  occ.forEach((o,i)=>{ if(unavailable.has(i))return; if(!o){tot.Libre=(tot.Libre||0)+nGames; return;}
     if(o[10]){ sold+=o[10].sold; tot.Libre=(tot.Libre||0)+o[9]; for(const x of o[10].sells) tot[x]=(tot[x]||0)+1; }
     else { sold++; tot[o[1]||'Sin sell']=(tot[o[1]||'Sin sell']||0)+1; }
     if(o[3]>0) vals.push(o[3]); });
@@ -381,13 +387,14 @@ function applyGames(list){
    if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')) setCrest('comp',comps[0]==='BCL'?'bcl-light.png':'/report-logos/lba.svg',comps[0]); else c.hidden=true;}
   setCrest('opp',nGames===1&&TEAM_LOGOS[list[0].g.gm]?'/report-logos/'+TEAM_LOGOS[list[0].g.gm]:null,nGames===1?list[0].g.gm:'');
   document.getElementById('scalelabel').textContent=nGames>1?'valor medio por partido':'valor por partido';
-  const pct=Math.round(sold/(seats.length*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
+  const pct=Math.round(sold/(sellableCount()*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
   document.getElementById('grad').style.background=`linear-gradient(90deg,${[0,.33,.66,1].map(ramp).join(',')})`;
   const lg=document.getElementById('legend'); lg.querySelectorAll('.chip').forEach(c=>c.remove());
   const order=['ABB','TIX','CORP','MP','VB','PROTOCOL','GIVEAWAY','Libre'];
   for(const f of order.concat(Object.keys(tot).filter(x=>!order.includes(x)))){ if(!tot[f])continue;
     const bt=el('button','chip'); bt.type='button'; bt.dataset.f=f; bt.setAttribute('aria-pressed','false');
+    if(f===PRESS){const dot=el('i'); dot.style.background=PRESS_COLOR; bt.classList.add('press'); bt.append(dot);}
     if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
     bt.append(el('span',null,T(f)),el('small',null,tot[f].toLocaleString(LOC)));
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
@@ -404,7 +411,11 @@ function load(gs){
 }
 const wanted=params.getAll('g').map(x=>{const k=x.indexOf('|');return k>0?{season:x.slice(0,k),gm:x.slice(k+1)}:null;}).filter(Boolean);
 const seasons=[...new Set([SEASON,...wanted.map(w=>w.season)])];
-Promise.all([fetch('seats.json').then(r=>r.json()),...seasons.map(se=>api(`/api/ticketing/seat-games?season=${encodeURIComponent(se)}`).then(l=>l.map(g=>({...g,season:g.season||se}))))]).then(([data,...lists])=>{
+Promise.all([api('seats.json'),api('nonsellable.json'),...seasons.map(se=>api(`/api/ticketing/seat-games?season=${encodeURIComponent(se)}`).then(l=>l.map(g=>({...g,season:g.season||se}))))]).then(([data,registry,...lists])=>{
+  // Historical maps retain their original geometry and denominator.
+  const blocked=new Set(SEASON===registry.season?registry.labels:[]);
+  data.forEach((s,i)=>{if(blocked.has(crmName(s)))unavailable.add(i);});
+  if(unavailable.size!==blocked.size)throw new Error('Unknown non-sellable seat');
   seats=data; occ=new Array(seats.length).fill(null); cols=occ.map(colorOf);
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   data.forEach((s,i)=>{

@@ -1,3 +1,4 @@
+import { sellableByZone } from './config/arenaSeats';
 
 import { GameData, TicketZone } from './types';
 
@@ -168,20 +169,8 @@ export const FIXED_CAPACITY_25_26: Record<string, number> = {
   [TicketZone.PAR_EX]: 66     // Total 75 - Gameday 9 = 66 Fixed ABB
 };
 
-// 26/27 capacities supplied by zone. GameDay values are available seats, not fixed seats.
-export const CAPACITIES_26_27: Record<TicketZone, number> = {
-  [TicketZone.TRIB_G]: 2113,
-  [TicketZone.PAR_O]: 396,
-  [TicketZone.PAR_E]: 266,
-  [TicketZone.TRIB_S]: 404,
-  [TicketZone.GALL_G]: 554,
-  [TicketZone.SKYBOX]: 100,
-  [TicketZone.PAR_EX]: 209,
-  [TicketZone.GALL_S]: 858,
-  [TicketZone.COURTSIDE]: 54,
-  [TicketZone.OSPITI]: 136,
-  [TicketZone.CURVA]: 458
-};
+// Only Total follows the physical registry. GameDay is a separate supplied allocation.
+export const CAPACITIES_26_27 = sellableByZone;
 
 export const GAMEDAY_CAPACITIES_26_27: Record<TicketZone, number> = {
   [TicketZone.PAR_O]: 179,

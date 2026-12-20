@@ -39,7 +39,7 @@ import { MerchandisingView } from './components/MerchandisingView';
 import { VenueOpsDashboard, parseVenueOpsSheetData } from './components/VenueOpsDashboard';
 import { VareseBasketballDashboard, parseVbPnlSheetData } from './components/VareseBasketballDashboard';
 import { BOpsDashboard, parseBopsSheetData } from './components/BOpsDashboard';
-import { TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from './constants';
+import { CAPACITIES_26_27, TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from './constants';
 import { GameData, GameDayData, SponsorData, CRMRecord, DashboardStats, SalesChannel, TicketZone, KPIConfig, RevenueModule } from './types';
 import { PieChart as RechartsPie, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { FALLBACK_CSV_CONTENT } from './data/csvData';
@@ -1284,6 +1284,9 @@ service cloud.firestore {
   </div>
 );
 
+// Cached games contain computed zone capacities; invalidate them when Luis changes the registry.
+const ticketingCacheKey = `ticketing-26-27-${Object.values(CAPACITIES_26_27).join('-')}`;
+
 const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ onBackToLanding, onHome }) => {
   const { theme, toggleTheme } = useTheme();
   const { language, toggleLanguage, t } = useLanguage();
@@ -1483,7 +1486,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const loadData = async (forceRefresh = false) => {
     // Try instant hydration from localStorage cache first (only on non-forced loads)
     if (!forceRefresh) {
-      const cachedTicketing = getFromLocalCache('ticketing-capacity-26-27-v2');
+      const cachedTicketing = getFromLocalCache(ticketingCacheKey);
       const cachedGameDay = getFromLocalCache('gameday');
       const cachedSponsor = getFromLocalCache('sponsor-european-reconciliation');
       const cachedMerch = getFromLocalCache('merch-xshop-26-27');
@@ -1650,7 +1653,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     }
 
     // Primary dashboards must not wait for the full XShop download.
-    if (loadedTicketing.length > 0) saveToLocalCache('ticketing-capacity-26-27-v2', loadedTicketing);
+    if (loadedTicketing.length > 0) saveToLocalCache(ticketingCacheKey, loadedTicketing);
     if (loadedGameDay.length > 0) saveToLocalCache('gameday', loadedGameDay);
     setIsLoadingData(false);
 
@@ -2002,7 +2005,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             const loadedData = convertBigQueryToGameData(result.data, result.rawRows);
             setData(loadedData);
             setDataSources(prev => ({...prev, ticketing: 'bigquery'}));
-            saveToLocalCache('ticketing-capacity-26-27-v2', loadedData);
+            saveToLocalCache(ticketingCacheKey, loadedData);
             results.ticketing = true;
             console.log(`Synced ${loadedData.length} ticketing games`);
           } else {

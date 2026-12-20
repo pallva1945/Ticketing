@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildTicketingReport, gameFigures } from '../src/utils/ticketingBoardReport.ts';
 import { ticketingReportHtml } from '../src/components/ticketingReportHtml.ts';
 import { PHASE_GOAL_SHARE } from '../src/utils/corpVerticals.ts';
-import { CAPACITIES_26_27 } from '../src/constants.ts';
+import { CAPACITIES_26_27, GAMEDAY_CAPACITIES_26_27 } from '../src/constants.ts';
 
 const zones = { ...CAPACITIES_26_27 };
 const capacity = Object.values(zones).reduce((a, b) => a + b, 0);
@@ -43,8 +43,8 @@ test('per-game definitions: paganti, omaggi, gameday and corporate fix', () => {
   assert.equal(g.paid, g.attendance - 328);
   assert.equal(g.gameday, 1200 + 80 + 60 + 300);
   assert.equal(g.gamedayRevenue, 24000 + 80 * 15 + 60 * 10);
-  // Fixed seats 26/27 = total − GameDay capacity (2930); fix = 2930 − abb − protocol, at most corporate sold.
-  assert.equal(g.corpFix, Math.min(550, 2930 - 2500 - 28));
+  const available = Object.values(GAMEDAY_CAPACITIES_26_27).reduce((a, b) => a + b, 0);
+  assert.equal(g.corpFix, Math.min(550, capacity - available - 2500 - 28));
   assert.equal(g.corpFix + g.corpGame, 550);
 });
 
