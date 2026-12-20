@@ -2,10 +2,10 @@ import type { Request, RequestHandler } from 'express';
 import { getBigQueryClient, TICKETING_DB_SPREADSHEET_URL } from '../src/services/bigQueryService';
 import { getUncachableGoogleSheetClient } from './googleSheets';
 import { fixtureDay } from '../src/utils/fixtureEligibility';
-import { fixtureKey, zoneNames, type SeatCapacity, type ZoneCapacity } from '../src/config/arenaSeats';
+import { fixtureKey, zoneNames, type SeatCapacity, type ZoneCapacity, type TierSale } from '../src/config/arenaSeats';
 import { SalesChannel } from '../src/types';
 
-export type Seat = { seat_label: string; sector: string; zone: string };
+export type Seat = { seat_label: string; sector: string; zone: string; fascia?: string };
 type Fixture = { gm: string; date: string; gameId: string | null };
 type Assignment = Fixture & { label: string; channel: string };
 const normalize = (v: unknown) =>
@@ -74,10 +74,10 @@ export function calculateCapacity(
   const zones: Record<string, ZoneCapacity> = Object.create(null);
   const blocked: SeatCapacity['blocked'] = [];
   let occupied = 0;
-  for (const { seat_label, sector, zone } of seats) {
+  for (const { seat_label, sector, zone, fascia } of seats) {
     const name = zoneNames.get(zone);
     if (!name) throw new Error('Unmapped registry zone');
-    const z = (zones[zone] ??= {
+    const z: ZoneCapacity = (zones[zone] ??= {
       name,
       total: 0,
       sellable: 0,
@@ -98,10 +98,14 @@ export function calculateCapacity(
       continue;
     }
     z.sellable++;
+    const tiers: NonNullable<ZoneCapacity['tiers']> = (z.tiers ??= {});
+    const tier = fascia ? (tiers[fascia] ??= { sellable: 0, channels: {} }) : null;
+    if (tier) tier.sellable++;
     if (assigned?.has(seat_label)) {
       const sell = assigned.get(seat_label)!.toUpperCase();
       const channel = channels[sell] ?? sell;
       z.channels[channel] = (z.channels[channel] ?? 0) + 1;
+      if (tier) tier.channels[channel] = (tier.channels[channel] ?? 0) + 1;
       z.occupied++;
       occupied++;
     }
@@ -122,9 +126,9 @@ export function calculateCapacity(
 async function load() {
   const query = async <T>(query: string) =>
     (await getBigQueryClient().query({ query, location: 'EU' }))[0] as T[];
-  const [seats, source, fixtures, tickets] = await Promise.all([
+  const [seats, source, fixtures, tickets, tierRows] = await Promise.all([
     query<Seat>(
-      'SELECT seat_label,sector,zone FROM `ticketing-migration.ticketing_migration.seat_registry_raw`',
+      'SELECT seat_label,sector,zone,fascia FROM `ticketing-migration.ticketing_migration.seat_registry_raw`',
     ),
     getUncachableGoogleSheetClient().then((s) =>
       s.spreadsheets.values.get({
@@ -141,6 +145,17 @@ async function load() {
       TRIM(seat_old) AS label, COALESCE(sell,'') AS channel FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
       WHERE season='26-27' AND gm IS NOT NULL
       QUALIFY ROW_NUMBER() OVER(PARTITION BY gm,Gm_Date_time,TRIM(seat_old) ORDER BY SAFE.PARSE_DATE('%d/%m/%Y',SPLIT(buy_date,' ')[OFFSET(0)]) DESC,buy_date DESC,sell)=1`),
+    // Count every ticket for sales, not the deduplicated seat assignments used for occupancy.
+    query<TierSale & { gm: string; date: string }>(`SELECT TRIM(gm) AS gm,
+      CAST(PARSE_DATE('%d/%m/%Y', SPLIT(TRIM(Gm_Date_time),' ')[OFFSET(0)]) AS STRING) AS date,
+      UPPER(TRIM(pv_zone)) AS zone, UPPER(TRIM(sell)) AS channel, fascia,
+      SUM(quantity) AS tickets, SUM(comercial_value) AS revenue,
+      SUM(IF(comercial_value = 0, quantity, 0)) AS comps
+      FROM \`ticketing-migration.ticketing_migration.CRM_2526_enriched\`
+      WHERE season='26-27' AND gm IS NOT NULL GROUP BY 1,2,3,4,5`).catch(() => {
+        console.warn('Ticketing tier aggregates unavailable');
+        return null;
+      }),
   ]);
   if (
     !seats.length ||
@@ -158,8 +173,19 @@ async function load() {
     if (!sales.has(key)) sales.set(key, new Map());
     if (label) sales.get(key)!.set(label, channel);
   }
-  const forGame = (fixture: Fixture) =>
-    calculateCapacity(seats, rules, fixture, sales.get(fixtureKey(fixture.gm, fixture.date)));
+  const tiers = new Map<string, TierSale[]>();
+  const names = new Map([...zoneNames].map(([code, name]) => [code.toUpperCase(), name]));
+  for (const { gm, date, zone, channel, ...sale } of tierRows ?? []) {
+    const key = fixtureKey(gm, date);
+    if (!tiers.has(key)) tiers.set(key, []);
+    tiers.get(key)!.push({ ...sale, zone: names.get(zone) ?? zone, channel: channels[channel] ?? channel });
+  }
+  const forGame = (fixture: Fixture) => {
+    const key = fixtureKey(fixture.gm, fixture.date);
+    const cap = calculateCapacity(seats, rules, fixture, sales.get(key));
+    if (tierRows) cap.tierSales = tiers.get(key) ?? [];
+    return cap;
+  };
   return { games: [...games.values()].sort((a, b) => a.date.localeCompare(b.date)).map(forGame), forGame };
 }
 let cached: Awaited<ReturnType<typeof load>> | undefined,

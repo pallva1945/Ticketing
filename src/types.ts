@@ -60,6 +60,7 @@ export interface GameData {
   capacity: number;
   occupied?: number | null;
   occupiedByZone?: Record<string, number>;
+  tierSales?: import('./config/arenaSeats').TierSale[];
   occupancyZones?: import('./config/arenaSeats').ZoneCapacity[];
   capacityMissing?: boolean;
   zoneCapacities: Record<string, number>; // Dynamic capacity per zone for this specific game

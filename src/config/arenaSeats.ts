@@ -16,7 +16,16 @@ export const zoneNames = new Map<string, string>([
   ['Skyboxes', TicketZone.SKYBOX],
   ['Stampa', 'Stampa'],
 ]);
+export interface TierSale {
+  zone: string;
+  channel: string;
+  fascia: string | null;
+  tickets: number;
+  revenue: number;
+  comps: number;
+}
 export interface ZoneCapacity {
+  tiers?: Record<string, { sellable: number; channels: Record<string, number> }>;
   name: string;
   total: number;
   nonSellable: number;
@@ -26,6 +35,7 @@ export interface ZoneCapacity {
   channels: Record<string, number>;
 }
 export interface SeatCapacity {
+  tierSales?: TierSale[];
   gm: string;
   date: string;
   season: string;
@@ -49,6 +59,7 @@ export function withCapacity(game: GameData, lookup: Map<string, SeatCapacity>):
     zoneCapacities: Object.fromEntries(zones.map((z) => [z.name, z.sellable])),
     occupied: snapshot.occupied,
     occupancyZones: zones,
+    tierSales: snapshot.tierSales,
     occupiedByZone: Object.fromEntries(zones.map((z) => [z.name, z.occupied])),
   };
 }

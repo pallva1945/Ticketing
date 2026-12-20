@@ -104,3 +104,32 @@ test('the seat route refuses unauthorized requests before loading the sheet', as
     assert.equal(status, code);
   }
 });
+
+test('seat tier filters preserve sales, exclude blocked occupancy, and grey out absent zones', async () => {
+  const { tierSummary } = await import('../src/utils/seatTiers.ts');
+  const { SeatTierCards } = await import('../src/components/SeatTierCards.tsx');
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const registry = ['Select','Standard','Popular'].map((fascia,i) => ({seat_label:String(i),sector:'S',zone:i===2?'Curva':'Trib G',fascia}));
+  const rules = parseRules([header,['','',fixture.gameId,'Posto','1','No','Blocked']],registry);
+  const cap = calculateCapacity(registry,rules,fixture,new Map([['0','TIX'],['1','TIX'],['2','ABB']]));
+  cap.tierSales = registry.map(({fascia},i)=>({fascia,zone:i===2?'Curva':'Tribuna Gold',channel:i===2?'ABB':'Tix',tickets:1,revenue:i===1?0:25,comps:i===1?1:0}));
+  const game = withCapacity({season:'26-27',opponent:fixture.gm,date:fixture.date,attendance:3,salesBreakdown:cap.tierSales.map(s=>({...s,quantity:1}))},byFixture([cap]));
+  const filters = {zones:['Tribuna Gold'],channels:['All'],ignoreOspiti:false,gameday:false};
+  const {cards} = tierSummary([game],filters);
+  assert.deepEqual(cards.map(c=>c.tickets),[0,1,1,0]);
+  assert.equal(cards[1].occupancy,1);
+  assert.equal(cards[2].occupied,0);
+  assert.equal(cards[2].perPaid,null);
+  assert.equal(cards[2].compShare,1);
+  for(const overrides of [{channels:['Tix']},{gameday:true}]) {
+    const result = tierSummary([game],{...filters,zones:['All'],...overrides});
+    assert.equal(result.cards[3].tickets,0);
+    assert.equal(result.totalRevenue,25);
+  }
+  const html = renderToStaticMarkup(createElement(SeatTierCards,{games:[game],filters,loading:false,upcoming:true}));
+  assert.match(html,/Premium.*Select.*Standard.*Popular/);
+  assert.equal(html.match(/<article/g)?.length,4);
+  assert.match(html.split('Popular')[1],/—/);
+  assert.match(html,/€25.00/);
+});

@@ -6,6 +6,8 @@ import { useAuth } from './contexts/AuthContext';
 import { DashboardChart } from './components/DashboardChart';
 import { StatsCards } from './components/StatsCards';
 import { ZoneTable } from './components/ZoneTable';
+import { SeatTierCards } from './components/SeatTierCards';
+import { ticketFilter } from './utils/seatTiers';
 import { SeatMap } from './components/SeatMap';
 import { ChatInterface, AIAvatar } from './components/ChatInterface';
 import { ComparisonView } from './components/ComparisonView';
@@ -2262,20 +2264,16 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       return { totalRevenue, avgAttendance, topPerformingZone: '', occupancyRate, giveawayRate };
   }, [totalViewData]);
 
+  const seatTierCards = <SeatTierCards
+    games={filteredGames.length ? filteredGames : upcomingGames}
+    loading={capacityLoading} upcoming={!filteredGames.length}
+    filters={{ zones: selectedZones, channels: selectedChannels, ignoreOspiti, gameday: viewMode === 'gameday' }}
+  />;
   const viewData = useMemo(() => {
     return filteredGames.map(game => {
-      let zoneSales = game.salesBreakdown;
-
-      if (ignoreOspiti) zoneSales = zoneSales.filter(s => s.zone !== TicketZone.OSPITI);
-      if (!selectedZones.includes('All')) zoneSales = zoneSales.filter(s => selectedZones.includes(s.zone));
-      if (!selectedChannels.includes('All')) zoneSales = zoneSales.filter(s => selectedChannels.includes(s.channel));
-
-      if (viewMode === 'gameday') {
-          zoneSales = zoneSales.filter(s => 
-              [SalesChannel.TIX, SalesChannel.MP, SalesChannel.VB, SalesChannel.GIVEAWAY].includes(s.channel)
-          );
-      }
-      
+      const zoneSales = game.salesBreakdown.filter(ticketFilter({
+        zones: selectedZones, channels: selectedChannels, ignoreOspiti, gameday: viewMode === 'gameday',
+      }).saleOK);
       const zoneRevenue = zoneSales.reduce((acc, curr) => acc + curr.revenue, 0);
       const zoneAttendance = zoneSales.reduce((acc, curr) => acc + curr.quantity, 0);
 
@@ -3621,6 +3619,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     ) : viewData.length === 0 ? (
                         <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
                           {t('No games played yet for these filters. Open an upcoming game above to inspect sales progress.')}
+                          {seatTierCards}
                           {upcomingGames.length > 0 && <SeatMap season={selectedSeasons[0]} games={matchingGames} crmData={crmData} useNextGame={false} />}
                         </div>
                     ) : (
@@ -3634,6 +3633,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             kpiConfig={{ ...kpiConfig, giveawayTarget: viewMode === 'gameday' ? 15 : 10 }}
                             viewMode={viewMode}
                         />
+
+                        {seatTierCards}
 
                         <div className="mb-8">
                             <div className="flex justify-between items-end mb-4">
