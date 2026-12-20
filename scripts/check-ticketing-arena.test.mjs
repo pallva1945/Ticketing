@@ -18,14 +18,30 @@ const seats = [1, 47, 49].map((n) => ({
   sector: 'TRIBUNA STAMPA',
   zone: n === 1 ? 'Stampa' : 'Trib S',
 }));
-const fixture = { date: '2026-10-12', gm: 'Test' };
+const fixture = { date: '2026-10-12', gm: 'Test', league: 'LBA' };
 const sale = new Map(seats.map((s) => [s.seat_label, 'TIX']));
 const snapshot = (rows, game = fixture) =>
   calculateCapacity(seats, parseRules([header, ...rows], seats), game, sale);
 
+test('Partita alone identifies the exact fixture; column K is not a rule', () => {
+  const game = {gm:'Treviso', league:'LBA', date:'2026-12-27'};
+  const choice = 'Treviso - LBA - 27/12/2026';
+  const rules = [['', '', choice, 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'], [...Array(10), choice]];
+  assert.equal(snapshot(rules, game).sellable, 0);
+  for (const diff of [{league:'BCL'}, {date:'2026-12-28'}, {gm:'Other'}])
+    assert.equal(snapshot(rules, {...game,...diff}).sellable, 3);
+  rules[0][2] = 'Treviso';
+  assert.equal(snapshot(rules, game).sellable, 3);
+  rules[0][2] = 'Maxima - LBA - Pre Season - 19/09/2026';
+  assert.equal(snapshot(rules, {gm:'Maxima', league:'LBA - Pre Season', date:'2026-09-19'}).sellable, 0);
+  const dated = [['12/10/2026','12/10/2026','','Zona','Trib S','No','']];
+  assert.equal(snapshot(dated).sellable, 1);
+  assert.equal(snapshot(dated,game).sellable, 3);
+});
+
 test('no implicit blocks; inclusive dates, match scope, levels, later ties and explicit reopening', () => {
   const rules = [
-    ['12/10/2026', '12/10/2026', ' test ', 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'],
+    ['12/10/2026', '12/10/2026', 'Test - LBA - 12/10/2026', 'Settore', 'TRIBUNA STAMPA', 'No', 'Press'],
     [46204, '', '', 'Posto', label(47), 'No', 'Old'],
     [46204, '', '', 'Posto', label(47), 'Sì', 'Reopen'],
     [46204, '', '', 'Zona', 'Trib S', 'Sì', 'Open'],

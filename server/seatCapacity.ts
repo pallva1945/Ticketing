@@ -6,7 +6,7 @@ import { fixtureKey, zoneNames, type SeatCapacity, type ZoneCapacity } from '../
 import { SalesChannel } from '../src/types';
 
 export type Seat = { seat_label: string; sector: string; zone: string };
-type Fixture = { gm: string; date: string };
+type Fixture = { gm: string; date: string; league: string | null };
 type Assignment = Fixture & { label: string; channel: string };
 const normalize = (v: unknown) =>
   String(v ?? '')
@@ -31,19 +31,20 @@ export function parseRules(rows: unknown[][], seats: Seat[]) {
   const fields = ['zone', 'sector', 'seat_label'] as const;
   const keys = fields.map((field) => new Set(seats.map((s) => normalize(s[field]))));
   return rules
-    .filter((row) => row.some((v) => normalize(v)))
+    .filter((row) => row.slice(0, 7).some((v) => normalize(v)))
     .map(([dal, al, partita, livello, valore, vendita, motivo]) => {
       const level = ['zona', 'settore', 'posto'].indexOf(normalize(livello));
       const value = normalize(valore),
         sale = normalize(vendita),
-        from = day(dal),
+        game = String(partita ?? '').trim(),
+        from = game && !normalize(dal) ? '0001-01-01' : day(dal),
         to = normalize(al) ? day(al) : '9999-12-31';
       if (!keys[level]?.has(value) || !['si', 'sì', 'no'].includes(sale) || to < from)
         throw new Error('Invalid Seat Rules row');
       return {
         from,
         to,
-        game: normalize(partita),
+        game,
         level,
         value,
         sellable: sale !== 'no',
@@ -63,11 +64,13 @@ export function calculateCapacity(
   fixture: Fixture,
   assigned?: Map<string, string>,
 ): SeatCapacity {
-  const { gm, date } = fixture;
+  const { gm, date, league } = fixture;
+  // Build the whole label: a league can itself contain " - " (LBA - Pre Season).
+  const partita = league ? `${gm.trim()} - ${league.trim()} - ${date.split('-').reverse().join('/')}` : null;
   // Last matching row wins at each level. Resolve most specific first, including explicit Sì.
   const levels = [0, 1, 2].map(() => new Map<string, (typeof rules)[number]>());
   for (const rule of rules)
-    if (date >= rule.from && date <= rule.to && (!rule.game || rule.game === normalize(gm)))
+    if (date >= rule.from && date <= rule.to && (!rule.game || rule.game === partita))
       levels[rule.level].set(rule.value, rule);
   const zones: Record<string, ZoneCapacity> = Object.create(null);
   const blocked: SeatCapacity['blocked'] = [];
@@ -132,9 +135,10 @@ async function load() {
       }),
     ),
     query<Fixture>(
-      "SELECT DISTINCT Contro AS gm, CAST(Data AS STRING) AS date FROM `ticketing-migration.ticketing_migration.extended_db_final` WHERE Season='26-27' AND Contro IS NOT NULL AND Data IS NOT NULL",
+      "SELECT DISTINCT Contro AS gm, Liga AS league, CAST(Data AS STRING) AS date FROM `ticketing-migration.ticketing_migration.extended_db_final` WHERE Season='26-27' AND Contro IS NOT NULL AND Data IS NOT NULL",
     ),
     query<Assignment>(`SELECT TRIM(gm) AS gm, CAST(PARSE_DATE('%d/%m/%Y',SPLIT(TRIM(Gm_Date_time),' ')[OFFSET(0)]) AS STRING) AS date,
+      MAX(NULLIF(TRIM(competition),'')) OVER (PARTITION BY gm,Gm_Date_time) AS league,
       TRIM(seat_old) AS label, COALESCE(sell,'') AS channel FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
       WHERE season='26-27' AND gm IS NOT NULL
       QUALIFY ROW_NUMBER() OVER(PARTITION BY gm,Gm_Date_time,TRIM(seat_old) ORDER BY SAFE.PARSE_DATE('%d/%m/%Y',SPLIT(buy_date,' ')[OFFSET(0)]) DESC,buy_date DESC,sell)=1`),
@@ -148,9 +152,10 @@ async function load() {
   const rules = parseRules(source.data.values ?? [], seats);
   const games = new Map(fixtures.map((g) => [fixtureKey(g.gm, g.date), g]));
   const sales = new Map<string, Map<string, string>>();
-  for (const { gm, date, label, channel } of tickets) {
+  for (const { gm, date, league, label, channel } of tickets) {
     const key = fixtureKey(gm, date);
-    games.set(key, { gm, date });
+    // Preserve Extended DB's exact Contro and Liga; CRM also covers future fixtures.
+    if (!games.has(key)) games.set(key, { gm, date, league });
     if (!sales.has(key)) sales.set(key, new Map());
     if (label) sales.get(key)!.set(label, channel);
   }

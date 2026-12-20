@@ -85,7 +85,7 @@ export function buildClosedGameReport(input: {
     const enriched = withCapacity(g,capacities);
     if (!enriched.capacityMissing) return enriched;
     // A newly closed fixture may not yet be present in either warehouse feed.
-    const cap = input.registry.forGame({gm:g.opponent, date:gameFigures(g).day});
+    const cap = input.registry.forGame({gm:g.opponent, league:g.league, date:gameFigures(g).day});
     return withCapacity(g,byFixture([cap]));
   });
   const asOf = input.today > liveGame.day ? input.today : nextDay(liveGame.day);
