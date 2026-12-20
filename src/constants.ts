@@ -1,4 +1,3 @@
-import { sellableByZone } from './config/arenaSeats';
 
 import { GameData, TicketZone } from './types';
 
@@ -169,9 +168,6 @@ export const FIXED_CAPACITY_25_26: Record<string, number> = {
   [TicketZone.PAR_EX]: 66     // Total 75 - Gameday 9 = 66 Fixed ABB
 };
 
-// Only Total follows the physical registry. GameDay is a separate supplied allocation.
-export const CAPACITIES_26_27 = sellableByZone;
-
 export const GAMEDAY_CAPACITIES_26_27: Record<TicketZone, number> = {
   [TicketZone.PAR_O]: 179,
   [TicketZone.PAR_EX]: 69,
@@ -188,11 +184,9 @@ export const GAMEDAY_CAPACITIES_26_27: Record<TicketZone, number> = {
 
 export const isSeason26_27 = (season: string) => season === '26-27' || season === '26/27';
 
-export const getFixedCapacityForSeason = (season: string, zone: string): number =>
-  isSeason26_27(season)
-    ? zone in CAPACITIES_26_27
-      ? CAPACITIES_26_27[zone as TicketZone] - GAMEDAY_CAPACITIES_26_27[zone as TicketZone]
-      : 0
+// For 26/27 the supplied GameDay allocation is independent of game-specific Total closures.
+export const getFixedCapacityForSeason = (season: string, zone: string, total: number): number =>
+  isSeason26_27(season) ? total - (GAMEDAY_CAPACITIES_26_27[zone as TicketZone] ?? 0)
     : FIXED_CAPACITY_25_26[zone] || 0;
 
 // FIXED CORP (Summer season CORP tickets - same every game)

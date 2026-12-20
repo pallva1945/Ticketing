@@ -1,3 +1,4 @@
+import { occupancyPercent } from '../config/arenaSeats';
 import React, { useMemo, useState } from 'react';
 import { GameData } from '../types';
 import { ArrowUp, ArrowDown } from 'lucide-react';
@@ -27,7 +28,7 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
   };
 
   const zoneStats = useMemo(() => {
-    const stats: Record<string, { revenue: number; sold: number; totalCapacity: number }> = {};
+    const stats: Record<string, { revenue: number; sold: number; occupied:number; covered:number; totalCapacity: number }> = {};
     
     data.forEach(game => {
       // The game.zoneCapacities object here has already been modified by App.tsx
@@ -35,18 +36,23 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
       if (game.zoneCapacities) {
         Object.entries(game.zoneCapacities).forEach(([zoneName, cap]) => {
            if (!stats[zoneName]) {
-             stats[zoneName] = { revenue: 0, sold: 0, totalCapacity: 0 };
+             stats[zoneName] = { revenue: 0, sold: 0, occupied:0, covered:0, totalCapacity: 0 };
            }
            stats[zoneName].totalCapacity += (cap as number);
+           if (game.occupied !== null) {
+             stats[zoneName].covered += cap;
+             stats[zoneName].occupied += game.occupiedByZone?.[zoneName] ?? 0;
+           }
         });
       }
 
       game.salesBreakdown.forEach(pt => {
         if (!stats[pt.zone]) {
-          stats[pt.zone] = { revenue: 0, sold: 0, totalCapacity: 0 };
+          stats[pt.zone] = { revenue: 0, sold: 0, occupied:0, covered:0, totalCapacity: 0 };
         }
         stats[pt.zone].revenue += pt.revenue;
         stats[pt.zone].sold += pt.quantity;
+        if (game.occupied === undefined) stats[pt.zone].occupied += pt.quantity;
       });
     });
 
@@ -57,7 +63,7 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
       .map(([zone, val]) => {
         const avgCapacity = Math.round(val.totalCapacity / gameCount);
         const avgSold = val.sold / gameCount;
-        const fillRate = val.totalCapacity > 0 ? (val.sold / val.totalCapacity) * 100 : 0;
+        const fillRate = val.covered > 0 ? (val.occupied / val.covered) * 100 : 0;
         const revPas = val.totalCapacity > 0 ? val.revenue / val.totalCapacity : 0;
 
         return {
@@ -69,7 +75,7 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
           avgPrice: val.sold > 0 ? val.revenue / val.sold : 0,
           revPas: revPas,
           revShare: totalRev > 0 ? (val.revenue / totalRev) * 100 : 0,
-          fillRate: fillRate
+          covered: val.covered, fillRate: fillRate
         };
       })
       // Filter out zones with 0 capacity (e.g. Skyboxes in Game Day view)
@@ -98,9 +104,9 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
         revPas: sumCapacity > 0 ? sumAvgRevenue / sumCapacity : 0,
         avgRevenue: sumAvgRevenue,
         revShare: 100,
-        fillRate: sumCapacity > 0 ? (sumAvgSold / sumCapacity) * 100 : 0
+        fillRate: data.some(g=>g.occupied !== undefined) ? occupancyPercent(data) : sumCapacity > 0 ? (sumAvgSold / sumCapacity) * 100 : 0
     };
-  }, [zoneStats]);
+  }, [zoneStats, data]);
 
   const SortIcon = ({ col }: { col: SortKey }) => {
     if (sortConfig.key !== col) return null;
@@ -180,7 +186,7 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
                   <td className="px-3 py-3 w-24">
                     <div className="flex flex-col gap-1">
                         <div className="flex justify-between text-[10px] font-bold text-gray-500 dark:text-gray-400">
-                            <span>{row.fillRate.toFixed(0)}%</span>
+                            <span>{row.covered ? `${row.fillRate.toFixed(0)}%` : '—'}</span>
                         </div>
                         <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
                             <div 
@@ -210,7 +216,7 @@ export const ZoneTable: React.FC<ZoneTableProps> = ({ data, onZoneClick }) => {
                 <td className="px-3 py-3 w-24">
                   <div className="flex flex-col gap-1">
                       <div className="flex justify-between text-[10px] font-bold text-gray-600 dark:text-gray-400">
-                          <span>{totals.fillRate.toFixed(0)}%</span>
+                          <span>{data.some(g=>g.occupied !== null) ? `${totals.fillRate.toFixed(0)}%` : '—'}</span>
                       </div>
                       <div className="w-full bg-gray-300 dark:bg-gray-600 rounded-full h-1.5">
                           <div 

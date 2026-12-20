@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SalesChannel, TicketZone } from '../src/types.ts';
-import { CAPACITIES_26_27, GAMEDAY_CAPACITIES_26_27 } from '../src/constants.ts';
+import { GAMEDAY_CAPACITIES_26_27 } from '../src/constants.ts';
 import { upcomingTicketingSummary, formatTicketingAmount, formatTicketingQuantity, ticketingYield } from '../src/utils/upcomingTicketing.ts';
 import { UpcomingGames } from '../src/components/UpcomingGames.tsx';
 
 const sale = (channel, revenue, quantity, zone = TicketZone.PAR_O) => ({ zone, channel, revenue, quantity });
 const game = {
   id: 'future', date: '10/10/2026', opponent: 'Future Opponent', league: 'LBA', season: '26-27',
-  tier: 1, totalRevenue: 1240, attendance: 46, capacity: CAPACITIES_26_27[TicketZone.PAR_O],
-  zoneCapacities: { [TicketZone.PAR_O]: CAPACITIES_26_27[TicketZone.PAR_O] },
+  tier: 1, totalRevenue: 1240, attendance: 46, capacity: 396,
+  zoneCapacities: { [TicketZone.PAR_O]: 396 },
   corpRevenue: 300, oppRank: 1, pvRank: 1, pnlBreakdown: {},
   salesBreakdown: [
     sale(SalesChannel.ABB, 500, 10), sale(SalesChannel.CORP, 300, 6),

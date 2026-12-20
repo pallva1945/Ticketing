@@ -1,5 +1,5 @@
 import { GameData, GameDayData, CRMRecord, SalesChannel, SalesDataPoint, SponsorData, TicketTypeBreakdown, TicketZone } from '../types';
-import { CAPACITIES_26_27, isSeason26_27 } from '../constants';
+import { isSeason26_27 } from '../constants';
 import { hasHolderData, isFlagSet } from './crmHolder';
 
 // --- HELPERS ---
@@ -287,7 +287,7 @@ export const processGameData = (csvContent: string): GameData[] => {
     const gameIndex = seasonGameCounters[season];
 
     // Determine Season Capacity
-    let zoneCapacities = { ...CAPACITIES_25_26 };
+    let zoneCapacities: Record<string, number> = { ...CAPACITIES_25_26 };
     if (season === '23-24') {
         zoneCapacities = { ...CAPACITIES_23_24 };
         // Specific override: Skybox was 0 for early games in 23-24
@@ -295,7 +295,7 @@ export const processGameData = (csvContent: string): GameData[] => {
     } else if (season === '24-25') {
         zoneCapacities = { ...CAPACITIES_24_25 };
     } else if (isSeason26_27(season)) {
-        zoneCapacities = { ...CAPACITIES_26_27 };
+        zoneCapacities = {}; // Enriched by fixture from /api/seat-capacity.
     }
 
     const currentTotalCapacity = Object.values(zoneCapacities).reduce((acc, cap) => acc + cap, 0);
@@ -980,8 +980,8 @@ export const convertBigQueryToGameData = (
   // Fallback to aggregate-only processing (no zone breakdown)
   console.warn('BigQuery: Using aggregate data only (no zone breakdown)');
   return aggregateRows.map(row => {
-    const getSeasonCapacity = (season: string): Record<TicketZone, number> => {
-      if (isSeason26_27(season)) return CAPACITIES_26_27;
+    const getSeasonCapacity = (season: string): Record<string, number> => {
+      if (isSeason26_27(season)) return {};
       if (season.includes('25-26') || season.includes('25/26')) return CAPACITIES_25_26;
       if (season.includes('24-25') || season.includes('24/25')) return CAPACITIES_24_25;
       return CAPACITIES_23_24;

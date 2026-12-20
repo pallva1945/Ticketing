@@ -116,7 +116,7 @@ export const DashboardChart: React.FC<DashboardChartProps> = ({ data, efficiency
 
   // 2. Yield vs Occupancy (Scatter Quadrant)
   // Use viewMode to determine which attendance/revenue to use
-  const sourceDataForScatter = efficiencyData || data;
+  const sourceDataForScatter = (efficiencyData || data).filter(g=>g.occupied !== null);
   
   // Calculate averages for quadrants - use view-specific metrics
   const rawScatterData = sourceDataForScatter.map(game => {
@@ -131,7 +131,7 @@ export const DashboardChart: React.FC<DashboardChartProps> = ({ data, efficiency
           ? game.capacity
           : ((game as any).capacityGameDay ?? game.capacity);
       return {
-          x: capacity > 0 ? (attendance / capacity) * 100 : 0,
+          x: capacity > 0 ? ((game.occupied ?? attendance) / capacity) * 100 : 0,
           y: attendance > 0 ? revenue / attendance : 0
       };
   });
@@ -151,7 +151,7 @@ export const DashboardChart: React.FC<DashboardChartProps> = ({ data, efficiency
           ? game.capacity
           : ((game as any).capacityGameDay ?? game.capacity);
       
-      const occupancy = capacity > 0 ? (attendance / capacity) * 100 : 0;
+      const occupancy = capacity > 0 ? ((game.occupied ?? attendance) / capacity) * 100 : 0;
       const yieldVal = attendance > 0 ? revenue / attendance : 0;
       
       // Calculate Z (Size) based on Tier. 

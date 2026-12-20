@@ -45,11 +45,13 @@ export const SeatMap = React.memo(function SeatMap({ season, games, crmData, use
     return `${year}|${gm}`;
   }, [games, names, useNextGame]);
 
+  const day = gameKey && games.length === 1 && gameKey.startsWith('26-27|') ? fixtureDay(games[0].date) : '';
   const src = useMemo(() => {
     const params = new URLSearchParams({ season: dropdown, lang: language });
     if (gameKey) params.set('g', gameKey);
+    if (day) params.set('date', day);
     return `/seatmap/index.html?${params}`;
-  }, [dropdown, gameKey, language]);
+  }, [dropdown, gameKey, day, language]);
 
   return (
     <iframe

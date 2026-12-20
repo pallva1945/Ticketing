@@ -1,3 +1,4 @@
+import {seatCapacity} from './seatCapacity';
 import type express from 'express';
 import { fetchTicketingFromBigQuery, fetchExtendedDbLiveRows, fetchCorpPhaseGoals, isGameClosedInSheet } from '../src/services/bigQueryService';
 import { summarisePhaseGoals, type CorpPhaseSummary } from '../src/utils/corpVerticals';
@@ -27,6 +28,7 @@ export function reportChannels(env: string | undefined = process.env.SLACK_REPOR
 }
 
 export interface CloseGameDeps {
+  capacity?: typeof seatCapacity;
   slackToken: () => string | undefined;
   channels: () => string[];
   isClosed: (gameId: string) => Promise<boolean>;
@@ -61,6 +63,7 @@ async function isAdminSession(req: express.Request): Promise<boolean> {
 }
 
 export const defaultCloseGameDeps: CloseGameDeps = {
+  capacity: seatCapacity,
   slackToken: () => process.env.SLACK_BOT_TOKEN || undefined,
   channels: () => reportChannels(),
   isClosed: isGameClosedInSheet,
@@ -166,8 +169,8 @@ export function registerCloseGameRoutes(app: express.Application, deps: CloseGam
       }
       if (!liveRows.length) return res.status(404).json({ ok: false, game_id: gameId, error: 'game_not_found', message: 'No row with this Game_ID in the Ticketing DataBase sheet.' });
 
-      const [finalRows, phases] = await Promise.all([deps.loadFinalRows(), deps.loadPhases()]);
-      const built = buildClosedGameReport({ gameId, finalRows, liveRows, phases, today: deps.today() });
+      const [finalRows, phases, registry] = await Promise.all([deps.loadFinalRows(), deps.loadPhases(), deps.capacity?.()]);
+      const built = buildClosedGameReport({ gameId, finalRows, liveRows, phases, registry, today: deps.today() });
       const pdf = await deps.renderPdf(built.html);
       const labels = slackLabels(built.game);
 

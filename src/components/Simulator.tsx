@@ -76,10 +76,10 @@ export const Simulator: React.FC<SimulatorProps> = ({ data }) => {
   }, [data]);
   const availableCapacities = useMemo(() => {
     if (!data.length) return Object.fromEntries(Object.entries(capacities).map(([zone, total]) =>
-      [zone, Math.max(0, total - getFixedCapacityForSeason('25-26', zone))]));
+      [zone, Math.max(0, total - getFixedCapacityForSeason('25-26', zone, total))]));
     const totals: Record<string, number> = {};
     data.forEach(game => Object.entries(game.zoneCapacities).forEach(([zone, capacity]) => {
-      totals[zone] = (totals[zone] || 0) + Math.max(0, capacity - getFixedCapacityForSeason(game.season, zone));
+      totals[zone] = (totals[zone] || 0) + Math.max(0, capacity - getFixedCapacityForSeason(game.season, zone, capacity));
     }));
     return Object.fromEntries(Object.entries(totals).map(([zone, total]) => [zone, total / data.length]));
   }, [data, capacities]);

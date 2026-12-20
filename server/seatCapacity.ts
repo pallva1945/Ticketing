@@ -1,0 +1,206 @@
+import type { Request, RequestHandler } from 'express';
+import { getBigQueryClient, TICKETING_DB_SPREADSHEET_URL } from '../src/services/bigQueryService';
+import { getUncachableGoogleSheetClient } from './googleSheets';
+import { fixtureDay } from '../src/utils/fixtureEligibility';
+import { fixtureKey, zoneNames, type SeatCapacity, type ZoneCapacity } from '../src/config/arenaSeats';
+import { SalesChannel } from '../src/types';
+
+export type Seat = { seat_label: string; sector: string; zone: string };
+type Fixture = { gm: string; date: string };
+type Assignment = Fixture & { label: string; channel: string };
+const normalize = (v: unknown) =>
+  String(v ?? '')
+    .trim()
+    .toLowerCase();
+function day(value: unknown) {
+  const date =
+    typeof value === 'number'
+      ? new Date((Math.floor(value) - 25569) * 86400000).toISOString().slice(0, 10)
+      : fixtureDay(normalize(value));
+  if (!date) throw new Error('Invalid Seat Rules date');
+  return date;
+}
+export function parseRules(rows: unknown[][], seats: Seat[]) {
+  const [header, ...rules] = rows;
+  if (
+    !['dal', 'al', 'partita', 'livello', 'valore', 'in vendita', 'motivo'].every((s, i) =>
+      normalize(header?.[i]).startsWith(s),
+    )
+  )
+    throw new Error('Invalid Seat Rules header');
+  const fields = ['zone', 'sector', 'seat_label'] as const;
+  const keys = fields.map((field) => new Set(seats.map((s) => normalize(s[field]))));
+  return rules
+    .filter((row) => row.some((v) => normalize(v)))
+    .map(([dal, al, partita, livello, valore, vendita, motivo]) => {
+      const level = ['zona', 'settore', 'posto'].indexOf(normalize(livello));
+      const value = normalize(valore),
+        sale = normalize(vendita),
+        from = day(dal),
+        to = normalize(al) ? day(al) : '9999-12-31';
+      if (!keys[level]?.has(value) || !['si', 'sì', 'no'].includes(sale) || to < from)
+        throw new Error('Invalid Seat Rules row');
+      return {
+        from,
+        to,
+        game: normalize(partita),
+        level,
+        value,
+        sellable: sale !== 'no',
+        reason: String(motivo ?? '').trim(),
+      };
+    });
+}
+const channels: Record<string, string> = {
+  PROTOCOL: SalesChannel.PROTOCOL,
+  TIX: SalesChannel.TIX,
+  CORP: SalesChannel.CORP,
+  GIVEAWAY: SalesChannel.GIVEAWAY,
+};
+export function calculateCapacity(
+  seats: Seat[],
+  rules: ReturnType<typeof parseRules>,
+  fixture: Fixture,
+  assigned?: Map<string, string>,
+): SeatCapacity {
+  const { gm, date } = fixture;
+  // Last matching row wins at each level. Resolve most specific first, including explicit Sì.
+  const levels = [0, 1, 2].map(() => new Map<string, (typeof rules)[number]>());
+  for (const rule of rules)
+    if (date >= rule.from && date <= rule.to && (!rule.game || rule.game === normalize(gm)))
+      levels[rule.level].set(rule.value, rule);
+  const zones: Record<string, ZoneCapacity> = Object.create(null);
+  const blocked: SeatCapacity['blocked'] = [];
+  let occupied = 0;
+  for (const { seat_label, sector, zone } of seats) {
+    const name = zoneNames.get(zone);
+    if (!name) throw new Error('Unmapped registry zone');
+    const z = (zones[zone] ??= {
+      name,
+      total: 0,
+      sellable: 0,
+      nonSellable: 0,
+      reasons: Object.create(null),
+      occupied: 0,
+      channels: Object.create(null),
+    });
+    z.total++;
+    const rule =
+      levels[2].get(normalize(seat_label)) ??
+      levels[1].get(normalize(sector)) ??
+      levels[0].get(normalize(zone));
+    if (rule && !rule.sellable) {
+      z.nonSellable++;
+      z.reasons[rule.reason] = (z.reasons[rule.reason] ?? 0) + 1;
+      blocked.push({ seat_label, zone, motivo: rule.reason });
+      continue;
+    }
+    z.sellable++;
+    if (assigned?.has(seat_label)) {
+      const sell = assigned.get(seat_label)!.toUpperCase();
+      const channel = channels[sell] ?? sell;
+      z.channels[channel] = (z.channels[channel] ?? 0) + 1;
+      z.occupied++;
+      occupied++;
+    }
+  }
+  return {
+    gm,
+    date,
+    season: '26-27',
+    total: seats.length,
+    sellable: seats.length - blocked.length,
+    nonSellable: blocked.length,
+    occupied: assigned ? occupied : null,
+    zones,
+    blocked,
+  };
+}
+
+async function load() {
+  const query = async <T>(query: string) =>
+    (await getBigQueryClient().query({ query, location: 'EU' }))[0] as T[];
+  const [seats, source, fixtures, tickets] = await Promise.all([
+    query<Seat>(
+      'SELECT seat_label,sector,zone FROM `ticketing-migration.ticketing_migration.seat_registry_raw`',
+    ),
+    getUncachableGoogleSheetClient().then((s) =>
+      s.spreadsheets.values.get({
+        spreadsheetId: TICKETING_DB_SPREADSHEET_URL.split('/').pop(),
+        range: "'Seat Rules'!A:G",
+        valueRenderOption: 'UNFORMATTED_VALUE',
+      }),
+    ),
+    query<Fixture>(
+      "SELECT DISTINCT Contro AS gm, CAST(Data AS STRING) AS date FROM `ticketing-migration.ticketing_migration.extended_db_final` WHERE Season='26-27' AND Contro IS NOT NULL AND Data IS NOT NULL",
+    ),
+    query<Assignment>(`SELECT TRIM(gm) AS gm, CAST(PARSE_DATE('%d/%m/%Y',SPLIT(TRIM(Gm_Date_time),' ')[OFFSET(0)]) AS STRING) AS date,
+      TRIM(seat_old) AS label, COALESCE(sell,'') AS channel FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
+      WHERE season='26-27' AND gm IS NOT NULL
+      QUALIFY ROW_NUMBER() OVER(PARTITION BY gm,Gm_Date_time,TRIM(seat_old) ORDER BY SAFE.PARSE_DATE('%d/%m/%Y',SPLIT(buy_date,' ')[OFFSET(0)]) DESC,buy_date DESC,sell)=1`),
+  ]);
+  if (
+    !seats.length ||
+    seats.some((s) => !s.seat_label || !s.sector) ||
+    new Set(seats.map((s) => s.seat_label)).size !== seats.length
+  )
+    throw new Error('Invalid registry');
+  const rules = parseRules(source.data.values ?? [], seats);
+  const games = new Map(fixtures.map((g) => [fixtureKey(g.gm, g.date), g]));
+  const sales = new Map<string, Map<string, string>>();
+  for (const { gm, date, label, channel } of tickets) {
+    const key = fixtureKey(gm, date);
+    games.set(key, { gm, date });
+    if (!sales.has(key)) sales.set(key, new Map());
+    if (label) sales.get(key)!.set(label, channel);
+  }
+  const forGame = (fixture: Fixture) =>
+    calculateCapacity(seats, rules, fixture, sales.get(fixtureKey(fixture.gm, fixture.date)));
+  return { games: [...games.values()].sort((a, b) => a.date.localeCompare(b.date)).map(forGame), forGame };
+}
+let cached: Awaited<ReturnType<typeof load>> | undefined,
+  expires = 0,
+  pending: ReturnType<typeof load> | undefined;
+export async function seatCapacity() {
+  if (cached && Date.now() < expires) return cached;
+  return (pending ??= load()
+    .then((value) => {
+      expires = Date.now() + 600000;
+      return (cached = value);
+    })
+    .finally(() => {
+      pending = undefined;
+    }));
+}
+export function capacityHandler(access: (req: Request) => Promise<true | 401 | 403>): RequestHandler {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const allowed = await access(req);
+      if (allowed !== true) {
+        res.sendStatus(allowed);
+        return;
+      }
+      const { game, date, season } = req.query;
+      if (season && season !== '26-27') {
+        res.sendStatus(400);
+        return;
+      }
+      const { games } = await seatCapacity();
+      if (!game) {
+        res.json(games);
+        return;
+      }
+      const matches = games.filter((g) => normalize(g.gm) === normalize(game) && (!date || g.date === date));
+      if (matches.length !== 1) {
+        res
+          .status(matches.length ? 409 : 404)
+          .json({ code: matches.length ? 'date_required' : 'fixture_not_found' });
+        return;
+      }
+      res.json(matches[0]);
+    } catch {
+      res.status(503).json({ code: 'seat_capacity_unavailable' });
+    }
+  };
+}

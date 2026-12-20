@@ -12,6 +12,7 @@
     "check:xshop-history-ui": "playwright test --config playwright.history.config.mjs",
     "check:bookkeeping": "node --import tsx --test scripts/check-bookkeeping.test.mjs",
     "check:finance-fast": "node --import tsx --test scripts/check-finance-fast.test.mjs",
+    "check:capacity": "node --import tsx --test scripts/check-ticketing-arena.test.mjs && node --import tsx scripts/check-capacity.mjs",
     "check:ticketing-report": "node --import tsx --test scripts/check-ticketing-report.test.mjs",
     "check:gameday-report": "node --import tsx --test scripts/check-gameday-report.test.mjs",
     "check:bops-pace": "node --import tsx --test scripts/check-bops-pace.test.mjs",

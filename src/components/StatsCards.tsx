@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { DollarSign, Users, Ticket, TrendingUp, TrendingDown, Minus, Gift } from 'lucide-react';
 import { GameData, SalesChannel, StatsCardsProps } from '../types';
+import { occupancyPercent } from '../config/arenaSeats';
 import { getFixedCapacityForSeason } from '../constants';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -37,7 +38,7 @@ export const calculateKPIs = (games: GameData[]) => {
   // RevPAS (Rev / Total Capacity Available)
   const revPas = totalCapacity > 0 ? totalRevenue / totalCapacity : 0;
   const corpShare = totalRevenue > 0 ? (totalCorpRev / totalRevenue) * 100 : 0;
-  const occupancy = totalCapacity > 0 ? (totalAttendance / totalCapacity) * 100 : 0;
+  const occupancy = occupancyPercent(games);
   const giveawayRate = totalAttendance > 0 ? (totalGiveaways / totalAttendance) * 100 : 0;
 
   return { 
@@ -67,7 +68,7 @@ const MetricCard = ({
   
   // Calculate Variance vs Target
   let variance = 0;
-  let hasTarget = targetValue !== null && targetValue !== undefined && targetValue !== 0;
+  let hasTarget = value != null && targetValue !== null && targetValue !== undefined && targetValue !== 0;
   
   if (hasTarget) {
     variance = ((value - targetValue) / targetValue) * 100;
@@ -99,7 +100,7 @@ const MetricCard = ({
         <div>
           <p className="text-[10px] text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">{label}</p>
           <p className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-            {isPercentage ? `${value.toFixed(1)}%` : (value >= 1000 ? `€${(value / 1000).toFixed(1)}k` : `€${value.toFixed(2)}`)}
+            {value == null ? '—' : isPercentage ? `${value.toFixed(1)}%` : (value >= 1000 ? `€${(value / 1000).toFixed(1)}k` : `€${value.toFixed(2)}`)}
           </p>
         </div>
         <div className={`p-2 rounded-full ${colorClass.replace('border-', 'bg-').replace('600', '50').replace('800', '100').replace('500', '50')} ${colorClass.replace('border-', 'text-')}`}>
@@ -208,7 +209,7 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ data, fullDataset, filte
                      let effectiveCap = cap as number;
                      // Deduct fixed capacity if in Game Day Mode
                      if (viewMode === 'gameday') {
-                         const fixedDeduction = getFixedCapacityForSeason(game.season, z);
+                         const fixedDeduction = getFixedCapacityForSeason(game.season, z, effectiveCap);
                          effectiveCap = Math.max(0, effectiveCap - fixedDeduction);
                      }
                      partialCapacity += effectiveCap;
@@ -287,7 +288,7 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ data, fullDataset, filte
       />
       <MetricCard 
         label={t("RevPAS")} 
-        value={currentKPIs.revPas} 
+        value={data.some(g => g.capacityMissing) ? null : currentKPIs.revPas}
         targetValue={targetKPIs?.revPas}
         subValue={t("Rev/Avail Seat")}
         icon={TrendingUp} 
@@ -296,7 +297,7 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ data, fullDataset, filte
       />
       <MetricCard 
         label={t("Load Factor")} 
-        value={currentKPIs.occupancy} 
+        value={data.some(g => g.occupied !== null && g.capacity > 0) ? currentKPIs.occupancy : null}
         targetValue={targetKPIs?.occupancy}
         subValue={t("Occupancy")}
         icon={Users} 

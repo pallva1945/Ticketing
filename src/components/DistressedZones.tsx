@@ -24,16 +24,18 @@ export const DistressedZones: React.FC<DistressedZonesProps> = ({ data, fullData
       const agg: Record<string, ZoneStat> = {};
       
       data.forEach(g => {
+          if (g.occupied === null) return;
           // Use filtered capacities (App.tsx already handles viewMode logic for capacity)
           if (g.zoneCapacities) {
               Object.entries(g.zoneCapacities).forEach(([z, cap]) => {
                   if (!agg[z]) agg[z] = { capacity: 0, sold: 0, revenue: 0 };
                   agg[z].capacity += (cap as number);
+                  agg[z].sold += g.occupiedByZone?.[z] ?? 0;
               });
           }
           g.salesBreakdown.forEach(s => {
               if (!agg[s.zone]) agg[s.zone] = { capacity: 0, sold: 0, revenue: 0 };
-              agg[s.zone].sold += s.quantity;
+              if (!g.occupiedByZone) agg[s.zone].sold += s.quantity;
               agg[s.zone].revenue += s.revenue;
           });
       });

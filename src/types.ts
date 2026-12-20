@@ -58,6 +58,10 @@ export interface GameData {
   attendanceGameDay?: number; // GameDay attendance (paid + free, no protocol)
   revenueGameDay?: number;    // GameDay revenue (same as total for now)
   capacity: number;
+  occupied?: number | null;
+  occupiedByZone?: Record<string, number>;
+  occupancyZones?: import('./config/arenaSeats').ZoneCapacity[];
+  capacityMissing?: boolean;
   zoneCapacities: Record<string, number>; // Dynamic capacity per zone for this specific game
   corpRevenue: number; // Aggregate Corp Eur from CSV
   salesBreakdown: SalesDataPoint[];

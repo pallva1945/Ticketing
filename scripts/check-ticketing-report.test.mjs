@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { buildTicketingReport, gameFigures } from '../src/utils/ticketingBoardReport.ts';
 import { ticketingReportHtml } from '../src/components/ticketingReportHtml.ts';
 import { PHASE_GOAL_SHARE } from '../src/utils/corpVerticals.ts';
-import { CAPACITIES_26_27, GAMEDAY_CAPACITIES_26_27 } from '../src/constants.ts';
+import { GAMEDAY_CAPACITIES_26_27 } from '../src/constants.ts';
 
-const zones = { ...CAPACITIES_26_27 };
+const zones = { ...GAMEDAY_CAPACITIES_26_27, "Tribuna Gold": 3801 }; // Synthetic fixture, 3,000 fixed seats.
 const capacity = Object.values(zones).reduce((a, b) => a + b, 0);
 const sale = (channel, quantity, revenue = 0) => ({ zone: 'Tribuna Gold', channel, quantity, revenue });
 

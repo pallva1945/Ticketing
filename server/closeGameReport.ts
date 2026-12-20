@@ -1,3 +1,5 @@
+import {byFixture, withCapacity} from '../src/config/arenaSeats';
+import type {seatCapacity} from './seatCapacity';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -68,6 +70,7 @@ export interface ClosedGameReport {
  * the same evening counts as played.
  */
 export function buildClosedGameReport(input: {
+  registry?: Awaited<ReturnType<typeof seatCapacity>>;
   gameId: string; finalRows: any[]; liveRows: any[]; phases: CorpPhaseSummary[] | null; today: string;
 }): ClosedGameReport {
   const liveGames = rowsToGames(input.liveRows);
@@ -76,7 +79,15 @@ export function buildClosedGameReport(input: {
   if (!liveGame.day) throw new CloseGameError(422, 'game_unreadable', 'The game row in the sheet has no readable date.');
   const merged = input.finalRows.filter(r => (r?.Game_ID ?? '') !== input.gameId);
   for (const r of input.liveRows) merged.push(r);
-  const games = rowsToGames(merged);
+  const capacities = byFixture(input.registry?.games ?? []);
+  const games = rowsToGames(merged).map(g => {
+    if (!input.registry) return g;
+    const enriched = withCapacity(g,capacities);
+    if (!enriched.capacityMissing) return enriched;
+    // A newly closed fixture may not yet be present in either warehouse feed.
+    const cap = input.registry.forGame({gm:g.opponent, date:gameFigures(g).day});
+    return withCapacity(g,byFixture([cap]));
+  });
   const asOf = input.today > liveGame.day ? input.today : nextDay(liveGame.day);
   let report: TicketingReport;
   try {

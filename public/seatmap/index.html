@@ -141,9 +141,11 @@ const teamCode=n=>{ if(!n) return ''; if(TEAM_CODES[n]) return TEAM_CODES[n];
 const matchName=gm=>`VAR - ${teamCode(gm)}`;
 
 const STOPS=[[247,233,210],[244,184,160],[232,104,92],[214,28,44]];
-const PRESS='Stampa – non in vendita', PRESS_COLOR='#38475c';
-const unavailable=new Set();
-const sellableCount=()=>seats.length-unavailable.size;
+const PRESS='Non in vendita', PRESS_COLOR='#38475c';
+const unavailable=new Map();
+const missingLabel=LANG==='it'?'Dati posti non disponibili':'No seat records';
+let capacityForSelection=0, noRecords=false;
+const sellableCount=()=>capacityForSelection/nGames;
 const EMPTY='#656976',EMPTY_HI='#ece6dc',FREE='#7fb0dc';
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),tip=document.getElementById('tip'),stage=document.getElementById('stage');
 const COURT=[2968,2640,5253,4119];
@@ -252,7 +254,7 @@ function showTip(i,px,py){
   const s=seats[i],o=occ[i]; tip.replaceChildren();
   const press=unavailable.has(i);
   tip.style.borderLeftColor=press?PRESS_COLOR:o?cols[i]:'#5a5e68';
-  tip.append(el('div','who',press?PRESS:o?(o[0]||T('Sin nombre')):T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
+  tip.append(el('div','who',press?(unavailable.get(i)?`${PRESS} – ${unavailable.get(i)}`:PRESS):o?(o[0]||T('Sin nombre')):noRecords?missingLabel:T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
   const rows=[];
   if(o&&o[10]){ const m=o[10];
     rows.push([T('Vendido en'),T('{0} de {1} partidos',m.sold,nGames)]); rows.push([T('Venta'),o[8].join(', ')||'—']);
@@ -299,7 +301,8 @@ cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*0.001
 let sold=0;
 function count(){
   const c=document.getElementById('count');
-  if(found) c.textContent=T('{0} encontrados',found.size.toLocaleString(LOC));
+  if(noRecords) c.textContent=missingLabel+' · '+capacityForSelection.toLocaleString(LOC);
+  else if(found) c.textContent=T('{0} encontrados',found.size.toLocaleString(LOC));
   else if(filter.size) c.textContent=[...filter].map(f=>T(f)).join(' + ')+' · '+T('{0} asientos',seats.reduce((n,_,i)=>n+!isDim(i),0).toLocaleString(LOC));
   else c.textContent=nGames>1?T('{0} de {1} entradas en {2} partidos · datos al {3}',sold.toLocaleString(LOC),(sellableCount()*nGames).toLocaleString(LOC),nGames,meta.asof):T('{0} de {1} asientos · datos al {2}',sold.toLocaleString(LOC),sellableCount().toLocaleString(LOC),meta.asof);
 }
@@ -347,9 +350,9 @@ const ftime=d=>d?d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}):''
 const nice=t=>(t&&(t===t.toUpperCase()||t===t.toLowerCase()))?t.toLowerCase().replace(/(^|[\s'’-])\S/g,c=>c.toUpperCase()):(t||'');
 let seatIdx=new Map();
 let nGames=1;
-function seatRows(rows){
+function seatRows(rows,blocked){
   const by=new Map();
-  for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null||unavailable.has(i))continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
+  for(const r of rows){ const i=seatIdx.get((r.seat_old||'').trim()); if(i==null||blocked.has(i))continue; (by.get(i)||by.set(i,[]).get(i)).push(r); }
   for(const v of by.values()) v.sort((a,b)=>(pdate(a.buy_date)||0)-(pdate(b.buy_date)||0));
   return by;
 }
@@ -357,7 +360,8 @@ function rowInfo(v){ const r=v[v.length-1];
   const holder=[r.user_name,r.user_last_name].filter(Boolean).join(' ').trim(), buyer=[r.name,r.last_name].filter(Boolean).join(' ').trim();
   return {r,name:nice(holder||buyer),fromBuyer:!holder&&!!buyer,val:Math.round((+r.comercial_value||0)*100)/100,bd:pdate(r.buy_date),n:v.length}; }
 function build(list){
-  nGames=list.length; const per=list.map(x=>seatRows(x.rows)); const out=new Array(seats.length).fill(null); let last=null; const zacc={};
+  nGames=list.length;
+  const per=list.map(x=>seatRows(x.rows,x.blocked)); const out=new Array(seats.length).fill(null); let last=null; const zacc={};
   for(let i=0;i<seats.length;i++){
     const infos=per.map(m=>m.has(i)?rowInfo(m.get(i)):null), got=infos.filter(Boolean); if(!got.length) continue;
     for(const f of got){ if(f.bd&&(!last||f.bd>last))last=f.bd; if(f.val>0){const a=zacc[seats[i][5]]||(zacc[seats[i][5]]=[0,0]); a[0]+=f.val; a[1]++;} }
@@ -365,17 +369,28 @@ function build(list){
     if(nGames===1){ out[i]=[L.name,L.r.sell||'',L.r.discount_type||'',L.val,fdate(L.bd),L.n,L.r.giveawaytype||'',L.fromBuyer]; continue; }
     const uniq=a=>[...new Set(a.filter(Boolean))], total=got.reduce((t,f)=>t+f.val,0), names=uniq(got.map(f=>f.name));
     out[i]=[names.length===1?names[0]:T('{0} personas',names.length), L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', L.fromBuyer,
-            uniq(got.map(f=>f.r.sell)), nGames-got.length, {sold:got.length,total:Math.round(total*100)/100,names,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
+            uniq(got.map(f=>f.r.sell)), list.filter(x=>!x.blocked.has(i)).length-got.length, {sold:got.length,total:Math.round(total*100)/100,names,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
   }
   return {occ:out,last,zacc};
 }
 function applyGames(list){
+  capacityForSelection=0; unavailable.clear();
+  noRecords=list.some(x=>x.capacity?.occupied===null);
+  for(const x of list){
+    capacityForSelection+=x.capacity?.sellable??seats.length;
+    x.blocked=new Map();
+    for(const seat of x.capacity?.blocked??[]){
+      const i=seatIdx.get(seat.seat_label);
+      if(i!==undefined)x.blocked.set(i,seat.motivo);
+    }
+  }
+  for(const [i,reason] of list[0].blocked)if(list.every(x=>x.blocked.has(i)))unavailable.set(i,reason);
   const b=build(list); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
   const tot={},vals=[];
   if(unavailable.size) tot[PRESS]=unavailable.size;
-  occ.forEach((o,i)=>{ if(unavailable.has(i))return; if(!o){tot.Libre=(tot.Libre||0)+nGames; return;}
-    if(o[10]){ sold+=o[10].sold; tot.Libre=(tot.Libre||0)+o[9]; for(const x of o[10].sells) tot[x]=(tot[x]||0)+1; }
-    else { sold++; tot[o[1]||'Sin sell']=(tot[o[1]||'Sin sell']||0)+1; }
+  occ.forEach((o,i)=>{ if(unavailable.has(i))return; if(!o){if(noRecords)return;tot.Libre=(tot.Libre||0)+list.filter(x=>!x.blocked.has(i)).length; return;}
+    if(o[10]){ tot.Libre=(tot.Libre||0)+o[9]; for(const x of o[10].sells) tot[x]=(tot[x]||0)+1; }
+    else { tot[o[1]||'Sin sell']=(tot[o[1]||'Sin sell']||0)+1; }
     if(o[3]>0) vals.push(o[3]); });
   for(const z in b.zacc) avg[z]=Math.round(b.zacc[z][0]/b.zacc[z][1]*100)/100;
   vals.sort((a,c)=>a-c); vmin=vals[Math.floor(vals.length*0.02)]||0; vmax=vals[Math.floor(vals.length*0.97)]||1;
@@ -387,7 +402,10 @@ function applyGames(list){
    if(comps.length===1&&(comps[0]==='LBA'||comps[0]==='BCL')) setCrest('comp',comps[0]==='BCL'?'bcl-light.png':'/report-logos/lba.svg',comps[0]); else c.hidden=true;}
   setCrest('opp',nGames===1&&TEAM_LOGOS[list[0].g.gm]?'/report-logos/'+TEAM_LOGOS[list[0].g.gm]:null,nGames===1?list[0].g.gm:'');
   document.getElementById('scalelabel').textContent=nGames>1?'valor medio por partido':'valor por partido';
-  const pct=Math.round(sold/(sellableCount()*nGames)*100); document.getElementById('pct').textContent=pct+'%'; document.getElementById('fill').style.width=pct+'%';
+  // One authoritative count even if the detail cache is a few seconds older.
+  sold=list.reduce((n,x)=>n+(x.capacity ? x.capacity.occupied??0 : seatRows(x.rows,x.blocked).size),0);
+  const pct=capacityForSelection&&!noRecords?Math.round(sold/capacityForSelection*100):0;
+  document.getElementById('pct').textContent=noRecords||!capacityForSelection?'—':pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
   document.getElementById('grad').style.background=`linear-gradient(90deg,${[0,.33,.66,1].map(ramp).join(',')})`;
   const lg=document.getElementById('legend'); lg.querySelectorAll('.chip').forEach(c=>c.remove());
@@ -400,22 +418,25 @@ function applyGames(list){
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
   showTip(-1); count(); fit();
 }
-const keyOf=g=>g.season+'|'+g.gm;
+const isoDay=g=>{const d=pdate(g.date);return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:''};
+const keyOf=g=>g.season+'|'+g.gm+'|'+isoDay(g);
+let loadId=0;
 let allGames=[],selection=[];
 function load(gs){
   if(!gs.length){document.getElementById('count').textContent=T('Sin partidos para esta selección');return;}
   document.getElementById('count').textContent=T('cargando…');
-  Promise.all(gs.map(g=>api(`/api/ticketing/seats?season=${encodeURIComponent(g.season)}&gm=${encodeURIComponent(g.gm)}`).then(rows=>({g,rows}))))
-    .then(applyGames)
-    .catch(()=>{document.getElementById('count').textContent=T('No se pudieron cargar las ventas');});
+  const id=++loadId;
+  Promise.all(gs.map(async g=>{
+    const day=isoDay(g);
+    const capacity=g.season==='26-27'?await api(`/api/seat-capacity?game=${encodeURIComponent(g.gm)}&date=${day}`):null;
+    const rows=capacity?.occupied===null?[]:await api(`/api/ticketing/seats?season=${encodeURIComponent(g.season)}&gm=${encodeURIComponent(g.gm)}`);
+    return {g,capacity,rows:capacity?rows.filter(row=>isoDay({date:row.Gm_Date_time})===day):rows};
+  })).then(list=>{if(id===loadId)applyGames(list);})
+    .catch(()=>{if(id===loadId){document.getElementById('count').textContent=T('No se pudieron cargar las ventas');document.getElementById('pct').textContent='—';}});
 }
 const wanted=params.getAll('g').map(x=>{const k=x.indexOf('|');return k>0?{season:x.slice(0,k),gm:x.slice(k+1)}:null;}).filter(Boolean);
 const seasons=[...new Set([SEASON,...wanted.map(w=>w.season)])];
-Promise.all([api('seats.json'),api('nonsellable.json'),...seasons.map(se=>api(`/api/ticketing/seat-games?season=${encodeURIComponent(se)}`).then(l=>l.map(g=>({...g,season:g.season||se}))))]).then(([data,registry,...lists])=>{
-  // Historical maps retain their original geometry and denominator.
-  const blocked=new Set(SEASON===registry.season?registry.labels:[]);
-  data.forEach((s,i)=>{if(blocked.has(crmName(s)))unavailable.add(i);});
-  if(unavailable.size!==blocked.size)throw new Error('Unknown non-sellable seat');
+Promise.all([api('seats.json'),seasons.includes('26-27')?api('/api/seat-capacity?season=26-27'):[],...seasons.map(se=>api(`/api/ticketing/seat-games?season=${encodeURIComponent(se)}`).then(l=>l.map(g=>({...g,season:g.season||se}))))]).then(([data,registry,...lists])=>{
   seats=data; occ=new Array(seats.length).fill(null); cols=occ.map(colorOf);
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   data.forEach((s,i)=>{
@@ -425,8 +446,12 @@ Promise.all([api('seats.json'),api('nonsellable.json'),...seasons.map(se=>api(`/
   });
   bounds=[x0,y0,x1,y1];
   allGames=lists.flat().filter(g=>g.gm).sort((a,b)=>(pdate(a.date)||0)-(pdate(b.date)||0));
+  for(const fixture of registry) if(!allGames.some(g=>g.season===fixture.season&&isoDay(g)===fixture.date&&g.gm===fixture.gm)){
+    allGames.push({season:fixture.season,gm:fixture.gm,date:fixture.date.split('-').reverse().join('/')});
+  }
+  allGames.sort((a,b)=>(pdate(a.date)||0)-(pdate(b.date)||0));
   const byKey=new Map(allGames.map(g=>[keyOf(g),g]));
-  selection=wanted.map(w=>byKey.get(keyOf(w))||allGames.find(g=>g.season===w.season&&g.gm.toLowerCase()===w.gm.toLowerCase())).filter(Boolean);
+  selection=wanted.map(w=>allGames.find(g=>g.season===w.season&&g.gm.toLowerCase()===w.gm.toLowerCase()&&(!params.get('date')||isoDay(g)===params.get('date')))).filter(Boolean);
   const sel=document.getElementById('game'); sel.replaceChildren();
   if(selection.length>1){const o=document.createElement('option'); o.value='__sel'; o.textContent=T('Selección · {0} partidos',selection.length); sel.append(o);}
   for(const g of allGames.filter(g=>g.season===SEASON||selection.includes(g))){const o=document.createElement('option'); o.value=keyOf(g); const d=pdate(g.date); o.textContent=`${matchName(g.gm)} · ${d?fdate(d):''}`; sel.append(o);}
@@ -436,6 +461,9 @@ Promise.all([api('seats.json'),api('nonsellable.json'),...seasons.map(se=>api(`/
   const start=selection.length?selection:(next?[next]:[]);
   sel.value=selection.length>1?'__sel':(start[0]?keyOf(start[0]):'');
   load(start);
+  if(SEASON==='26-27')window.setInterval(()=>{
+    if(!document.hidden)load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean));
+  },600000);
   sel.addEventListener('change',()=>{ load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean)); });
 }).catch(()=>{document.getElementById('count').textContent=T('No se pudieron cargar los datos');});
 </script>

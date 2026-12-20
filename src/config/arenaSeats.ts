@@ -1,38 +1,93 @@
-import geometry from '../../public/seatmap/seats.json';
-import exclusions from '../../public/seatmap/nonsellable.json';
-import { TicketZone } from '../types';
+import type { GameData } from '../types';
+import { SalesChannel, TicketZone } from '../types';
+import { fixtureDay } from '../utils/fixtureEligibility';
 
-// Luis maintains the explicit labels in nonsellable.json, also read by the iframe.
-export const nonSellableSeats: ReadonlySet<string> = new Set(exclusions.labels);
-const zones = new Map<string, TicketZone>([
-  ['Trib G', TicketZone.TRIB_G], ['Trib S', TicketZone.TRIB_S],
-  ['Par O', TicketZone.PAR_O], ['Par E', TicketZone.PAR_E], ['Par Ex', TicketZone.PAR_EX],
-  ['Courtside', TicketZone.COURTSIDE], ['Gall G', TicketZone.GALL_G], ['Gall S', TicketZone.GALL_S],
-  ['Curva', TicketZone.CURVA], ['Ospiti', TicketZone.OSPITI], ['Skyboxes', TicketZone.SKYBOX],
+export const zoneNames = new Map<string, string>([
+  ['Trib G', TicketZone.TRIB_G],
+  ['Trib S', TicketZone.TRIB_S],
+  ['Par O', TicketZone.PAR_O],
+  ['Par E', TicketZone.PAR_E],
+  ['Par Ex', TicketZone.PAR_EX],
+  ['Courtside', TicketZone.COURTSIDE],
+  ['Gall G', TicketZone.GALL_G],
+  ['Gall S', TicketZone.GALL_S],
+  ['Curva', TicketZone.CURVA],
+  ['Ospiti', TicketZone.OSPITI],
+  ['Skyboxes', TicketZone.SKYBOX],
+  ['Stampa', 'Stampa'],
 ]);
-
-export function seatLabel([, , sector, row, number]: (string | number)[]) {
-  const prefix = /^SKYBOX|^DIVANETTI/.test(String(sector)) ? 'Settore ' : '';
-  return `${prefix}${sector}${row ? ` Fila ${row}` : ''} Posto ${number}`;
+export interface ZoneCapacity {
+  name: string;
+  total: number;
+  nonSellable: number;
+  sellable: number;
+  reasons: Record<string, number>;
+  occupied: number;
+  channels: Record<string, number>;
 }
-
-function zoneCapacities() {
-  const totals = Object.fromEntries(Object.values(TicketZone).map(zone => [zone, 0])) as Record<TicketZone, number>;
-  const seen = new Set<string>();
-  for (const seat of geometry) {
-    const label = seatLabel(seat);
-    if (seen.has(label)) throw new Error(`Duplicate arena seat: ${label}`);
-    seen.add(label);
-    if (nonSellableSeats.has(label)) continue;
-    const zone = zones.get(String(seat[5]));
-    if (!zone) throw new Error(`Unmapped sellable zone: ${seat[5]} (${label})`);
-    totals[zone]++;
-  }
-  for (const label of nonSellableSeats) {
-    if (!seen.has(label)) throw new Error(`Unknown non-sellable seat: ${label}`);
-  }
-  return totals;
+export interface SeatCapacity {
+  gm: string;
+  date: string;
+  season: string;
+  total: number;
+  sellable: number;
+  occupied: number | null;
+  zones: Record<string, ZoneCapacity>;
+  nonSellable: number;
+  blocked: { seat_label: string; zone: string; motivo: string }[];
 }
-
-export const sellableByZone = zoneCapacities();
-export const sellableCapacity = Object.values(sellableByZone).reduce((sum, n) => sum + n, 0);
+export const fixtureKey = (gm: string, date: string) => `${date}|${gm.trim().toLowerCase()}`;
+export const byFixture = (list: SeatCapacity[]) => new Map(list.map((c) => [fixtureKey(c.gm, c.date), c]));
+export function withCapacity(game: GameData, lookup: Map<string, SeatCapacity>): GameData {
+  if (!/^26[-/]27$/.test(game.season)) return game;
+  const snapshot = lookup.get(fixtureKey(game.opponent, fixtureDay(game.date)));
+  if (!snapshot) return { ...game, capacity: 0, zoneCapacities: {}, occupied: null, capacityMissing: true };
+  const zones = Object.values(snapshot.zones);
+  return {
+    ...game,
+    capacity: snapshot.sellable,
+    zoneCapacities: Object.fromEntries(zones.map((z) => [z.name, z.sellable])),
+    occupied: snapshot.occupied,
+    occupancyZones: zones,
+    occupiedByZone: Object.fromEntries(zones.map((z) => [z.name, z.occupied])),
+  };
+}
+export function occupancySlice(
+  game: GameData,
+  capacities: Record<string, number>,
+  channels: string[],
+  gameday: boolean,
+) {
+  if (!game.occupancyZones || game.occupied == null) return {};
+  const dayChannels = new Set<string>([
+    SalesChannel.TIX,
+    SalesChannel.MP,
+    SalesChannel.VB,
+    SalesChannel.GIVEAWAY,
+  ]);
+  const occupiedByZone: Record<string, number> = {};
+  let occupied = 0;
+  for (const z of game.occupancyZones) {
+    if (!(z.name in capacities)) continue;
+    const count = Object.entries(z.channels).reduce(
+      (sum, [key, n]) =>
+        sum +
+        ((!gameday || dayChannels.has(key)) && (channels.includes('All') || channels.includes(key)) ? n : 0),
+      0,
+    );
+    occupiedByZone[z.name] = count;
+    occupied += count;
+  }
+  return { occupied, occupiedByZone };
+}
+// Undefined = historical attendance-based metric; null = no seat records for this fixture.
+export function occupancyPercent(games: GameData[]) {
+  let numerator = 0,
+    denominator = 0;
+  for (const g of games)
+    if (g.occupied !== null) {
+      numerator += g.occupied ?? g.attendance;
+      denominator += g.capacity;
+    }
+  return denominator ? (numerator / denominator) * 100 : 0;
+}

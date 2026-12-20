@@ -39,7 +39,9 @@ import { MerchandisingView } from './components/MerchandisingView';
 import { VenueOpsDashboard, parseVenueOpsSheetData } from './components/VenueOpsDashboard';
 import { VareseBasketballDashboard, parseVbPnlSheetData } from './components/VareseBasketballDashboard';
 import { BOpsDashboard, parseBopsSheetData } from './components/BOpsDashboard';
-import { CAPACITIES_26_27, TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from './constants';
+import { useSeatCapacity } from './hooks/useSeatCapacity';
+import { occupancyPercent, occupancySlice } from './config/arenaSeats';
+import { TEAM_NAME, GOOGLE_SHEET_CSV_URL, PV_LOGO_URL, getFixedCapacityForSeason, isSeason26_27, FIXED_CORP_25_26, HISTORICAL_TARGET_VB, HISTORICAL_TARGET_BOPS, HISTORICAL_TARGET_VENUE_OPS, HISTORICAL_TARGET_MERCH } from './constants';
 import { GameData, GameDayData, SponsorData, CRMRecord, DashboardStats, SalesChannel, TicketZone, KPIConfig, RevenueModule } from './types';
 import { PieChart as RechartsPie, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { FALLBACK_CSV_CONTENT } from './data/csvData';
@@ -1284,8 +1286,7 @@ service cloud.firestore {
   </div>
 );
 
-// Cached games contain computed zone capacities; invalidate them when Luis changes the registry.
-const ticketingCacheKey = `ticketing-26-27-${Object.values(CAPACITIES_26_27).join('-')}`;
+const ticketingCacheKey = 'ticketing-raw-26-27';
 
 const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ onBackToLanding, onHome }) => {
   const { theme, toggleTheme } = useTheme();
@@ -1325,7 +1326,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [showReportModal, setShowReportModal] = useState(false);
   
   // Data State
-  const [data, setData] = useState<GameData[]>([]);
+  const [rawTicketing, setData] = useState<GameData[]>([]);
+  const { data, failed: capacityFailed, loading: capacityLoading } = useSeatCapacity(rawTicketing);
   const [showTicketingReport, setShowTicketingReport] = useState(false);
   const [showGameDayReport, setShowGameDayReport] = useState(false);
   const [showMonthlyReport, setShowMonthlyReport] = useState(false);
@@ -2238,9 +2240,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       
       return {
         ...game,
+        ...occupancySlice(game, filteredZoneCapacities, selectedChannels, false),
         attendance: hasSalesBreakdown ? zoneAttendance : game.attendance,
         totalRevenue: (hasSalesBreakdown || !noZoneFiltering) ? zoneRevenue : game.totalRevenue,
-        capacity: hasSalesBreakdown ? zoneCapacity : game.capacity,
+        capacity: hasSalesBreakdown || game.occupancyZones ? zoneCapacity : game.capacity,
         salesBreakdown: zoneSales,
         zoneCapacities: filteredZoneCapacities
       };
@@ -2252,7 +2255,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       const totalAttendance = totalViewData.reduce((sum, game) => sum + game.attendance, 0);
       const totalCapacity = totalViewData.reduce((sum, game) => sum + game.capacity, 0);
       const avgAttendance = totalViewData.length > 0 ? totalAttendance / totalViewData.length : 0;
-      const occupancyRate = totalCapacity > 0 ? (totalAttendance / totalCapacity) * 100 : 0;
+      const occupancyRate = occupancyPercent(totalViewData);
       
       const totalGiveaways = totalViewData.reduce((sum, game) => {
          const ga = game.salesBreakdown.filter(s => s.channel === SalesChannel.GIVEAWAY || s.channel === SalesChannel.PROTOCOL);
@@ -2303,7 +2306,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           
           Object.keys(filteredZoneCapacities).forEach(z => {
               // Deduct fixed capacity (ABB season tickets)
-              const fixedDeduction = getFixedCapacityForSeason(game.season, z);
+              const fixedDeduction = getFixedCapacityForSeason(game.season, z, filteredZoneCapacities[z]);
               // Calculate game-by-game CORP = Total CORP - Fixed CORP (summer season)
               const totalCorp = totalCorpPerZone[z] || 0;
               const fixedCorp = FIXED_CORP_25_26[z] || 0;
@@ -2322,9 +2325,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       
       return {
         ...game,
+        ...occupancySlice(game, filteredZoneCapacities, selectedChannels, viewMode === 'gameday'),
         attendance: hasSalesBreakdown ? zoneAttendance : game.attendance,
         totalRevenue: (hasSalesBreakdown || !noZoneFiltering) ? zoneRevenue : game.totalRevenue,
-        capacity: hasSalesBreakdown || (viewMode === 'gameday' && isSeason26_27(game.season)) ? zoneCapacity : game.capacity,
+        capacity: hasSalesBreakdown || game.occupancyZones ? zoneCapacity : game.capacity,
         salesBreakdown: zoneSales,
         zoneCapacities: filteredZoneCapacities
       };
@@ -2430,12 +2434,13 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       
       // GameDay capacity = Total - FIXED (ABB + CORP + PROTOCOL presold seats)
       Object.keys(filteredZoneCapacities).forEach(z => {
-          const fixedDeduction = getFixedCapacityForSeason(game.season, z);
+          const fixedDeduction = getFixedCapacityForSeason(game.season, z, filteredZoneCapacities[z]);
           gameDayCapacity += Math.max(0, filteredZoneCapacities[z] - fixedDeduction);
       });
 
       return {
         ...game,
+        ...occupancySlice(game, filteredZoneCapacities, selectedChannels, viewMode === 'gameday'),
         attendance: totalAttendance,           // Total view: all tickets
         attendanceGameDay: gameDayAttendance,  // GameDay view: only game day sales
         totalRevenue: totalRevenue,            // Total view revenue
@@ -2446,7 +2451,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         zoneCapacities: filteredZoneCapacities
       };
     });
-  }, [filteredGames, selectedZones, ignoreOspiti, selectedChannels]);
+  }, [filteredGames, selectedZones, ignoreOspiti, selectedChannels, viewMode]);
 
   const gameDayTicketingRevenue = useMemo(() => {
       return efficiencyData.reduce((sum, game) => sum + game.totalRevenue, 0);
@@ -2608,7 +2613,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     });
     
     const topZone = Object.entries(zoneCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'N/A';
-    const occupancyRate = totalCapacity > 0 ? (totalAttendance / totalCapacity) * 100 : 0;
+    const occupancyRate = occupancyPercent(viewData);
 
     return { totalRevenue, avgAttendance, topPerformingZone: topZone, occupancyRate, giveawayRate };
   }, [viewData]);
@@ -2787,7 +2792,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
           if (targetField === 'opponent') unique.add(d.opponent);
           if (targetField === 'tier') unique.add(String(d.tier));
           if (targetField === 'day') unique.add(getDayName(d.date));
-          if (targetField === 'zone') d.salesBreakdown.forEach(s => unique.add(s.zone));
+          if (targetField === 'zone') {
+              d.salesBreakdown.forEach(s => unique.add(s.zone));
+              d.occupancyZones?.forEach(z => { if (z.sellable) unique.add(z.name); });
+          }
       });
 
       const arr = Array.from(unique);
@@ -3603,6 +3611,13 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     {/* Filter Bar */}
                     <FilterBar />
                     <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
+                    {matchingGames.some(g => g.occupied === null) && (
+                      <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                        {capacityLoading ? t('Loading seat capacity…') : capacityFailed || matchingGames.some(g => g.capacityMissing)
+                          ? t('Seat capacity unavailable. Attendance still includes all tickets.')
+                          : t('Occupancy excludes games without seat records:') + ' ' + matchingGames.filter(g => g.occupied === null).map(g => `${g.opponent} (${g.date})`).join(', ')}
+                      </p>
+                    )}
                     <UpcomingGames ticketing={upcomingGames} module="ticketing" viewMode={viewMode} />
                     
                     {isLoadingData && data.length === 0 ? (
@@ -3613,6 +3628,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     ) : viewData.length === 0 ? (
                         <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
                           {t('No games played yet for these filters. Open an upcoming game above to inspect sales progress.')}
+                          {upcomingGames.length > 0 && <SeatMap season={selectedSeasons[0]} games={matchingGames} crmData={crmData} useNextGame={false} />}
                         </div>
                     ) : (
                         <div className="animate-fade-in space-y-6">
@@ -3687,7 +3703,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                                     </thead>
                                                     <tbody className="divide-y divide-gray-50">
                                                         {sortedGames.map((game) => {
-                                                            const fillRate = game.capacity > 0 ? (game.attendance / game.capacity) * 100 : 0;
+                                                            const fillRate = occupancyPercent([game]);
                                                             const yieldVal = game.attendance > 0 ? game.totalRevenue / game.attendance : 0;
                                                             const revPas = game.capacity > 0 ? game.totalRevenue / game.capacity : 0;
                                                             const revShare = totalSeasonRev > 0 ? (game.totalRevenue / totalSeasonRev) * 100 : 0;
@@ -3698,11 +3714,11 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                                                         <p className="text-[10px] text-gray-400">{game.date}</p>
                                                                     </td>
                                                                     <td className="text-right py-2.5 px-2 font-medium text-gray-700">
-                                                                        {game.attendance.toLocaleString('it-IT')}<span className="text-gray-400">/{game.capacity.toLocaleString('it-IT')}</span>
+                                                                        {game.occupied === null ? '—' : (game.occupied ?? game.attendance).toLocaleString('it-IT')}<span className="text-gray-400">/{game.capacity.toLocaleString('it-IT')}</span>
                                                                     </td>
                                                                     <td className="text-right py-2.5 px-2">
                                                                         <span className={`font-bold ${fillRate >= 85 ? 'text-green-600' : fillRate >= 65 ? 'text-amber-600' : 'text-red-600'}`}>
-                                                                            {fillRate.toFixed(1)}%
+                                                                            {game.occupied === null ? '—' : `${fillRate.toFixed(1)}%`}
                                                                         </span>
                                                                     </td>
                                                                     <td className="text-right py-2.5 px-2 font-bold text-gray-900">
@@ -3725,14 +3741,15 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                                         {(() => {
                                                             const totAtt = viewData.reduce((s, g) => s + g.attendance, 0);
                                                             const totCap = viewData.reduce((s, g) => s + g.capacity, 0);
-                                                            const totFill = totCap > 0 ? (totAtt / totCap) * 100 : 0;
+                                                            const totFill = occupancyPercent(viewData);
+                                                            const totOccupied = viewData.reduce((s,g) => s + (g.occupied === null ? 0 : g.occupied ?? g.attendance), 0);
                                                             const totYield = totAtt > 0 ? totalSeasonRev / totAtt : 0;
                                                             const totRevPas = totCap > 0 ? totalSeasonRev / totCap : 0;
                                                             return (
                                                                 <tr className="text-[11px] font-bold text-gray-800">
                                                                     <td className="py-2.5 px-3 uppercase tracking-wider">{t('Total / Avg')}</td>
-                                                                    <td className="text-right py-2.5 px-2">{totAtt.toLocaleString('it-IT')}<span className="text-gray-400 font-normal">/{totCap.toLocaleString('it-IT')}</span></td>
-                                                                    <td className="text-right py-2.5 px-2">{totFill.toFixed(1)}%</td>
+                                                                    <td className="text-right py-2.5 px-2">{viewData.some(g=>g.occupied !== null) ? totOccupied.toLocaleString('it-IT') : '—'}<span className="text-gray-400 font-normal">/{totCap.toLocaleString('it-IT')}</span></td>
+                                                                    <td className="text-right py-2.5 px-2">{viewData.some(g => g.occupied !== null) ? `${totFill.toFixed(1)}%` : '—'}</td>
                                                                     <td className="text-right py-2.5 px-2">€{(totalSeasonRev / 1000).toFixed(1)}k</td>
                                                                     <td className="text-right py-2.5 px-2">100%</td>
                                                                     <td className="text-right py-2.5 px-2">€{totYield.toFixed(2)}</td>

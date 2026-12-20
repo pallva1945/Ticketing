@@ -20,7 +20,7 @@ export type ReportScope = { kind: 'ytd' } | { kind: 'month'; month: string } | {
 
 export interface GameFigures {
   id: string; season: string; league: string; opponent: string; day: string;
-  revenue: number; attendance: number; paid: number; comps: number; capacity: number;
+  revenue: number; attendance: number; paid: number; comps: number; capacity: number; occupied?: number | null;
   abb: number; corp: number; prot: number; tix: number; tixRevenue: number;
   mp: number; vb: number; gaFree: number;
   gameday: number; gamedayPaid: number; gamedayRevenue: number;
@@ -45,13 +45,13 @@ export function gameFigures(g: GameData): GameFigures {
   const abb = qty(SalesChannel.ABB); const corp = qty(SalesChannel.CORP); const prot = qty(SalesChannel.PROTOCOL);
   const tix = qty(SalesChannel.TIX); const mp = qty(SalesChannel.MP); const vb = qty(SalesChannel.VB);
   const gaFree = g.ticketTypeBreakdown?.giveawayGameDay ?? qty(SalesChannel.GIVEAWAY);
-  const fixedSeats = sumBy(Object.keys(g.zoneCapacities || {}), zone => getFixedCapacityForSeason(g.season, zone));
+  const fixedSeats = sumBy(Object.keys(g.zoneCapacities || {}), zone => getFixedCapacityForSeason(g.season, zone, g.zoneCapacities[zone]));
   const corpFix = Math.min(corp, Math.max(0, fixedSeats - abb - prot));
   const fullShare = paid > 0 ? Math.min(1, (g.ticketTypeBreakdown?.full ?? 0) / paid) : 0;
   const fullTix = Math.round(tix * fullShare);
   return {
     id: g.id, season: g.season, league: g.league, opponent: g.opponent, day: fixtureDay(g.date),
-    revenue: g.totalRevenue, attendance: g.attendance, paid, comps, capacity: g.capacity,
+    revenue: g.totalRevenue, attendance: g.attendance, paid, comps, capacity: g.capacity, occupied: g.occupied,
     abb, corp, prot, tix, tixRevenue: eur(SalesChannel.TIX), mp, vb, gaFree,
     gameday: tix + mp + vb + gaFree, gamedayPaid: tix + mp + vb,
     gamedayRevenue: eur(SalesChannel.TIX) + eur(SalesChannel.MP) + eur(SalesChannel.VB),
@@ -213,7 +213,8 @@ export function buildTicketingReport(input: ReportInput): TicketingReport {
       league, goal, homeGames: inPlay.length ? sumBy(inPlay, p => p.home_games) : null,
       ifQualify: Math.round(sumBy(phases.filter(p => p.contingent), p => p.goal) * PHASE_GOAL_SHARE.ticketing),
       played: games.length, collected: agg.revenueTotal, avg: agg.revenue, attendance: agg.attendance,
-      capacityShare: ratio(agg.attendanceTotal, sumBy(games, g => g.capacity)), price: agg.price,
+      capacityShare: ratio(sumBy(games, g => g.occupied === null ? 0 : g.occupied ?? g.attendance),
+        sumBy(games, g => g.occupied === null ? 0 : g.capacity)), price: agg.price,
       vsPrevious: goal !== null && prevTotal > 0 ? goal / prevTotal - 1 : null,
       games: games.map(g => ({ opponent: g.opponent, day: g.day })),
     };

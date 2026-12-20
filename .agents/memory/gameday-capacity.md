@@ -8,6 +8,7 @@ For the 26/27 season, the user supplied zone-level GameDay capacities as **avail
 **Why:** The user explicitly clarified “Esta es la GameDay capacity” when supplying the figures after reviewing the previous approach, which had reused 25/26 fixed seats and sometimes deducted additional corporate seats.
 
 **How to apply:** When modifying 26/27 occupancy, comparisons, forecasts, or availability, treat those inputs as the intended GameDay denominators and avoid double deductions. Ask for fresh user-supplied numbers before changing that business meaning.
-Luis treats “all the arena minus the zona stampa” as provisional for 2026/27 Total, pending his revised seat list. Do not infer exclusions from a sector name or historical STM sales.
 
-**Why:** TRIBUNA STAMPA spans both press and sellable Silver seats. The separate GameDay allocation is intentionally preserved even where a zone exceeds the physical sellable count; ask Luis before revising allocations.
+Luis superseded the provisional 26/27 Total seat list: the Seat Rules tab alone controls whether a seat can be sold, including Stampa. Keep GameDay allocations independent even if a zone exceeds its sellable count.
+
+**Why:** Luis expects game-specific closures and reopenings without a code change. A sector can span more than one dashboard zone.

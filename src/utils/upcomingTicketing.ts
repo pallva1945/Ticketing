@@ -1,4 +1,5 @@
 import { SalesChannel, type GameData } from '../types';
+import { occupancySlice } from '../config/arenaSeats';
 import { FIXED_CORP_25_26, getFixedCapacityForSeason, isSeason26_27 } from '../constants';
 
 export type TicketingViewMode = 'total' | 'gameday';
@@ -60,9 +61,10 @@ export function upcomingTicketingSummary(game: GameData, viewMode: TicketingView
       const corp = game.salesBreakdown.filter(sale => sale.zone === zone && sale.channel === SalesChannel.CORP)
         .reduce((total, sale) => total + sale.quantity, 0);
       const additionalCorp = isSeason26_27(game.season) ? 0 : Math.max(0, corp - (FIXED_CORP_25_26[zone] || 0));
-      return sum + Math.max(0, zoneCapacity - getFixedCapacityForSeason(game.season, zone) - additionalCorp);
+      return sum + Math.max(0, zoneCapacity - getFixedCapacityForSeason(game.season, zone, zoneCapacity) - additionalCorp);
     }, 0);
   }
 
-  return { channels, rows: [...byZone.values()], revenue, quantity, capacity, hasBreakdown };
+  const occupied = game.occupied === null ? null : occupancySlice(game, game.zoneCapacities, ['All'], viewMode === 'gameday').occupied ?? quantity;
+  return { channels, occupied, rows: [...byZone.values()], revenue, quantity, capacity, hasBreakdown };
 }

@@ -28,7 +28,7 @@ const compareGame = (game: GameData, viewMode: 'total' | 'gameday'): GameData =>
     ? game.salesBreakdown.filter(s => [SalesChannel.TIX, SalesChannel.MP, SalesChannel.VB, SalesChannel.GIVEAWAY].includes(s.channel))
     : game.salesBreakdown;
   const zoneCapacities = Object.fromEntries(Object.entries(game.zoneCapacities || {}).map(([zone, capacity]) =>
-    [zone, viewMode === 'gameday' ? Math.max(0, capacity - getFixedCapacityForSeason(game.season, zone)) : capacity]));
+    [zone, viewMode === 'gameday' ? Math.max(0, capacity - getFixedCapacityForSeason(game.season, zone, capacity)) : capacity]));
   return {
     ...game, salesBreakdown: sales,
     totalRevenue: hasBreakdown ? sales.reduce((sum, item) => sum + item.revenue, 0) : viewMode === 'total' ? game.totalRevenue : 0,
