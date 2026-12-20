@@ -70,3 +70,17 @@ mtime_ms = 1797751311979
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/30c82cc3-b804-4a37-9750-b76db1dd0074/893078c9-2d94-421e-8607-adb27ab7ab21"
 storage_version_token = "1797751326611361"
 content_type = "image/png"
+
+[[outputs]]
+id = "fjgAaFio8NjMqUqq7s70Q"
+uri = "file://generated-artifacts/joins.png"
+type = "image"
+title = "Tribuna and Stampa — alignment comparison"
+description = "Previous geometry on the left, updated preview on the right. Top: lower Tribuna curve. Bottom: Stampa and Tribuna Silver."
+logical_id = "046b1fb2-4b9c-4a8f-b622-d4e50624e84d"
+content_hash = "sha256:113bec524646e673fbbc3f4632c626f39aa2bad029bdac463f11463deefeb0af"
+size = 980834
+mtime_ms = 1797751510737
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/046b1fb2-4b9c-4a8f-b622-d4e50624e84d/92d1bea5-d92f-4c7a-bc6b-ca994bbc87bc"
+storage_version_token = "1797751525100527"
+content_type = "image/png"
