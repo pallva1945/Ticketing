@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Calculator, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
+import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
 import { useTheme } from './contexts/ThemeContext';
 import { useLanguage } from './contexts/LanguageContext';
 import { useAuth } from './contexts/AuthContext';
@@ -9,7 +9,6 @@ import { ZoneTable } from './components/ZoneTable';
 import { SeatMap } from './components/SeatMap';
 import { ChatInterface, AIAvatar } from './components/ChatInterface';
 import { ComparisonView } from './components/ComparisonView';
-import { Simulator } from './components/Simulator';
 import { MultiSelect } from './components/MultiSelect';
 import { PacingWidget } from './components/PacingWidget';
 import { CorpPhaseGoals } from './components/CorpPhaseGoals';
@@ -1304,12 +1303,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   useEffect(() => {
     localStorage.setItem('activeModule', activeModule);
   }, [activeModule]);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'comparison' | 'simulator'>(() => {
-    const saved = localStorage.getItem('activeTab');
-    // A saved 'crm' (the CRM moved to #crm) falls back to the default tab.
-    const validTabs = ['dashboard', 'comparison', 'simulator'];
-    return validTabs.includes(saved || '') ? (saved as 'dashboard' | 'comparison' | 'simulator') : 'dashboard';
-  });
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'comparison'>(() =>
+    localStorage.getItem('activeTab') === 'comparison' ? 'comparison' : 'dashboard'
+  );
   const [showAIAdvisor, setShowAIAdvisor] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | undefined>(undefined);
   const [executiveAIContext, setExecutiveAIContext] = useState('');
@@ -1396,7 +1392,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [showRulesError, setShowRulesError] = useState(false);
   
   // View Mode
-  const [viewMode, setViewMode] = useState<'total' | 'gameday'>('gameday');
+  const [viewMode, setViewMode] = useState<'total' | 'gameday'>('total');
   const [gameDayIncludeTicketing, setGameDayIncludeTicketing] = useState(false);
   const [gameDayTab, setGameDayTab] = useState<'dashboard' | 'comparison' | 'fb'>(() => {
     const tab = localStorage.getItem('gameday-active-tab');
@@ -3220,9 +3216,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                             <button onClick={() => { setActiveTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'comparison' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                                 <ArrowLeftRight size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Comparison')}</span>
                             </button>
-                    <button onClick={() => { setActiveTab('simulator'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'simulator' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
-                        <Calculator size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Simulator')}</span>
-                    </button>
                     <button onClick={() => { setShowTicketingReport(true); setIsMobileMenuOpen(false); }} disabled={data.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
                         <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
                     </button>
@@ -3876,12 +3869,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 {activeTab === 'comparison' && (
                     <div className="pt-6">
                         <ComparisonView fullData={data} scheduleData={gameDayData} options={{ seasons: allSeasons, leagues: allLeagues, opponents: allOpponents, tiers: allTiers, zones: allZones }} viewMode={viewMode} />
-                    </div>
-                )}
-
-                {activeTab === 'simulator' && (
-                    <div className="pt-6">
-                        <Simulator data={totalViewData} />
                     </div>
                 )}
 
