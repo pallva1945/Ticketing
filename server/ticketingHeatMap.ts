@@ -5,7 +5,7 @@ import { romeDay } from '../src/utils/fixtureEligibility';
 import { seatCapacity } from './seatCapacity';
 
 interface RegistryRow { seat_label: string; zone: string; fascia: string }
-interface Sale { gm: string; day: string; label: string; revenue: number; paid: boolean }
+interface Sale { gm: string; day: string; label: string; revenue: number; paid: boolean; tickets: number; ga: number }
 
 // Keys come from the selected home fixtures, not opponent names alone (repeat opponents).
 export async function ticketingHeatMap(keys: string[]) {
@@ -21,11 +21,12 @@ export async function ticketingHeatMap(keys: string[]) {
       WITH tickets AS (
         SELECT TRIM(gm) AS gm,
           CAST(PARSE_DATE('%d/%m/%Y', SPLIT(TRIM(Gm_Date_time),' ')[OFFSET(0)]) AS STRING) AS day,
-          TRIM(seat_old) AS label, comercial_value
+          TRIM(seat_old) AS label, comercial_value, quantity, sell
         FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
         WHERE season='26-27' AND gm IS NOT NULL AND seat_old IS NOT NULL
       )
-      SELECT gm,day,label,SUM(comercial_value) AS revenue,LOGICAL_OR(comercial_value>0) AS paid
+      SELECT gm,day,label,SUM(comercial_value) AS revenue,LOGICAL_OR(comercial_value>0) AS paid,
+        SUM(quantity) AS tickets, SUM(IF(UPPER(TRIM(sell))='GIVEAWAY', quantity, 0)) AS ga
       FROM tickets WHERE CONCAT(day,'|',LOWER(gm)) IN UNNEST(@keys)
       GROUP BY gm,day,label` }),
   ]);
@@ -36,7 +37,7 @@ export async function ticketingHeatMap(keys: string[]) {
     perGame.get(key)!.set(row.label,row);
   }
   const seats = (registry as RegistryRow[]).map(({seat_label,zone,fascia}) => ({
-    label: seat_label, zone, fascia, available: 0, filled: 0, revenue: 0, paid: false,
+    label: seat_label, zone, fascia, available: 0, filled: 0, revenue: 0, paid: false, tickets: 0, ga: 0,
   }));
   for (const game of selected) {
     const blocked = new Set(game.blocked.map(b => b.seat_label));
@@ -51,6 +52,9 @@ export async function ticketingHeatMap(keys: string[]) {
       filled++;
       seat.filled++;
       seat.revenue += Number(ticket.revenue);
+      // Occupancy counts each seat once per game; ticket and GA volumes count issued tickets.
+      seat.tickets += Number(ticket.tickets);
+      seat.ga += Number(ticket.ga);
       seat.paid ||= ticket.paid;
     }
     if (available !== game.sellable || filled !== game.occupied)

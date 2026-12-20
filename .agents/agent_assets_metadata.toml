@@ -168,3 +168,31 @@ mtime_ms = 1797754942208
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/88e33983-4b79-4f3f-bef9-5dab1f48ff93/a29ca8a9-076f-4bf2-8980-266511b9d761"
 storage_version_token = "1797754957557901"
 content_type = "text/html"
+
+[[outputs]]
+id = "4cKqTTokXMj74HgjN4YhV"
+uri = "file://generated-artifacts/Ticketing-GA-YTD.png"
+type = "image"
+title = "Page 3 · YTD by zone and tier"
+description = "Eight home games, with ticket counts, giveaways, GA share and total revenue."
+logical_id = "9f48bb5d-6bf2-44cd-9bf7-f0994fd44dad"
+content_hash = "sha256:2bc3441d7c457657004fd9616290ad48112e5ddb3bb9c73d0b4f1a7308cd9284"
+size = 673412
+mtime_ms = 1797755242217
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/9f48bb5d-6bf2-44cd-9bf7-f0994fd44dad/aec80d7f-0b3b-4c41-9675-48a8830b492c"
+storage_version_token = "1797755245537670"
+content_type = "image/png"
+
+[[outputs]]
+id = "N59z_gEaPJU6wqMFSE0BA"
+uri = "file://generated-artifacts/ga-ytd.html"
+type = "html"
+title = "Ticketing YTD · full report"
+description = "Print-ready three-page report with the expanded tables."
+logical_id = "cf92a115-745c-4bd7-ad35-abe5fcd9a4ac"
+content_hash = "sha256:6578026a305d89742d6b8426f3ba682fe07be78d6c311419e33377487776174c"
+size = 1166728
+mtime_ms = 1797755223112
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/cf92a115-745c-4bd7-ad35-abe5fcd9a4ac/1901bbff-14a7-45f7-9de1-00988f67dff3"
+storage_version_token = "1797755245974551"
+content_type = "text/html"

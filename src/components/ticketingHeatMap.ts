@@ -5,6 +5,7 @@ import { card, e2, esc, footer, header, it, n0, p1 } from './boardReportKit';
 type Geometry = [number, number, string, string, string, string];
 interface Seat {
   label: string; zone: string; fascia: string; available: number; filled: number; revenue: number; paid: boolean;
+  tickets: number; ga: number;
 }
 interface Point extends Seat { x: number; y: number }
 export interface HeatMap { points: Point[]; crest: string }
@@ -15,7 +16,7 @@ export function joinSeats(geometry: Geometry[], seats: Seat[], crest: string): H
     const label = (/^SKYBOX|^DIVANETTI/.test(sector) ? 'Settore ' : '') + sector +
       (row ? ` Fila ${row}` : '') + ` Posto ${number}`;
     const seat = registry.get(label);
-    if (!seat || !seat.fascia || !Number.isFinite(seat.revenue)) throw new Error('Invalid seat data');
+    if (!seat || !seat.fascia || ![seat.revenue,seat.tickets,seat.ga].every(Number.isFinite)) throw new Error('Invalid seat data');
     registry.delete(label);
     return { ...seat, x, y };
   });
@@ -98,17 +99,25 @@ function totals(seats: Point[]) {
   const slots = seats.reduce((n,s)=>n+s.available,0);
   const filled = seats.reduce((n,s)=>n+s.filled,0);
   const revenue = seats.reduce((n,s)=>n+s.revenue,0);
-  return {slots, filled, occupancy: slots ? filled/slots : null, revpas: slots ? revenue/slots : null};
+  const tickets = seats.reduce((n,s)=>n+s.tickets,0);
+  const ga = seats.reduce((n,s)=>n+s.ga,0);
+  return {slots, filled, revenue, tickets, ga, occupancy: slots ? filled/slots : null, revpas: slots ? revenue/slots : null};
 }
 function breakdown(seats: Point[], games: number, by: 'zone'|'fascia') {
   const labels = by === 'zone' ? ['Par O','Par Ex','Par E','Trib G','Trib S','Gall G','Gall S','Curva','Courtside','Ospiti','Skyboxes'] : ['Premium','Select','Standard','Popular'];
   const rows = labels.map(name=>({name,...totals(seats.filter(s=>s[by]===name))}));
   if (by==='zone') rows.sort((a,b)=>(b.occupancy??-1)-(a.occupancy??-1));
-  return `<section><h3>${by==='zone'?'Per zona':'Per fascia'}<small>Media per gara</small></h3>
-    <table class="t"><thead><tr><th>${by==='zone'?'Zona':'Fascia'}</th><th>Posti vendibili</th><th colspan="2">Occupazione</th><th>Ricavo per posto</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td class="cv">${r.name}</td><td>${it(r.slots/games,r.slots%games ? 1 : 0)}</td>
-      <td style="width:36%"><div class="bar" style="height:3px"><div class="fill" style="width:${100*(r.occupancy??0)}%"></div></div></td>
-      <td>${p1(r.occupancy)}</td><td>${e2(r.revpas)}</td></tr>`).join('')}</tbody></table></section>`;
+  const row = (r: ReturnType<typeof totals> & {name: string}, total = false) => `
+    <tr${total ? ' class="b" style="background:#f4f4f4"' : ''}>
+      <td class="cv">${r.name}</td><td>${it(r.slots/games,r.slots%games ? 1 : 0)}</td>
+      <td style="width:19%"><div class="bar" style="height:3px"><div class="fill" style="width:${100*(r.occupancy??0)}%"></div></div></td>
+      <td>${p1(r.occupancy)}</td><td>${n0(r.tickets)}</td><td>${n0(r.ga)}</td>
+      <td>${p1(r.tickets ? r.ga/r.tickets : null)}</td><td class="cv">${e2(r.revenue)}</td><td>${e2(r.revpas)}</td>
+    </tr>`;
+  return `<section><h3>${by==='zone'?'Per zona':'Per fascia'}<small>Posti e ricavo per posto: media per gara · Biglietti, GA e ricavi: totale periodo</small></h3>
+    <table class="t"><thead><tr><th>${by==='zone'?'Zona':'Fascia'}</th><th>Posti vendibili</th><th colspan="2">Occupazione</th>
+      <th>Biglietti</th><th>GA</th><th>GA %</th><th>Ricavo totale</th><th>Ricavo per posto</th></tr></thead>
+    <tbody>${rows.map(r=>row(r)).join('')}${row({name:'Totale',...totals(seats)},true)}</tbody></table></section>`;
 }
 
 export function heatPage(r: TicketingReport, data: HeatMap) {
@@ -129,6 +138,7 @@ export function heatPage(r: TicketingReport, data: HeatMap) {
     <div class="row2">${arena(data,games,false,cap)}${arena(data,games,true,cap)}</div>
     <div style="text-align:center;color:#555"><i class="sq" style="border:1px solid #818995;border-radius:50%"></i>Tribuna stampa, non in vendita</div>
     ${breakdown(seats,games,'zone')}${breakdown(seats,games,'fascia')}
+    <p class="fine">GA = biglietti Giveaway, escluso Protocol. GA % = GA / biglietti emessi. Solo biglietti associati a posti vendibili.</p>
     <p class="fine">Fonte: BigQuery CRM_2526 + seat_registry_raw. Omaggi contati come occupati.</p>
     ${footer('Ticketing',r.generatedOn)}</article>`;
 }
