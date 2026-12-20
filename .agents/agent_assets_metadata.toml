@@ -14,3 +14,17 @@ mtime_ms = 1796918520138
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/30382790-fdd2-48c2-877e-abba37993415/bfd7f9cf-266e-4e99-bda7-d19a8c0b00f6"
 storage_version_token = "1796918527630351"
 content_type = "image/png"
+
+[[outputs]]
+id = "Fhf24I5rb_khStKBa1E3B"
+uri = "file://generated-artifacts/seat-alignment.png"
+type = "image"
+title = "Seat map — before and preview"
+description = "Geometry comparison: peach marks the six adjusted blocks, grey marks unchanged seats. These are not ticket values."
+logical_id = "a669de1b-6c95-4b6d-a82f-ceee03227c3d"
+content_hash = "sha256:96998792184c193931b2e83c82eaa2b8378d2866ae5e23e3072de3d0152a2688"
+size = 303985
+mtime_ms = 1797750298204
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/a669de1b-6c95-4b6d-a82f-ceee03227c3d/8add51b9-54d0-43b1-9a99-ae128c5e3154"
+storage_version_token = "1797750306141990"
+content_type = "image/png"
