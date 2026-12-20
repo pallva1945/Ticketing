@@ -28,3 +28,17 @@ mtime_ms = 1797750298204
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/a669de1b-6c95-4b6d-a82f-ceee03227c3d/8add51b9-54d0-43b1-9a99-ae128c5e3154"
 storage_version_token = "1797750306141990"
 content_type = "image/png"
+
+[[outputs]]
+id = "wNntoF2iwN8OGsnm54e9L"
+uri = "file://generated-artifacts/full-ring.png"
+type = "image"
+title = "Arena seating — full ring comparison"
+description = "Previous preview on the left, updated alignment on the right. Colours distinguish seating sections, not sales."
+logical_id = "a858326e-2681-4ab0-aed4-757f97fcb973"
+content_hash = "sha256:76c7404caa66e20e7eb7ff1b25893aeebcbf78e6ff1d1f304a59b1520749e0af"
+size = 1101036
+mtime_ms = 1797750554843
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/a858326e-2681-4ab0-aed4-757f97fcb973/0a51584f-c66c-4419-8b42-052b94db2da7"
+storage_version_token = "1797750562117224"
+content_type = "image/png"
