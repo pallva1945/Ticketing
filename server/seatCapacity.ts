@@ -137,7 +137,7 @@ async function load() {
     getUncachableGoogleSheetClient().then((s) =>
       s.spreadsheets.values.get({
         spreadsheetId: TICKETING_DB_SPREADSHEET_URL.split('/').pop(),
-        range: "'Seat Rules'!A:G",
+        range: "'seat_rules_calc'!A:G",
         valueRenderOption: 'UNFORMATTED_VALUE',
       }),
     ),
