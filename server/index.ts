@@ -18,6 +18,7 @@ import { heatMapHandler } from "./ticketingHeatMap.js";
 import { seatMapHandler } from "./seatMapRoutes.js";
 import { capacityHandler } from "./seatCapacity.js";
 import { registerFBRoutes } from "./fbRoutes.js";
+import { registerHospitality } from "./hospitalityRoutes.js";
 import { loadCRMSponsors } from './crmSponsors';
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
 import type { CRMSourceData } from "../src/crm/types";
@@ -1378,6 +1379,7 @@ app.get("/api/sponsorship/bigquery", async (req, res) => {
 });
 
 const clearFB = registerFBRoutes(app, CACHE_TTL, undefined, fbStore.connected);
+const clearHospitality = registerHospitality(app);
 
 // GameDay BigQuery endpoint
 let gameDayCache: { csvContent: string; rawRows: any[]; rowCount: number; timestamp: number } | null = null;
@@ -2047,6 +2049,7 @@ app.post("/api/cache/clear", (req, res) => {
   sponsorshipCache = null;
   gameDayCache = null;
   clearFB();
+  clearHospitality();
   shopifyCache = null;
   clearXShopCache();
   marketCache = null;
