@@ -126,7 +126,7 @@ button,input{font:inherit;color:inherit}
 <script>
 const LANG=(()=>{let p=null; try{p=new URLSearchParams(location.search).get('lang');}catch(e){} const n=String(p||navigator.language||'en').slice(0,2).toLowerCase(); return ['es','it','en'].includes(n)?n:'en';})();
 const LOC=LANG==='en'?'en-GB':LANG==='it'?'it-IT':'es-ES';
-const I18N={"Asiento libre": {"it": "Posto libero", "en": "Free seat"}, "Sin nombre": {"it": "Senza nome", "en": "No name"}, "Comprador · ": {"it": "Acquirente · ", "en": "Buyer · "}, "Fila": {"it": "Fila", "en": "Row"}, "Vendido en": {"it": "Venduto in", "en": "Sold in"}, "{0} de {1} partidos": {"it": "{0} su {1} partite", "en": "{0} of {1} games"}, "Venta": {"it": "Vendita", "en": "Sale"}, "Discount type": {"it": "Tipo sconto", "en": "Discount type"}, "Giveaway type": {"it": "Tipo omaggio", "en": "Giveaway type"}, "Valor partido": {"it": "Valore partita", "en": "Game value"}, "Compra": {"it": "Acquisto", "en": "Bought"}, "Precio medio {0}": {"it": "Prezzo medio {0}", "en": "Average price {0}"}, "sin ventas": {"it": "nessuna vendita", "en": "no sales"}, "Personas": {"it": "Persone", "en": "People"}, " y {0} más": {"it": " e altri {0}", "en": " and {0} more"}, "{0} personas": {"it": "{0} persone", "en": "{0} people"}, "Asiento con {0} ventas para este partido: se muestra la última.": {"it": "Posto con {0} vendite per questa partita: si mostra l'ultima.", "en": "Seat with {0} sales for this game: showing the latest."}, "{0} encontrados": {"it": "{0} trovati", "en": "{0} found"}, "{0} asientos": {"it": "{0} posti", "en": "{0} seats"}, "{0} de {1} asientos · datos al {2}": {"it": "{0} su {1} posti · dati al {2}", "en": "{0} of {1} seats · data as of {2}"}, "{0} de {1} entradas en {2} partidos · datos al {3}": {"it": "{0} su {1} biglietti in {2} partite · dati al {3}", "en": "{0} of {1} tickets in {2} games · data as of {3}"}, "Varese · {0} partidos": {"it": "Varese · {0} partite", "en": "Varese · {0} games"}, "Selección · {0} partidos": {"it": "Selezione · {0} partite", "en": "Selection · {0} games"}, "Sin partidos para esta selección": {"it": "Nessuna partita per questa selezione", "en": "No games for this selection"}, "No se pudieron cargar las ventas": {"it": "Impossibile caricare le vendite", "en": "Could not load sales"}, "No se pudieron cargar los datos": {"it": "Impossibile caricare i dati", "en": "Could not load data"}, "cargando…": {"it": "caricamento…", "en": "loading…"}, "Ver todo": {"it": "Vedi tutto", "en": "Show all"}, "valor por partido": {"it": "valore per partita", "en": "value per game"}, "Tipo de venta": {"it": "Tipo di vendita", "en": "Sale type"}, "Partido": {"it": "Partita", "en": "Game"}, "Buscar asiento o nombre": {"it": "Cerca posto o nome", "en": "Search seat or name"}, "Mapa de asientos": {"it": "Mappa dei posti", "en": "Seat map"}, "Leyenda": {"it": "Legenda", "en": "Legend"}, "Libre": {"it": "Libero", "en": "Free"}, "Sin sell": {"it": "Senza tipo", "en": "No sale type"}};
+const I18N={"Asiento libre": {"it": "Posto libero", "en": "Free seat"}, "Usuario no indicado": {"it": "Utente non indicato", "en": "No user"}, "Comprador": {"it": "Acquirente", "en": "Buyer"}, "Fila": {"it": "Fila", "en": "Row"}, "Vendido en": {"it": "Venduto in", "en": "Sold in"}, "{0} de {1} partidos": {"it": "{0} su {1} partite", "en": "{0} of {1} games"}, "Venta": {"it": "Vendita", "en": "Sale"}, "Discount type": {"it": "Tipo sconto", "en": "Discount type"}, "Giveaway type": {"it": "Tipo omaggio", "en": "Giveaway type"}, "Valor partido": {"it": "Valore partita", "en": "Game value"}, "Compra": {"it": "Acquisto", "en": "Bought"}, "Precio medio {0}": {"it": "Prezzo medio {0}", "en": "Average price {0}"}, "sin ventas": {"it": "nessuna vendita", "en": "no sales"}, "Personas": {"it": "Persone", "en": "People"}, " y {0} más": {"it": " e altri {0}", "en": " and {0} more"}, "{0} personas": {"it": "{0} persone", "en": "{0} people"}, "Asiento con {0} ventas para este partido: se muestra la última.": {"it": "Posto con {0} vendite per questa partita: si mostra l'ultima.", "en": "Seat with {0} sales for this game: showing the latest."}, "{0} encontrados": {"it": "{0} trovati", "en": "{0} found"}, "{0} asientos": {"it": "{0} posti", "en": "{0} seats"}, "{0} de {1} asientos · datos al {2}": {"it": "{0} su {1} posti · dati al {2}", "en": "{0} of {1} seats · data as of {2}"}, "{0} de {1} entradas en {2} partidos · datos al {3}": {"it": "{0} su {1} biglietti in {2} partite · dati al {3}", "en": "{0} of {1} tickets in {2} games · data as of {3}"}, "Varese · {0} partidos": {"it": "Varese · {0} partite", "en": "Varese · {0} games"}, "Selección · {0} partidos": {"it": "Selezione · {0} partite", "en": "Selection · {0} games"}, "Sin partidos para esta selección": {"it": "Nessuna partita per questa selezione", "en": "No games for this selection"}, "No se pudieron cargar las ventas": {"it": "Impossibile caricare le vendite", "en": "Could not load sales"}, "No se pudieron cargar los datos": {"it": "Impossibile caricare i dati", "en": "Could not load data"}, "cargando…": {"it": "caricamento…", "en": "loading…"}, "Ver todo": {"it": "Vedi tutto", "en": "Show all"}, "valor por partido": {"it": "valore per partita", "en": "value per game"}, "Tipo de venta": {"it": "Tipo di vendita", "en": "Sale type"}, "Partido": {"it": "Partita", "en": "Game"}, "Buscar asiento o nombre": {"it": "Cerca posto o nome", "en": "Search seat or name"}, "Mapa de asientos": {"it": "Mappa dei posti", "en": "Seat map"}, "Leyenda": {"it": "Legenda", "en": "Legend"}, "Libre": {"it": "Libero", "en": "Free"}, "Sin sell": {"it": "Senza tipo", "en": "No sale type"}};
 const T=(k,...a)=>{let s=(LANG!=='es'&&I18N[k]&&I18N[k][LANG])||k; a.forEach((v,i)=>{s=s.split('{'+i+'}').join(v);}); return s;};
 (()=>{document.documentElement.lang=LANG; const $=id=>document.getElementById(id), set=(e,f)=>{if(e)f(e);};
  set($('count'),e=>e.textContent=T('cargando…')); set($('reset'),e=>e.textContent=T('Ver todo')); set($('scalelabel'),e=>e.textContent=T('valor por partido'));
@@ -260,7 +260,13 @@ function showTip(i,px,py){
   const s=seats[i],o=occ[i]; tip.replaceChildren();
   const press=unavailable.has(i);
   tip.style.borderLeftColor=press?PRESS_COLOR:o?cols[i]:'#5a5e68';
-  tip.append(el('div','who',press?(unavailable.get(i)?`${PRESS} – ${unavailable.get(i)}`:PRESS):o?(o[0]||T('Sin nombre')):noRecords?missingLabel:T('Asiento libre')), el('div','where',(o&&o[7]?T('Comprador · '):'')+s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
+  tip.append(el('div','who',press?(unavailable.get(i)?`${PRESS} – ${unavailable.get(i)}`:PRESS):o?(o[0]||T('Usuario no indicado')):noRecords?missingLabel:T('Asiento libre')));
+  if(o){
+    const buyer=el('div','r');
+    buyer.append(el('span',null,T('Comprador')),el('span',null,o[7]||'—'));
+    tip.append(buyer);
+  }
+  tip.append(el('div','where',s[5]+' · '+s[2]+(s[3]?' · '+T('Fila')+' '+s[3]:'')+' · '+s[4]));
   const rows=[];
   if(o&&o[10]){ const m=o[10];
     rows.push([T('Vendido en'),T('{0} de {1} partidos',m.sold,nGames)]); rows.push([T('Venta'),o[8].join(', ')||'—']);
@@ -335,7 +341,10 @@ document.getElementById('q').addEventListener('input',e=>{
       let ok=true; const n=[...nums];
       for(const w of txt){ if(name.includes(w))continue; if(w.length===1&&fila===w)continue; ok=false;break; }
       if(ok&&n.length){ const p=n.pop(); if(posto!==p)ok=false; for(const w of n) if(!(toks.includes(w)||fila===w)) ok=false; }
-      if(!ok&&occ[i]&&!nums.length&&raw.join('').length>=2){ const who=fold(occ[i][0]); ok=raw.every(w=>who.includes(w)); }
+      if(!ok&&occ[i]&&!nums.length&&raw.join('').length>=2){
+        const o=occ[i], people=o[10]?[...o[10].names,...o[10].buyers]:[o[0],o[7]];
+        ok=people.some(person=>{const who=fold(person);return raw.every(w=>who.includes(w));});
+      }
       if(ok)found.add(i);
     });
     if(found.size&&found.size<400){ view=boxOf(found); if(found.size===1)pinned=[...found][0]; }
@@ -364,7 +373,7 @@ function seatRows(rows,blocked){
 }
 function rowInfo(v){ const r=v[v.length-1];
   const holder=[r.user_name,r.user_last_name].filter(Boolean).join(' ').trim(), buyer=[r.name,r.last_name].filter(Boolean).join(' ').trim();
-  return {r,name:nice(holder||buyer),fromBuyer:!holder&&!!buyer,val:Math.round((+r.comercial_value||0)*100)/100,bd:pdate(r.buy_date),n:v.length}; }
+  return {r,name:nice(holder),buyer:nice(buyer),val:Math.round((+r.comercial_value||0)*100)/100,bd:pdate(r.buy_date),n:v.length}; }
 function build(list){
   nGames=list.length;
   const per=list.map(x=>seatRows(x.rows,x.blocked)); const out=new Array(seats.length).fill(null); let last=null; const zacc={};
@@ -372,10 +381,10 @@ function build(list){
     const infos=per.map(m=>m.has(i)?rowInfo(m.get(i)):null), got=infos.filter(Boolean); if(!got.length) continue;
     for(const f of got){ if(f.bd&&(!last||f.bd>last))last=f.bd; if(f.val>0){const a=zacc[seats[i][5]]||(zacc[seats[i][5]]=[0,0]); a[0]+=f.val; a[1]++;} }
     const L=got[got.length-1];
-    if(nGames===1){ out[i]=[L.name,L.r.sell||'',L.r.discount_type||'',L.val,fdate(L.bd),L.n,L.r.giveawaytype||'',L.fromBuyer]; continue; }
-    const uniq=a=>[...new Set(a.filter(Boolean))], total=got.reduce((t,f)=>t+f.val,0), names=uniq(got.map(f=>f.name));
-    out[i]=[names.length===1?names[0]:T('{0} personas',names.length), L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', L.fromBuyer,
-            uniq(got.map(f=>f.r.sell)), list.filter(x=>!x.blocked.has(i)).length-got.length, {sold:got.length,total:Math.round(total*100)/100,names,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
+    if(nGames===1){ out[i]=[L.name,L.r.sell||'',L.r.discount_type||'',L.val,fdate(L.bd),L.n,L.r.giveawaytype||'',L.buyer]; continue; }
+    const uniq=a=>[...new Set(a.filter(Boolean))], total=got.reduce((t,f)=>t+f.val,0), names=uniq(got.map(f=>f.name)), buyers=uniq(got.map(f=>f.buyer));
+    out[i]=[names.length<=1?(names[0]||''):T('{0} personas',names.length), L.r.sell||'', '', Math.round(total/nGames*100)/100, fdate(L.bd), got.length, '', buyers.join(', '),
+            uniq(got.map(f=>f.r.sell)), list.filter(x=>!x.blocked.has(i)).length-got.length, {sold:got.length,total:Math.round(total*100)/100,names,buyers,disc:uniq(got.map(f=>f.r.discount_type)),sells:got.map(f=>f.r.sell||'Sin sell')}];
   }
   return {occ:out,last,zacc};
 }
