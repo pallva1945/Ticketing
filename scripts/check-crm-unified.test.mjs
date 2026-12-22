@@ -1,3 +1,7 @@
+import { buildHospitalitySource } from '../src/crm/sources/hospitality.ts';
+import { hospitalitySummary, servicePeople } from '../src/crm/hospitality.ts';
+import { loadCRMHospitality, loadAccountServices } from '../server/crmHospitality.ts';
+import { loadHospitality, summarizeHospitality } from '../server/hospitalityRoutes.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -204,17 +208,19 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     tix: { id: 3, role: 'user', access_level: 'partial', status: 'active' },
     merch: { id: 4, role: 'user', access_level: 'partial', status: 'active' },
     none: { id: 5, role: 'user', access_level: 'partial', status: 'active' },
+    game: {id:8,role:'user',access_level:'partial',status:'active'},
     sponsor: { id: 7, role: 'user', access_level:'partial', status:'active' },
     expired: { id: 6, role: 'admin', access_level: 'full', status: 'active', expires_at: '2020-01-01' },
   };
-  const perms = { 3: ['ticketing'], 4: ['merchandising'], 5: ['revenue', 'bops'], 7:['sponsorship'] };
+  const perms = { 3: ['ticketing'], 4: ['merchandising'], 5: ['revenue', 'bops'], 7:['sponsorship'], 8:['gameday'] };
   const deps = { authenticateUser: req => (req.u ? { email: req.u } : null), getUserByEmail: async e => users[e], getUserPermissions: async id => perms[id] || [] };
   const check = (u) => crmVisibleSources({ u }, deps);
-  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship']);
-  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship']);
+  assert.deepEqual(await check('admin'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship','hospitality']);
+  assert.deepEqual(await check('full'), ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship','hospitality']);
   assert.deepEqual(await check('tix'), ['ticketing', 'membership']);
   assert.deepEqual(await check('merch'), ['merchandising']);
   assert.deepEqual(await check('sponsor'),['sponsorship']);
+  assert.deepEqual(await check('game'),['hospitality']);
   assert.equal(await check('none'), 403);
   assert.equal(await check('expired'), 403);
   assert.equal(await check(''), 401);
@@ -225,7 +231,8 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
   registerCRMUnifiedRoutes(app, {
     authenticateUser: req => (req.query.u ? { email: String(req.query.u) } : null),
     getUserByEmail: deps.getUserByEmail, getUserPermissions: deps.getUserPermissions,
-    loaders: Object.fromEntries([...extended(),sponsorFixture()].map(s => [s.source, async () => { loads.push(s.source); return s; }])),
+    loadAccountServices: async()=>[{account_key:'partner',account_name:'Brand partner',n_services:3}],
+    loaders: Object.fromEntries([...extended(),sponsorFixture(),hospitalityFixture()].map(s => [s.source, async () => { loads.push(s.source); return s; }])),
   });
   const server = app.listen(0);
   const get = async (path) => {
@@ -273,6 +280,33 @@ test('permission matrix: admin, full, ticketing, merchandising, none', async () 
     assert.equal(JSON.parse((await get('/api/crm/unified/membership?u=tix&tier=base')).text).total, 1);
     assert.doesNotMatch((await get('/api/crm/unified/people?u=tix')).text, /schoolCup|Example School|student@example.org/i);
     assert.equal(JSON.parse((await get('/api/crm/unified/schoolCup?u=full')).text).students, 2);
+    const host = await get('/api/crm/unified/hospitality?u=game');
+    assert.equal(host.status,200);
+    assert.equal(host.cache,'private, no-store');
+    assert.equal(JSON.parse(host.text).buyers,null);
+    for(const who of ['sponsor','tix','merch']) {
+      assert.equal((await get('/api/crm/unified/hospitality?u='+who)).status,403);
+      for(const path of ['people','summary','export.csv']) assert.doesNotMatch((await get('/api/crm/unified/'+path+'?u='+who)).text,/GuestOnly|privateguest|Test suite/);
+    }
+    for (const who of ['sponsor','tix','game']) assert.equal((await get('/api/crm/unified/companies?company=partner&u='+who)).status,403);
+    const details=JSON.parse((await get('/api/crm/unified/companies?company=partner&u=admin')).text);
+    assert.equal(details.guests.length,1);
+    assert.equal(details.contacts.length,1);
+    const id=details.guests[0].id;
+    assert.equal((await get('/api/crm/unified/person/'+id+'?u=tix')).status,404);
+    for (const path of ['people','summary','export.csv','person/'+id]) {
+      const only=await get('/api/crm/unified/'+path+'?u=game');
+      assert.equal(only.status,200);
+      assert.doesNotMatch(only.text,/Private ticket firm|student@example.org|contact@example.invalid|Brand partner|mario@x.it|paola@x.it/);
+    }
+    assert.equal((await get('/api/crm/unified/companies?u=full')).status,200);
+    const loadsBefore=loads.filter(s=>s==='hospitality').length;
+    await get('/api/crm/unified/hospitality?u=game');
+    assert.equal(loads.filter(s=>s==='hospitality').length,loadsBefore);
+    await get('/api/crm/unified/hospitality?u=game&refresh=1');
+    assert.equal(loads.filter(s=>s==='hospitality').length,loadsBefore+1);
+    perms[8]=[];
+    assert.equal((await get('/api/crm/unified/hospitality?u=game')).status,403);
     const loaded = () => loads.filter(s => s === 'schoolCup').length;
     assert.equal(loaded(), 1);
     await get('/api/crm/unified/schoolCup?u=full&refresh=1');
@@ -402,4 +436,46 @@ test('EU sponsorship accounts and unique linked companies reconcile; reviews are
     assert.ok(!list.rows.find(a=>a.sponsor_key===pair.sponsor_key).links.some(c=>c.company_key===pair.company_key));
   }
   console.log(`Sponsors ${list.rows.length}; linked companies ${list.linkedCompanies}; reviews ${list.reviewCount}; unlinked ${overview.unlinked} (${overview.active} active); net ${list.ticketNet}`);
+});
+
+const pass={season:'26/27',game:'Treviso',game_date:'2026-12-27',vip_area:'Test suite',user_name:'GuestOnly',user_last_name:'Test',user_email:'privateguest@example.invalid',hospitality_sell:'Sponsor',hospitality_value:40};
+const hospitalityFixture=()=>buildHospitalitySource([
+  {...pass,company:'Host'}, {...pass,hospitality_sell:'Store',hospitality_value:15},
+  {...pass,hospitality_sell:'Giveaway',hospitality_value:0},pass,
+], [{company_name:'Host',company_key:'host',sponsor_key:'partner',passes:1,guests:1,hospitality_value:40}]);
+
+test('Hospitality: one payer, hosted pass value on timeline, shared guest email isolated',()=>{
+  const make=sources=>buildUnifiedDB({sources,visible:sources.map(s=>s.source),missing:[],today:'2026-12-22'});
+  const d=make([hospitalityFixture(),sponsorFixture()]);
+  const part=buildSummary(d,'',[]).bySource[0];
+  assert.deepEqual([part.people,part.companies,part.notLinked,part.total],[15,40,40,95]);
+  const guest=d.people.find(p=>p.roles.includes('guest'));
+  assert.equal(guest.all.totalSpend,15);
+  const profile=buildProfile(d,guest.id);
+  assert.equal(profile.timeline.length,4);
+  assert.ok(profile.timeline.some(t=>t.kind==='hospitality_used'&&t.passValue===40&&!t.amountNet&&t.description==='Treviso · Test suite · Host'));
+  const shared=make([buildHospitalitySource(Array.from({length:12},(_,i)=>({...pass,user_name:`Guest${i}`,user_email:'mario@x.it'}))),...extended()]);
+  assert.equal(hospitalitySummary(shared).guests,12);
+  assert.equal(hospitalitySummary(shared).buyers,0);
+  assert.equal(buildSummary(shared,'',[]).crossSell.find(c=>c.id==='guest_no_tix').count,12);
+  const linked=make([buildHospitalitySource([{...pass,user_email:'mario@x.it'}]),...extended()]);
+  assert.equal(hospitalitySummary(linked).buyers,1);
+});
+
+test('Live Hospitality: BigQuery = GameDay Hospitality = people + companies + unlinked',async()=>{
+  const [src,snapshot,accounts,[[expected]]]=await Promise.all([loadCRMHospitality(),loadHospitality(),loadAccountServices(),getBigQueryClient().query({location:'EU',query:`SELECT COUNT(*) passes, ROUND(SUM(hospitality_value),2) revenue FROM \`ticketing-migration.crm.src_hospitality\` WHERE season='26/27'`})]);
+  const d=buildUnifiedDB({sources:[src],visible:['hospitality'],missing:[],today:'2026-12-22'});
+  const page=summarizeHospitality(snapshot,{},false).totals;
+  const summary=hospitalitySummary(d);
+  const cents=x=>Math.round(x*100);
+  assert.equal(summary.passes,expected.passes);
+  assert.equal(summary.passes,page.passes);
+  assert.equal(cents(summary.revenue),cents(page.revenue));
+  assert.equal(cents(summary.revenue),cents(expected.revenue));
+  const part=buildSummary(d,'',[]).bySource[0];
+  assert.equal(cents(part.people+part.companies+part.notLinked),cents(expected.revenue));
+  assert.equal(cents(accounts.reduce((n,r)=>n+r.hospitality_value,0)),cents(part.companies));
+  const hosts=accounts.filter(a=>a.in_hospitality);
+  assert.ok(hosts.length>0 && hosts.every(a=>servicePeople(d,a.account_key).guests.length>0));
+  console.log('Live hospitality',JSON.stringify({...part,guests:summary.guests,passes:summary.passes,paid:summary.paid,giveaways:summary.giveaways,accounts:accounts.length,three:accounts.filter(a=>a.n_services===3).length}));
 });

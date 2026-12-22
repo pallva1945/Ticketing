@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Loader2, Users, LayoutDashboard, Ticket, ShoppingBag, BadgeCheck, GraduationCap, Building2, Lock } from 'lucide-react';
+import { ArrowLeft, Loader2, Users, LayoutDashboard, Ticket, ShoppingBag, BadgeCheck, GraduationCap, Building2, ConciergeBell, Briefcase, Lock } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { PV_LOGO_URL } from '../../constants';
@@ -12,6 +12,8 @@ import { PeopleTab } from './PeopleTab';
 import { PersonDrawer } from './PersonDrawer';
 
 // Source tabs load their (large) data only when opened.
+const HospitalityTab = lazy(() => import('./HospitalityTab'));
+const CompaniesTab = lazy(() => import('./CompaniesTab'));
 const SponsorsTab = lazy(() => import('./SponsorsTab'));
 const SchoolCupTab = lazy(() => import('./ProgramPanels').then(m => ({ default: m.SchoolCupTab })));
 const TicketingCRMTab = lazy(() => import('./TicketingCRMTab').then(m => ({ default: m.TicketingCRMTab })));
@@ -54,9 +56,11 @@ export const CRMHub: React.FC<{ onBack: () => void; onHome: () => void }> = ({ o
     { id: 'merchandising', label: t('Merchandising'), icon: ShoppingBag, needs: 'merchandising' },
     { id: 'membership', label: t('Membership'), icon: BadgeCheck, needs: 'membership' },
     { id: 'sponsorship', label: 'Sponsors', icon: Building2, needs: 'sponsorship' },
+    { id: 'companies', label: t('Companies'), icon: Briefcase },
+    { id: 'hospitality', label: 'Hospitality', icon: ConciergeBell, needs:'hospitality' },
     { id: 'schoolCup', label: 'School Cup', icon: GraduationCap, needs: 'schoolCup' },
   ];
-  const shownTabs = tabs.filter(tab => !tab.needs || visible.includes(tab.needs));
+  const shownTabs = tabs.filter(tab => tab.id === 'companies' ? visible.includes('sponsorship') && visible.includes('ticketing') && visible.includes('hospitality') : !tab.needs || visible.includes(tab.needs));
   const activeTab = shownTabs.some(tab => tab.id === state.tab) ? state.tab : 'overview';
 
   return (
@@ -113,6 +117,8 @@ export const CRMHub: React.FC<{ onBack: () => void; onHome: () => void }> = ({ o
             {activeTab === 'merchandising' && <MerchandisingCRMTab />}
             {activeTab === 'membership' && <MembershipTab open={person => update({ person })} />}
             {activeTab === 'sponsorship' && <SponsorsTab open={person => update({ person })} />}
+            {activeTab === 'hospitality' && <HospitalityTab />}
+            {activeTab === 'companies' && <CompaniesTab open={person=>update({person})}/>}
             {activeTab === 'schoolCup' && <SchoolCupTab />}
           </Suspense>
         </>}

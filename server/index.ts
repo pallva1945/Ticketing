@@ -20,6 +20,7 @@ import { capacityHandler } from "./seatCapacity.js";
 import { registerFBRoutes } from "./fbRoutes.js";
 import { registerHospitality } from "./hospitalityRoutes.js";
 import { loadCRMSponsors } from './crmSponsors';
+import { loadCRMHospitality, loadAccountServices } from "./crmHospitality.js";
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
 import type { CRMSourceData } from "../src/crm/types";
 import { buildTicketingSource } from "../src/crm/sources/ticketing";
@@ -1859,6 +1860,7 @@ registerXShopRoutes(app);
   let merchMemo: { key: string; data: CRMSourceData } | null = null;
 
   registerCRMUnifiedRoutes(app, {
+    loadAccountServices,
     authenticateUser, getUserByEmail, getUserPermissions,
     loaders: {
       ticketing: async () => {
@@ -1870,6 +1872,7 @@ registerXShopRoutes(app);
         return buildMembershipSource(snapshot.rows, list);
       },
       sponsorship: loadCRMSponsors,
+      hospitality: loadCRMHospitality,
       schoolCup: async refresh => buildSchoolCupSource(await loadSchoolCup(refresh)),
       merchandising: async () => {
         const data = await loadXShopData(false, false);

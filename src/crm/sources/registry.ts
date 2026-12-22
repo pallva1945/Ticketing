@@ -14,7 +14,7 @@ export interface CRMSourceDef {
   color: string;
   status: 'live' | 'coming';
   /** Page permission that grants the source (admin and full access see every live source). */
-  permission: 'ticketing' | 'merchandising' | 'sponsorship' | null;
+  permission: 'ticketing' | 'merchandising' | 'sponsorship' | 'gameday' | null;
 }
 
 export const CRM_SOURCES: CRMSourceDef[] = [
@@ -23,6 +23,7 @@ export const CRM_SOURCES: CRMSourceDef[] = [
   { id: 'membership', label: 'Membership', color: '#0d9488', status: 'live', permission: 'ticketing' },
   { id: 'schoolCup', label: 'School Cup', color: '#8751cc', status: 'live', permission: null },
   { id: 'sponsorship', label: 'Sponsorship', color: '#be185d', status: 'live', permission: 'sponsorship' },
+  { id: 'hospitality', label: 'Hospitality', color: '#036b86', status: 'live', permission: 'gameday' },
   { id: 'fnb', label: 'Food & Beverage', color: '#9ca3af', status: 'coming', permission: null },
   { id: 'tv', label: 'TV', color: '#9ca3af', status: 'coming', permission: null },
 ];

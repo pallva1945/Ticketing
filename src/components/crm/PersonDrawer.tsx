@@ -6,6 +6,7 @@ import { crmGet, formatDay, formatEuroCents, type CRMProfile } from './api';
 import { SourceBadge, sourceColor } from './sourceUi';
 
 const KIND_LABEL: Record<string, string> = {
+  hospitality_paid:'Hospitality pass', hospitality_used:'Hospitality used',
   ticket_bought: 'Ticket bought', ticket_used: 'Ticket used', merch_order: 'Shop order', membership: 'Membership', membership_paid: 'Paid a membership',
 };
 
@@ -60,11 +61,13 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
               <Kpi label={t('Total spend')} value={formatEuroCents(p.totalSpend)} strong />
               <Kpi label={t('Ticketing')} value={formatEuroCents(p.ticketingSpend)} />
               <Kpi label={t('Merchandising')} value={formatEuroCents(p.merchSpend)} />
+              {p.sources.includes('hospitality') && <Kpi label="Hospitality" value={formatEuroCents(p.hospitalitySpend)} />}
               <Kpi label={t('Membership')} value={formatEuroCents(p.membershipSpend)} />
             </div>
 
             <section className="space-y-1.5 text-sm text-gray-700 dark:text-gray-200">
               {profile.details.emails.map(e => <p key={e} className="flex items-center gap-2"><Mail size={14} className="text-gray-400" />{e}</p>)}
+              {profile.details.addresses?.map(address=><p key={address} className="flex items-center gap-2"><MapPin size={14}/>{address}</p>)}
               {profile.details.phones.map(ph => <p key={ph} className="flex items-center gap-2"><Phone size={14} className="text-gray-400" />{ph}</p>)}
               {(profile.details.city || profile.details.province) && <p className="flex items-center gap-2"><MapPin size={14} className="text-gray-400" />{[profile.details.city, profile.details.province].filter(Boolean).join(' · ')}</p>}
               {profile.details.dob && <p className="flex items-center gap-2"><Cake size={14} className="text-gray-400" />{formatDay(profile.details.dob)}{p.age !== null ? ` · ${p.age} ${t('years')}` : ''}</p>}
@@ -80,6 +83,7 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
                     <div className="flex items-center justify-between mb-1"><SourceBadge id={s.source} label={sourceLabel(s.source)} small /><span className="text-[11px] text-gray-500">{s.seasons.join(', ')}</span></div>
                     {s.source === 'ticketing' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.ticketingSpend)} · {s.ticketsBought} {t('tickets bought')} · {s.ticketsUsed} {t('tickets used')}</p>}
                     {s.source === 'merchandising' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.merchSpend)} · {s.merchOrders} {t('orders')}</p>}
+                    {s.source === 'hospitality' && <p className="text-xs">{t('Total spend')}: {formatEuroCents(s.hospitalitySpend)}</p>}
                     {s.source === 'schoolCup' && <p className="text-xs">{p.school || '—'}</p>}
                     {s.source === 'membership' && <p className="text-xs text-gray-600 dark:text-gray-300">{formatEuroCents(s.membershipSpend)}{s.membership ? ` · ${s.membership.package} (${s.membership.status})${s.membership.tier ? ` · ${s.membership.tier}` : ''}` : ''}</p>}
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{t('Roles')}: {s.roles.map(r => t(r)).join(', ')} · {formatDay(s.firstSeen)} → {formatDay(s.lastActivity)}</p>
@@ -99,7 +103,7 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
                         <span className="font-medium text-gray-800 dark:text-gray-100">{t(KIND_LABEL[e.kind] ?? e.kind)} · {e.category}</span>
                         <span className="text-gray-500 dark:text-gray-400 whitespace-nowrap">{formatDay(e.date)}</span>
                       </div>
-                      <p className="text-xs text-gray-600 dark:text-gray-300 truncate">{e.description}{e.quantity > 1 ? ` × ${e.quantity}` : ''}{e.amountNet ? ` · ${formatEuroCents(e.amountNet)}` : ''}</p>
+                      <p className="text-xs text-gray-600 dark:text-gray-300 break-words">{e.description}{e.quantity > 1 ? ` × ${e.quantity}` : ''}{e.passValue!=null ? ` · ${t('Pass value')}: ${formatEuroCents(e.passValue)}` : e.amountNet ? ` · ${formatEuroCents(e.amountNet)}` : ''}</p>
                       {e.items && e.items.length > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{e.items.join(', ')}</p>}
                     </div>
                   </li>

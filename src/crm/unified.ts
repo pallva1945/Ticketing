@@ -14,6 +14,7 @@ export interface PersonAgg {
   sources: CRMLiveSourceId[];
   ticketingSpend: number; ticketsBought: number; ticketsUsed: number;
   merchSpend: number; merchOrders: number;
+  hospitalitySpend: number;
   membershipSpend: number; membership: CRMPersonRow['membership'];
   totalSpend: number;
   firstSeen: string; lastActivity: string; firstSource: CRMLiveSourceId | null;
@@ -41,6 +42,7 @@ export interface PersonRecord {
 }
 
 export interface UnifiedDB {
+  hospitality?: CRMSourceData['hospitality'];
   sponsors?: ReturnType<typeof sponsorIndex>;
   builtAt: string;
   today: string;
@@ -70,7 +72,7 @@ const mostFrequent = (values: string[]) => {
 
 const emptyAgg = (): PersonAgg => ({
   sources: [], ticketingSpend: 0, ticketsBought: 0, ticketsUsed: 0, merchSpend: 0, merchOrders: 0,
-  membershipSpend: 0, membership: null, totalSpend: 0, firstSeen: '', lastActivity: '', firstSource: null, abb: false,
+  hospitalitySpend: 0, membershipSpend: 0, membership: null, totalSpend: 0, firstSeen: '', lastActivity: '', firstSource: null, abb: false,
 });
 
 function addTx(agg: PersonAgg, t: CRMTransaction) {
@@ -79,6 +81,7 @@ function addTx(agg: PersonAgg, t: CRMTransaction) {
   if (t.kind === 'ticket_used') agg.ticketsUsed += t.quantity;
   if ((t.kind === 'ticket_bought' || t.kind === 'ticket_used') && t.category === 'ABB') agg.abb = true;
   if (t.kind === 'merch_order') { agg.merchSpend += t.amountNet; agg.merchOrders += 1; }
+  if (t.source === 'hospitality') agg.hospitalitySpend += t.amountNet;
   if (t.kind === 'membership') {
     agg.membershipSpend += t.amountNet;
     agg.membership = { package: t.category, status: t.status || '' };
@@ -90,7 +93,8 @@ function addTx(agg: PersonAgg, t: CRMTransaction) {
 }
 const finish = (agg: PersonAgg) => {
   agg.ticketingSpend = cents(agg.ticketingSpend); agg.merchSpend = cents(agg.merchSpend); agg.membershipSpend = cents(agg.membershipSpend);
-  agg.totalSpend = cents(agg.ticketingSpend + agg.merchSpend + agg.membershipSpend);
+  agg.hospitalitySpend = cents(agg.hospitalitySpend);
+  agg.totalSpend = cents(agg.hospitalitySpend + agg.ticketingSpend + agg.merchSpend + agg.membershipSpend);
   agg.sources.sort((a, b) => LIVE_SOURCE_IDS.indexOf(a) - LIVE_SOURCE_IDS.indexOf(b));
 };
 
@@ -131,8 +135,9 @@ export function buildUnifiedDB(input: {
   // Company accounts are keyed by the database, not fuzzy company names. Only confirmed
   // link rows may connect them with ticketing. People use the existing identity rules.
   const sponsors = input.sources.find(s => s.source === 'sponsorship')?.sponsors;
-  const identities = resolveIdentities(sponsors ? contacts.map(c => c.role === 'sponsor company'
-    ? {...c, lastName:`Sponsor account ${c.sponsorKey}`} : c) : contacts);
+  const accountKeys = new Set(sponsors?.accounts.map(a => a.sponsor_key));
+  const identities = resolveIdentities(sponsors ? contacts.map(c => c.role === 'sponsor company' || (c.hostKey && accountKeys.has(c.hostKey))
+    ? {...c, lastName:`Sponsor account ${c.sponsorKey ?? c.hostKey}`} : c) : contacts);
   const accountSeasons = new Map(sponsors?.accounts.map(a => [a.sponsor_key,(a.season_list || '').split(',').map(s=>s.trim()).filter(Boolean)]));
   const people: PersonRecord[] = identities.map(identity => {
     const cs = identity.members.map(i => contacts[i]);
@@ -202,6 +207,7 @@ export function buildUnifiedDB(input: {
   const { current, previous } = seasonsAround(input.today);
   const seasons = [...new Set([current, ...[...accountSeasons.values()].flat(), ...transactions.map(t => t.season).filter(Boolean), ...contacts.flatMap(c => c.student?.edition ? [c.student.edition] : [])])].sort().reverse();
   const db: UnifiedDB = {
+    hospitality: input.sources.find(s=>s.source==='hospitality')?.hospitality,
     builtAt: new Date().toISOString(), today: input.today, visible: input.visible, missing: input.missing, warnings: [...new Set(warnings)],
     people, byId: new Map(people.map(p => [p.id, p])), contacts, transactions, anonymous,
     seasons, currentSeason: current, previousSeason: previous, sourceTotals,
@@ -221,7 +227,7 @@ export function toRow(p: PersonRecord, season: string): CRMPersonRow {
     sources: v.sources, roles: p.roles, sponsors:p.sponsors, school: v.sources.includes('schoolCup') ? p.school : undefined,
     ticketingSpend: v.ticketingSpend, ticketsBought: v.ticketsBought, ticketsUsed: v.ticketsUsed,
     merchSpend: v.merchSpend, merchOrders: v.merchOrders, membership: v.membership, membershipSpend: v.membershipSpend,
-    totalSpend: v.totalSpend, firstSeen: v.firstSeen, lastActivity: v.lastActivity, flags: p.flags,
+    hospitalitySpend: v.hospitalitySpend, totalSpend: v.totalSpend, firstSeen: v.firstSeen, lastActivity: v.lastActivity, flags: p.flags,
   };
 }
 
@@ -230,6 +236,9 @@ export const CROSS_SELL = [
   { id: 'merch_no_tix', needs: ['ticketing', 'merchandising'] },
   { id: 'abb_no_member', needs: ['ticketing', 'membership'] },
   { id: 'member_no_merch', needs: ['membership', 'merchandising'] },
+  { id: 'guest_no_tix', needs: ['hospitality','ticketing'] },
+  { id: 'buyer_no_hospitality', needs: ['hospitality','ticketing'] },
+  { id: 'guest_no_merch', needs: ['hospitality','merchandising'] },
   { id: 'lapsed', needs: [] },
 ] as const;
 export type CrossSellId = typeof CROSS_SELL[number]['id'];
@@ -244,6 +253,9 @@ export function inSegment(db: UnifiedDB, p: PersonRecord, segment: CrossSellId, 
       return !!cur?.abb && !cur.sources.includes('membership') && p.all.membership?.tier === undefined;
     }
     case 'member_no_merch': return !!v && !!v.membership && !v.sources.includes('merchandising');
+    case 'guest_no_tix': return !!v && v.sources.includes('hospitality') && !v.ticketsBought;
+    case 'buyer_no_hospitality': return !!v && v.ticketsBought > 0 && !v.sources.includes('hospitality');
+    case 'guest_no_merch': return !!v && v.sources.includes('hospitality') && !v.merchOrders;
     case 'lapsed': return p.bySeason.has(db.previousSeason) && !p.bySeason.has(db.currentSeason);
   }
 }
@@ -254,7 +266,7 @@ export interface PeopleFilters {
   hasEmail?: 'yes' | 'no' | ''; province?: string; segment?: CrossSellId | ''; sort?: string;
 }
 
-export const SORT_KEYS = ['name', 'type', 'email', 'phone', 'age', 'province', 'ticketingSpend', 'ticketsUsed', 'merchSpend', 'membershipSpend', 'totalSpend', 'firstSeen', 'lastActivity'] as const;
+export const SORT_KEYS = ['name', 'type', 'email', 'phone', 'age', 'province', 'ticketingSpend', 'ticketsUsed', 'merchSpend', 'membershipSpend', 'hospitalitySpend', 'totalSpend', 'firstSeen', 'lastActivity'] as const;
 
 export function filterPeople(db: UnifiedDB, f: PeopleFilters): CRMPersonRow[] {
   const season = f.season && db.seasons.includes(f.season) ? f.season : '';
@@ -308,7 +320,7 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
   const bySourceCount = new Map<number, { people: number; spend: number }>();
   const age = new Map<string, number>(), gender = new Map<string, number>(), provinces = new Map<string, number>(), cities = new Map<string, number>();
   const newPerMonth = new Map<string, Record<string, number>>();
-  const top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; total: number }[] = [];
+  const top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; hospitality: number; total: number }[] = [];
   const crossSell = new Map<string, number>();
   let provincesUnknown = 0, citiesUnknown = 0, lowConfidence = 0;
   const sharedEmails = new Set<string>();
@@ -342,7 +354,7 @@ export function buildSummary(db: UnifiedDB, season: string, sources: CRMLiveSour
       row[v!.firstSource] = (row[v!.firstSource] || 0) + 1;
       newPerMonth.set(month, row);
     }
-    top.push({ id: p.id, name: p.name, ticketing: v!.ticketingSpend, merchandising: v!.merchSpend, membership: v!.membershipSpend, total: v!.totalSpend });
+    top.push({ id: p.id, name: p.name, ticketing: v!.ticketingSpend, merchandising: v!.merchSpend, membership: v!.membershipSpend, hospitality:v!.hospitalitySpend, total: v!.totalSpend });
     for (const seg of segments) if (inSegment(db, p, seg.id, s)) crossSell.set(seg.id, (crossSell.get(seg.id) || 0) + 1);
   }
   const anon = db.anonymous.filter(a => a.source === 'merchandising' && (!s || a.season === s));
@@ -415,17 +427,18 @@ export function buildProfile(db: UnifiedDB, id: string) {
       source, roles: uniq(cs.filter(c => c.source === source).map(c => c.role)),
       seasons: uniq(source === 'sponsorship' ? [...p.bySeason].filter(([,v])=>v.sources.includes(source)).map(([s])=>s) : source === 'schoolCup' ? cs.map(c => c.student?.edition || '') : txs.map(t => t.season)).sort().reverse(),
       ticketingSpend: agg.ticketingSpend, ticketsBought: agg.ticketsBought, ticketsUsed: agg.ticketsUsed,
-      merchSpend: agg.merchSpend, merchOrders: agg.merchOrders, membershipSpend: agg.membershipSpend, membership: source === 'membership' ? p.all.membership : null,
+      hospitalitySpend: agg.hospitalitySpend, merchSpend: agg.merchSpend, merchOrders: agg.merchOrders, membershipSpend: agg.membershipSpend, membership: source === 'membership' ? p.all.membership : null,
       firstSeen: agg.firstSeen, lastActivity: agg.lastActivity,
     };
   });
   const timeline = p.txs.map(i => db.transactions[i])
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
     .map(t => ({ source: t.source, kind: t.kind, date: t.date, season: t.season, description: t.description, category: t.category,
-      quantity: t.quantity, amountNet: cents(t.amountNet), items: t.items, status: t.status }));
+      quantity: t.quantity, passValue:t.passValue, amountNet: cents(t.amountNet), items: t.items, status: t.status }));
   return {
     person: toRow(p, ''),
     details: {
+      addresses: uniq(cs.map(c=>c.address||'')),
       names: uniq(cs.map(c => [c.firstName, c.lastName].filter(Boolean).join(' '))),
       emails: uniq(cs.map(c => normalizeEmail(c.email))), phones: uniq(cs.map(c => c.phone)),
       dob: p.dob, gender: p.gender, province: p.province, city: p.city, marketingConsent: p.marketingConsent ?? null,

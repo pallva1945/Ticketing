@@ -14,6 +14,9 @@ interface Props {
 }
 
 const SEGMENT_LABEL: Record<string, string> = {
+  guest_no_tix: 'Hospitality guests without ticket purchases',
+  buyer_no_hospitality: 'Ticket buyers without hospitality',
+  guest_no_merch: 'Hospitality guests without shop purchases',
   tix_no_merch: 'Ticket buyers who never bought merchandise',
   merch_no_tix: 'Merchandise customers who never bought a ticket',
   abb_no_member: 'Season ticket holders this season without a membership',
@@ -158,6 +161,7 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
               <Th k="province" label={t('Province')} />
               {visible.includes('ticketing') && <Th k="ticketingSpend" label={t('Ticketing')} right />}
               {visible.includes('merchandising') && <Th k="merchSpend" label={t('Merchandising')} right />}
+              {visible.includes('hospitality') && <Th k="hospitalitySpend" label="Hospitality" right />}
               {visible.includes('membership') && <Th k="membershipSpend" label={t('Membership')} right />}
               <Th k="totalSpend" label={t('Total')} right />
               <Th k="lastActivity" label={t('Last activity')} right />
@@ -175,6 +179,7 @@ export const PeopleTab: React.FC<Props> = ({ state, visible, onChange, sourceLab
                 <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{r.province || '—'}</td>
                 {visible.includes('ticketing') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.ticketingSpend ? formatEuro(r.ticketingSpend) : '—'}</td>}
                 {visible.includes('merchandising') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.merchSpend ? formatEuro(r.merchSpend) : '—'}</td>}
+                {visible.includes('hospitality') && <td className="px-3 py-2 text-right">{r.sources.includes('hospitality') ? formatEuro(r.hospitalitySpend) : '—'}</td>}
                 {visible.includes('membership') && <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200">{r.membership ? (r.membershipSpend ? formatEuro(r.membershipSpend) : r.membership.package || '€0') : '—'}{r.membership?.tier && <div className="text-xs text-teal-600 dark:text-teal-300">{r.membership.tier}</div>}</td>}
                 <td className="px-3 py-2 text-right font-semibold text-gray-900 dark:text-white">{formatEuro(r.totalSpend)}</td>
                 <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400 whitespace-nowrap">{formatDay(r.lastActivity)}</td>

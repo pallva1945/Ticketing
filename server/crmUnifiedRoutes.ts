@@ -1,3 +1,5 @@
+import { companySources, hospitalitySummary, servicePeople } from '../src/crm/hospitality.js';
+import type { ServiceAccount } from '../src/crm/sources/hospitality.js';
 import { sponsorPeople } from '../src/crm/sponsors';
 import { membershipRoster, schoolCupSummary } from '../src/crm/programs.js';
 import type express from 'express';
@@ -20,6 +22,7 @@ export interface CRMUnifiedDeps {
   getUserByEmail: (email: string) => Promise<User | null | undefined>;
   getUserPermissions: (userId: number) => Promise<string[]>;
   loaders: Record<CRMLiveSourceId, (refresh: boolean) => Promise<CRMSourceData>>;
+  loadAccountServices?: () => Promise<ServiceAccount[]>;
   now?: () => number;
 }
 
@@ -129,6 +132,35 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
     } catch { res.status(503).json({ success: false, code: 'access_check_failed' }); }
   });
 
+  app.get('/api/crm/unified/hospitality', async (req,res) => {
+    const g = await guarded(req,res);
+    if (!g) return;
+    if (!g.visible.includes('hospitality')) return res.status(403).json({success:false,code:'crm_access_required'});
+    if (!g.db.hospitality) return res.status(503).json({success:false,code:'hospitality_unavailable'});
+    res.json({success:true,...hospitalitySummary(g.db)});
+  });
+
+  // Lifetime follows the permission-specific CRM snapshot (including ?refresh=1).
+  const services = new WeakMap<UnifiedDB,Promise<ServiceAccount[]>>();
+  app.get('/api/crm/unified/companies', async (req,res) => {
+    const g = await guarded(req,res);
+    if (!g) return;
+    if (!companySources.every(id=>g.visible.includes(id))) return res.status(403).json({success:false,code:'crm_access_required'});
+    if (!deps.loadAccountServices || !companySources.every(id=>g.db.visible.includes(id))) return res.status(503).json({success:false,code:'companies_unavailable'});
+    try {
+      const pending = services.get(g.db) ?? deps.loadAccountServices();
+      services.set(g.db,pending);
+      const rows = await pending;
+      const key = one(req.query.company);
+      if (!key) return res.json({success:true,rows});
+      if (!rows.some(r=>r.account_key===key)) return res.status(404).json({success:false,code:'not_found'});
+      res.json({success:true,...servicePeople(g.db,key)});
+    } catch {
+      services.delete(g.db);
+      res.status(503).json({success:false,code:'companies_unavailable'});
+    }
+  });
+
   app.get('/api/crm/unified/sponsors', async (req,res) => {
     const g = await guarded(req,res);
     if (!g) return;
@@ -193,10 +225,12 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
       .slice(0, EXPORT_LIMIT);
     const header = ['id', 'name', 'type', 'email', 'phone', 'age', 'province', 'sources', 'ticketing_spend', 'tickets_bought', 'tickets_used',
       'merch_spend', 'merch_orders', 'membership_package', 'membership_status', 'membership_spend', 'total_spend', 'first_seen', 'last_activity', 'flags'];
+    if (g.db.hospitality) header.push('hospitality_spend');
     if (g.db.sponsors) header.push('sponsor_company','sponsor_relation');
     const lines = rows.map(r => [r.id, r.name, r.type, r.email, r.phone, r.age ?? '', r.province, r.sources.join('+'), r.ticketingSpend, r.ticketsBought,
       r.ticketsUsed, r.merchSpend, r.merchOrders, r.membership?.package ?? '', r.membership?.status ?? '', r.membershipSpend, r.totalSpend,
       r.firstSeen.slice(0, 10), r.lastActivity.slice(0, 10), r.flags.join(' '),
+      ...(g.db.hospitality ? [r.hospitalitySpend] : []),
       ...(g.db.sponsors ? [r.sponsors?.map(s=>s.name).join(' | ') ?? '', r.sponsors?.map(s=>s.relation).join(' | ') ?? ''] : [])].map(csvCell).join(','));
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', 'attachment; filename="crm-people.csv"');

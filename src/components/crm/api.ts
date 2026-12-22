@@ -1,9 +1,9 @@
-import type { CRMLiveSourceId, CRMPersonRow } from '../../crm/types';
+import { LIVE_SOURCE_IDS, type CRMLiveSourceId, type CRMPersonRow } from '../../crm/types';
 
 /** Client shapes of the /api/crm/unified routes (see server/crmUnifiedRoutes.ts). */
 
-export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'sponsorship';
-export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship'];
+export type CRMTab = 'overview' | 'people' | 'ticketing' | 'merchandising' | 'membership' | 'schoolCup' | 'sponsorship' | 'hospitality' | 'companies';
+export const CRM_TABS: CRMTab[] = ['overview', 'people', 'ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship', 'hospitality', 'companies'];
 
 export interface CRMHashState {
   tab: CRMTab;
@@ -15,8 +15,6 @@ export interface CRMHashState {
   person: string;
 }
 
-const LIVE: CRMLiveSourceId[] = ['ticketing', 'merchandising', 'membership', 'schoolCup', 'sponsorship'];
-
 export function readCRMHash(hash = window.location.hash): CRMHashState {
   const raw = hash.replace(/^#/, '');
   const params = new URLSearchParams(raw.startsWith('crm?') ? raw.slice(4) : '');
@@ -24,7 +22,7 @@ export function readCRMHash(hash = window.location.hash): CRMHashState {
   return {
     tab: tab && CRM_TABS.includes(tab) ? tab : (params.get('person') ? 'people' : 'overview'),
     q: params.get('q') || '',
-    source: (params.get('source') || '').split(',').filter((s): s is CRMLiveSourceId => (LIVE as string[]).includes(s)),
+    source: (params.get('source') || '').split(',').filter((s): s is CRMLiveSourceId => (LIVE_SOURCE_IDS as string[]).includes(s)),
     season: params.get('season') || '',
     combo: params.get('combo') || '',
     segment: params.get('segment') || '',
@@ -65,7 +63,7 @@ export interface CRMSummary {
   dataQuality: { sharedEmails: number; peopleOnSharedEmails: number; lowConfidencePeople: number };
   bySource: { source: CRMLiveSourceId; people: number; companies: number; notLinked: number; notLinkedCount: number; total: number; sourceTotal: number | null }[];
   newPerMonth: ({ month: string } & Partial<Record<CRMLiveSourceId, number>>)[];
-  top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; total: number }[];
+  top: { id: string; name: string; ticketing: number; merchandising: number; membership: number; hospitality:number; total: number }[];
   sourceTotals: Record<string, number>;
 }
 
@@ -80,14 +78,14 @@ export interface CRMPeoplePage {
 export interface CRMProfile {
   person: CRMPersonRow;
   visible: CRMLiveSourceId[];
-  details: { names: string[]; emails: string[]; phones: string[]; dob: string; gender: string; province: string; city: string; marketingConsent: boolean | null };
+  details: { addresses:string[]; names: string[]; emails: string[]; phones: string[]; dob: string; gender: string; province: string; city: string; marketingConsent: boolean | null };
   perSource: {
     source: CRMLiveSourceId; roles: string[]; seasons: string[];
     ticketingSpend: number; ticketsBought: number; ticketsUsed: number; merchSpend: number; merchOrders: number;
-    membershipSpend: number; membership: { package: string; status: string; tier?: string } | null; firstSeen: string; lastActivity: string;
+    hospitalitySpend:number; membershipSpend: number; membership: { package: string; status: string; tier?: string } | null; firstSeen: string; lastActivity: string;
   }[];
   timeline: { source: CRMLiveSourceId; kind: string; date: string; season: string; description: string; category: string;
-    quantity: number; amountNet: number; items?: string[]; status?: string }[];
+    quantity: number; passValue?:number; amountNet: number; items?: string[]; status?: string }[];
 }
 
 export class CRMApiError extends Error {

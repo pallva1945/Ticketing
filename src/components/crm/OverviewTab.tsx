@@ -13,10 +13,14 @@ const h3 = 'text-sm font-semibold text-gray-800 dark:text-gray-100';
 const NOT_LINKED_TEXT: Record<string, string> = {
   ticketing: 'Ticket rows with no name or email',
   merchandising: 'Anonymous shop sales (no email)',
+  hospitality: 'Passes without an identifiable payer',
   membership: 'Membership rows with no holder',
 };
 
 const CROSS_SELL_TEXT: Record<string, { title: string; hint: string }> = {
+  guest_no_tix: { title: 'Hospitality guests without ticket purchases', hint: 'Offer tickets' },
+  buyer_no_hospitality: { title: 'Ticket buyers without hospitality', hint: 'Offer hospitality' },
+  guest_no_merch: { title: 'Hospitality guests without shop purchases', hint: 'Offer merchandise' },
   tix_no_merch: { title: 'Ticket buyers who never bought merchandise', hint: 'Offer merchandise' },
   merch_no_tix: { title: 'Merchandise customers who never bought a ticket', hint: 'Offer tickets' },
   abb_no_member: { title: 'Season ticket holders this season without a membership', hint: 'Offer a membership' },
