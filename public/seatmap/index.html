@@ -174,10 +174,15 @@ function fit(b){
   k=Math.min((W-2*pad)/(x1-x0),(H-2*pad)/(y1-y0));
   tx=(W-(x1-x0)*k)/2-x0*k; ty=(H-(y1-y0)*k)/2-y0*k; draw();
 }
+let viewportHeight=0;
 function resize(){
+  // Expanding Premium or Live may resize the canvas without resizing the viewport.
+  const keepCamera=W===stage.clientWidth && H>0 && viewportHeight===innerHeight;
+  viewportHeight=innerHeight;
   dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=cv.clientHeight;
   if(!W||!H)return;
-  cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); fit(view);
+  cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+  if(keepCamera)draw(); else fit(view);
 }
 function isDim(i){
   if(found) return !found.has(i);

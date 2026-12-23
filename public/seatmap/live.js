@@ -83,7 +83,6 @@ function createHospitalityLive() {
         hover = -1;
         showTip(-1);
         if (window.innerWidth < 880) close();
-        fit(boxOf([i]));
         draw();
       };
       directory.append(item);
@@ -277,7 +276,6 @@ function createHospitalityLive() {
     highlight = -1;
     close();
     showTip(-1);
-    resize();
     render(
       null,
       gameId
