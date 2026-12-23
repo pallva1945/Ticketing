@@ -199,8 +199,19 @@ function isDim(i){
     return !(filter.has(o[1])||(o[8]&&o[8].some(x=>filter.has(x)))); }
   return false;
 }
-function draw(){
-  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+function draw(dirty){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  // Repaint changed seat footprints only, including any overlapping rings.
+  if (dirty instanceof Set) {
+    ctx.save();ctx.beginPath();
+    const margin=Math.ceil(Math.max(8.6*k,3)+5);
+    for (const i of dirty) {
+      const [x,y]=seats[i];
+      ctx.rect(Math.floor(tx+k*x)-margin,Math.floor(ty+k*y)-margin,2*margin+1,2*margin+1);
+    }
+    ctx.clip();
+  }
+  ctx.clearRect(0,0,W,H);
   ctx.save(); ctx.translate(tx,ty); ctx.scale(k,k);
   drawCourt();
   const r=Math.max(8.6,2.2/k);
@@ -224,6 +235,7 @@ function draw(){
     ctx.lineWidth=Math.max(5,2.5/k); ctx.strokeStyle='#fff';
     ctx.beginPath(); ctx.arc(s[0],s[1],r+7,0,7); ctx.stroke(); ctx.restore();}
   ctx.restore();
+  if(dirty instanceof Set)ctx.restore();
 }
 function drawCourt(){
   const [a,b,c,d]=COURT,cw=c-a,ch=d-b,cx=a+cw/2,cy=b+ch/2;
@@ -412,7 +424,8 @@ function build(list){
   }
   return {occ:out,last,zacc};
 }
-function applyGames(list){
+function applyGames(list,background=false){
+  const oldColors=cols, oldOcc=occ, oldUnavailable=new Set(unavailable.keys());
   capacityForSelection=0; unavailable.clear();
   noRecords=list.some(x=>x.capacity?.occupied===null);
   for(const x of list){
@@ -424,7 +437,7 @@ function applyGames(list){
     }
   }
   for(const [i,reason] of list[0].blocked)if(list.every(x=>x.blocked.has(i)))unavailable.set(i,reason);
-  const b=build(list); occ=b.occ; sold=0; avg={}; filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';
+  const b=build(list); occ=b.occ; sold=0; avg={}; if(!background){filter.clear(); found=null; pinned=-1; view=null; document.getElementById('q').value='';}
   const tot={},vals=[];
   if(unavailable.size) tot[PRESS]=unavailable.size;
   occ.forEach((o,i)=>{ if(unavailable.has(i))return; if(!o){if(noRecords)return;tot.Libre=(tot.Libre||0)+list.filter(x=>!x.blocked.has(i)).length; return;}
@@ -447,32 +460,57 @@ function applyGames(list){
   document.getElementById('pct').textContent=noRecords||!capacityForSelection?'—':pct+'%'; document.getElementById('fill').style.width=pct+'%';
   document.getElementById('lo').textContent=eur(Math.round(vmin)); document.getElementById('hi').textContent=eur(Math.round(vmax))+'+';
   document.getElementById('grad').style.background=`linear-gradient(90deg,${[0,.33,.66,1].map(ramp).join(',')})`;
-  const lg=document.getElementById('legend'); lg.querySelectorAll('.chip').forEach(c=>c.remove());
+  const lg=document.getElementById('legend'); const existing=new Map(Array.from(lg.querySelectorAll('.chip'), c=>[c.dataset.f,c]));
   const order=['ABB','TIX','CORP','MP','VB','PROTOCOL','GIVEAWAY','Libre'];
   for(const f of order.concat(Object.keys(tot).filter(x=>!order.includes(x)))){ if(!tot[f])continue;
+    const old=existing.get(f);
+    if(old){
+      existing.delete(f);
+      const amount=tot[f].toLocaleString(LOC);
+      if(old.lastElementChild.textContent!==amount)old.lastElementChild.textContent=amount;
+      old.setAttribute('aria-pressed',String(filter.has(f)));
+      continue;
+    }
     const bt=el('button','chip'); bt.type='button'; bt.dataset.f=f; bt.setAttribute('aria-pressed','false');
     if(f===PRESS){const ring=el('i'); ring.style.border=`1.5px solid ${PRESS_COLOR}`; bt.classList.add('press'); bt.append(ring);}
     if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
     bt.append(el('span',null,T(f)),el('small',null,tot[f].toLocaleString(LOC)));
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
-  showTip(-1); count(); fit();live.bind(list);
+  existing.forEach(c=>c.remove());
+  lg.style.gridTemplateRows=`max-content max-content repeat(${Math.max(1,Math.ceil(Object.keys(tot).length/2))},max-content) max-content minmax(0,1fr)`;
+  count();
+  if(!background){showTip(-1);fit();}
+  else {
+    const dirty=new Set();
+    cols.forEach((color,i)=>{if(color!==oldColors[i] || oldUnavailable.has(i)!==unavailable.has(i) || oldOcc[i]?.[1]!==occ[i]?.[1])dirty.add(i)});
+    if(dirty.size)draw(dirty);
+  }
+  live.bind(list);
 }
 const isoDay=g=>{const d=pdate(g.date);return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:''};
 const keyOf=g=>g.season+'|'+g.gm+'|'+isoDay(g);
 let loadId=0;
 let allGames=[],selection=[];
-function load(gs){
-  live.loading(gs);
+let ongoing=false, displayed='';
+function load(gs,background=false){
+  if(background && ongoing)return;
+  const key=gs.map(keyOf).join(';');
+  background=background && displayed===key;
+  if(!background)live.loading(gs);
   if(!gs.length){document.getElementById('count').textContent=T('Sin partidos para esta selección');return;}
-  document.getElementById('count').textContent=T('cargando…');
+  if(!background)document.getElementById('count').textContent=T('cargando…');
+  ongoing=true;
   const id=++loadId;
   Promise.all(gs.map(async g=>{
     const day=isoDay(g);
     const capacity=g.season==='26-27'?await api(`/api/seat-capacity?game=${encodeURIComponent(g.gm)}&date=${day}`):null;
     const rows=capacity?.occupied===null?[]:await api(`/api/ticketing/seats?season=${encodeURIComponent(g.season)}&gm=${encodeURIComponent(g.gm)}`);
     return {g,capacity,rows:capacity?rows.filter(row=>isoDay({date:row.Gm_Date_time})===day):rows};
-  })).then(list=>{if(id===loadId)applyGames(list);})
-    .catch(()=>{if(id===loadId){document.getElementById('count').textContent=T('No se pudieron cargar las ventas');document.getElementById('pct').textContent='—';}});
+  })).then(list=>{if(id!==loadId)return;
+    if(background && list.some(x=>x.capacity?.occupied===null || (!x.rows.length && sold)))return;
+    applyGames(list,background); displayed=key;})
+    .catch(()=>{if(id===loadId&&!background){document.getElementById('count').textContent=T('No se pudieron cargar las ventas');document.getElementById('pct').textContent='—';}})
+    .finally(()=>{if(id===loadId)ongoing=false});
 }
 const wanted=params.getAll('g').map(x=>{const k=x.indexOf('|');return k>0?{season:x.slice(0,k),gm:x.slice(k+1)}:null;}).filter(Boolean);
 const seasons=[...new Set([SEASON,...wanted.map(w=>w.season)])];
@@ -502,7 +540,7 @@ Promise.all([api('seats.json'),seasons.includes('26-27')?api('/api/seat-capacity
   sel.value=selection.length>1?'__sel':(start[0]?keyOf(start[0]):'');
   load(start);
   if(SEASON==='26-27')window.setInterval(()=>{
-    if(!document.hidden)load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean));
+    if(!document.hidden)load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean),true);
   },600000);
   sel.addEventListener('change',()=>{ load(sel.value==='__sel'?selection:[byKey.get(sel.value)].filter(Boolean)); });
 }).catch(()=>{document.getElementById('count').textContent=T('No se pudieron cargar los datos');});

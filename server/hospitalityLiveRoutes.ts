@@ -46,6 +46,7 @@ export async function readLive(listOnly = false) {
   if (!columns.every((name, i) => list[i]?.values?.[0]?.[0]?.trim().toLowerCase() === name))
     throw Error('Liste changed during read');
   const rows = list[0].values!.map((_, i) => list.map((col) => col.values?.[i]?.[0] || ''));
+  if (rows.length < 2) throw Error('Empty hospitality roster');
   if (listOnly) return parseLive([], [], rows, true);
   return parseLive(moves.values || [], summary.values || [], rows);
 }
@@ -54,25 +55,53 @@ export function registerLive(
   deps = { authenticateUser, getUserByEmail, getUserPermissions, readLive, sheetViewerEmail },
 ) {
   function reader(listOnly: boolean) {
-    let cached: Awaited<ReturnType<typeof readLive>> | undefined,
-      expires = 0,
-      pending: ReturnType<typeof readLive> | undefined;
-    return async () => {
-      if (!cached || Date.now() >= expires) {
-        const start = Date.now();
-        pending ??= deps
-          .readLive(listOnly)
-          .then((value) => {
-            cached = value;
-            expires = start + 9000;
-            return value;
-          })
-          .finally(() => {
-            pending = undefined;
-          });
-        await pending;
+    type Sheet = Awaited<ReturnType<typeof readLive>>;
+    type Good = { data: Sheet; at: Date };
+    let cached: Good | undefined, expires = 0, pending: Promise<Good> | undefined;
+    // Cache raw rows, never the permission-dependent response. A partial read for
+    // one fixture must not invalidate other games (including archived games).
+    const good = new Map<string, Good>();
+    async function read() {
+      if (cached && Date.now() < expires) return cached;
+      const start = Date.now();
+      pending ??= deps.readLive(listOnly).then(data => {
+        if (!data.games.length || (!data.passes.length && !data.guests.length)) throw Error('Empty sheet');
+        cached = { data, at: new Date() };
+        expires = start + 10_000;
+        return cached;
+      }).finally(() => { pending = undefined; });
+      return pending;
+    }
+    return async (id: string, personal: boolean) => {
+      let key = id;
+      try {
+        const batch = await read();
+        const data = batch.data;
+        const game = id ? data.games.find(g => g.id === id) : liveSnapshot(data, '', false, batch.at, listOnly).game;
+        if (!game) {
+          if (good.has(key)) throw Error('Missing game');
+          return null;
+        }
+        key = game.id;
+        const forGame = (r: { [key:string]: string }) => r.game_id === key;
+        const slice = { games: data.games, passes: data.passes.filter(forGame),
+          guests: data.guests.filter(forGame), scans: data.scans.filter(forGame) };
+        const previous = good.get(key)?.data;
+        if ((!slice.passes.length && !slice.guests.length) ||
+          slice.passes.some(p => !p.hospitality_id || !p.vip_area) ||
+          (previous && (slice.scans.length < previous.scans.length ||
+            slice.passes.length < previous.passes.length || slice.guests.length < previous.guests.length)))
+          throw Error('Incomplete game data');
+        const result = liveSnapshot(slice, key, personal, batch.at, listOnly);
+        const entry = { data: slice, at: batch.at };
+        good.set(key, entry);
+        if (!id) good.set('', entry);
+        return result;
+      } catch (error) {
+        const last = good.get(key);
+        if (!last) throw error;
+        return liveSnapshot(last.data, key, personal, last.at, listOnly);
       }
-      return cached!;
     };
   }
   const readList = reader(true),
@@ -93,7 +122,7 @@ export function registerLive(
       const listOnly = req.query.mode === 'list';
       let cached;
       try {
-        cached = await (listOnly ? readList() : readPresence());
+        cached = await (listOnly ? readList(id, personal) : readPresence(id, personal));
       } catch (error) {
         if ([403, 404].includes(Number((error as { code?: number }).code))) {
           const email = await deps.sheetViewerEmail().catch(() => null);
@@ -105,9 +134,9 @@ export function registerLive(
         }
         throw error;
       }
-      if (id && !cached.games.some((g) => g.id === id))
+      if (!cached)
         return res.status(404).json({ success: false, code: 'game_not_found' });
-      return res.json({ success: true, ...liveSnapshot(cached, id, personal, new Date(), listOnly) });
+      return res.json({ success: true, ...cached });
     } catch {
       return res.status(503).json({ success: false, code: 'live_unavailable' });
     }

@@ -271,7 +271,13 @@ test('Seat map: UID wins over text, no fallback on unknown UID, list click and L
  const initial=camera();
  const before=run('JSON.stringify([occ,cols,sold,capacityForSelection])');
  const person={uid:'ticket',seat:'GALLERIA C Posto 179',status:'in',room:'Panorama',entries:2};
- const data={success:true,game:{id:'a'},rooms:{Panorama:{people:[person],count:1,inside:1,expected:2,listed:{people:[],count:0}},Corporate:{people:[],count:0,inside:0,expected:1,listed:{people:[person],count:1}}},totals:{},generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
+ const empty={count:0,people:[]};
+ const room={...empty,expected:0,inside:0,remaining:empty,listed:empty};
+ const data={success:true,game:{id:'a'},rooms:{Skybox:room,'VIP Lounge':room,
+   Panorama:{...room,people:[person],count:1,inside:1},
+   Corporate:{...room,expected:1,listed:{people:[person],count:1},remaining:{people:[person],count:1}}},
+   totals:{inVip:1,inArena:1,notArrived:1,expected:1},lastScanAt:new Date().toISOString(),
+   generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
  run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(data)})})`);
  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
  assert.equal(camera(),initial,'Live switch preserves the manual viewport');
@@ -380,4 +386,71 @@ test('Premium Live filters combine statuses, retain selection and only highlight
   assert.ok(run('k===0.23&&tx===-22&&ty===-321'));
   mock(true);nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
   assert.equal(names(),'ACDE');assert.ok(!list().some(n=>n.className==='presenceFilters'));
+});
+
+test('Live route: failed refresh keeps last good snapshot, shares requests and rechecks permissions',async t=>{
+  let now=Date.now(), handler, loads=0, result=liveFixture();
+  t.mock.method(Date,'now',()=>now);
+  const user={id:1,role:'admin',status:'active'};
+  registerLive({get(_,fn){handler=fn}}, {
+    authenticateUser:()=>({email:'test@example.invalid'}),getUserByEmail:async()=>user,
+    getUserPermissions:async()=>['gameday'], readLive:async()=>{
+      loads++;await new Promise(r=>setImmediate(r));if(!result)throw Error('timeout');return result;
+    },
+  });
+  const get=()=>handler({query:{game_id:'a'}},{set(){},status(){return this},json(v){return v}});
+  const [first,same]=await Promise.all([get(),get()]);
+  assert.equal(first.success,true);assert.deepEqual(first,same);assert.equal(loads,1);
+  now+=9000;await get();assert.equal(loads,1);
+  now+=1100;result=null;
+  const [stale,other]=await Promise.all([get(),get()]);
+  assert.equal(loads,2);assert.deepEqual(stale,first);assert.deepEqual(other,first);
+  user.role='user';result={...liveFixture(),scans:[]};now+=11000;
+  const restricted=await get();assert.equal(restricted.generatedAt,first.generatedAt);
+  assert.deepEqual(restricted.totals,first.totals);assert.doesNotMatch(JSON.stringify(restricted),/people|Private|seat|wristband/);
+  result=liveFixture();now+=11000;result.scans.push({...result.scans[0],event:'out',scan_time:'21:02:00'});
+  assert.equal((await get()).totals.inVip,1);
+});
+
+test('Live map: failed refresh keeps last good snapshot, counters, selected chips, list and camera',async()=>{
+  const {run,nodes}=await loadMap('26-27',[],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
+  const data=liveSnapshot(liveFixture(),'a',true,new Date());
+  run(`let poll,clockNow=Date.now(),calls=0,resolve;Date.now=()=>clockNow;
+    setInterval=fn=>{poll=fn};let response=${JSON.stringify({success:true,...data})};
+    fetch=async()=>({ok:true,json:async()=>response});k=0.21;tx=-182;ty=-991`);
+  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+  nodes.liveWest.children[1].onclick();nodes.liveDirectory.children[1].children[1].onclick();
+  const stamp=nodes.liveStamp.textContent, first=[...nodes.liveDirectory.children], numbers=[...nodes.liveTotals.children];
+  const stable=()=>{
+    assert.equal(nodes.liveDirectory.hidden,false);
+    first.forEach((node,i)=>assert.equal(nodes.liveDirectory.children[i],node));
+    numbers.forEach((node,i)=>assert.equal(nodes.liveTotals.children[i],node));
+    assert.equal(first[1].children[1].getAttribute('aria-pressed'),'true');
+    assert.ok(run('k===0.21&&tx===-182&&ty===-991'));
+  };
+  run('fetch=()=>{calls++;return new Promise(r=>resolve=r)};poll();poll()');
+  assert.equal(run('calls'),1);stable();
+  run('resolve({ok:false,status:503,json:async()=>({})})');await new Promise(r=>setImmediate(r));
+  stable();assert.equal(nodes.liveStamp.textContent,stamp);
+  await run('clockNow+=25000;fetch=async()=>({ok:true,json:async()=>({...response,rooms:{}})});poll()');
+  assert.doesNotMatch(nodes.liveWarning.textContent,/ritardo/);stable();
+  await run('clockNow+=40000;fetch=async()=>{throw Error("timeout")};poll()');
+  assert.match(nodes.liveWarning.textContent,/ritardo/);assert.equal(nodes.liveStamp.textContent,stamp);stable();
+  await run('response.generatedAt=new Date(clockNow).toISOString();fetch=async()=>({ok:true,json:async()=>response});poll()');
+  stable();assert.notEqual(nodes.liveStamp.textContent,stamp);assert.doesNotMatch(nodes.liveWarning.textContent,/ritardo/);
+});
+
+test('Ticket background refresh preserves camera, search and Live selection', async () => {
+  const {run,nodes}=await loadMap('26-27',[],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:0,sellable:5604});
+  const snapshot=liveSnapshot(liveFixture(),'a',true);
+  run(`const originalFetch=fetch;fetch=async url=>url.includes('/hospitality/')?{ok:true,json:async()=>(${JSON.stringify({...snapshot,success:true})})}:originalFetch(url)`);
+  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+  nodes.liveWest.children[1].onclick();nodes.liveDirectory.children[1].children[1].onclick();
+  const chip=nodes.liveDirectory.children[1].children[1];
+  run(`k=.32;tx=-43;ty=-189;document.getElementById('q').value='test';load([allGames[0]],true)`);
+  await new Promise(r=>setImmediate(r));
+  assert.ok(run('k===.32 && tx===-43 && ty===-189 && live.active && !ongoing'));
+  assert.equal(nodes.q.value,'test');
+  assert.equal(nodes.liveDirectory.children[1].children[1],chip);
+  assert.equal(chip.getAttribute('aria-pressed'),'true');
 });

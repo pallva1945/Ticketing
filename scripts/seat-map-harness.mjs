@@ -12,12 +12,18 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
     append(...items) {
       this.children.push(...items);
     },
+    insertBefore(item,ref) {
+      if(this.children.includes(item))this.removeChild(item);
+      this.children.splice(ref?this.children.indexOf(ref):this.children.length,0,item);
+    },
+    removeChild(item) {this.children.splice(this.children.indexOf(item),1)},
+    getAttribute(key){return this[key]},
     replaceChildren(...items) {
       this.children = items;
     },
     querySelectorAll: () => [],
     addEventListener() {},
-    setAttribute() {},
+    setAttribute(key,value) {this[key]=value},
     getContext() {},
   });
   const document = {
@@ -43,7 +49,7 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
   const context = vm.createContext({
     document,
     fetch,
-    URLSearchParams, AbortController,clearTimeout,clearInterval,setInterval() {},
+    URLSearchParams, AbortController,setTimeout,clearTimeout,clearInterval,setInterval() {},
     window: { setInterval() {} },
     innerWidth: 1024,
     innerHeight: 780,

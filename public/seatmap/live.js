@@ -55,6 +55,7 @@ function createHospitalityLive() {
     roomSeats.clear();
     clearTimeout(hoverTimer);
     selected = '';
+    rows.clear();
     directory.hidden = true;
     directory.replaceChildren();
     draw();
@@ -75,41 +76,57 @@ function createHospitalityLive() {
     $('premiumRooms').append(row);
     premiumButtons.set(name, row);
   }
-  function appendList(group, inside) {
+  function write(node, value) {
+    if (node.textContent !== String(value)) node.textContent = value;
+  }
+  const rows = new Map();
+  function listRows(group, inside, next) {
     for (const p of group.people || []) {
-      const i = seatFor(p),
+      const i = seatFor(p);
+      const base = JSON.stringify([p.uid, p.seat, p.name, p.company]);
+      let key = base, duplicate = 0;
+      while (next.has(key)) key = base + ++duplicate;
+      let item = rows.get(key);
+      if (!item) {
         item = el('button', 'livePerson');
-      item.disabled = i == null || unavailable.has(i) || (active && !positions.has(i));
-      item.append(
-        el('strong', null, p.name || '—'),
-        el('small', null, p.company || '—'),
-        el('small', null, p.seat || '—'),
-      );
-      if (active)
-        item.append(
-          el(
-            'small',
-            'personState',
-            inside
-              ? `${states.in} · ${clock(p.enteredAt)}`
-              : p.room
-                ? `${p.room} · ${clock(p.enteredAt)}`
-                : states[p.status],
-          ),
-        );
-      item.onclick = () => {
-        highlight = i;
-        hover = -1;
-        showTip(-1);
-        draw();
-      };
-      directory.append(item);
+        item.append(el('strong', null, p.name || '—'), el('small', null, p.company || '—'), el('small', null, p.seat || '—'));
+        item.onclick = () => {
+          highlight = item.seatIndex;
+          hover = -1;
+          showTip(-1);
+          draw();
+        };
+      }
+      item.seatIndex = i;
+      const disabled = i == null || unavailable.has(i) || (active && !positions.has(i));
+      if (item.disabled !== disabled) item.disabled = disabled;
+      if (active) {
+        if (!item.children[3]) item.append(el('small', 'personState'));
+        write(item.children[3], inside ? `${states.in} · ${clock(p.enteredAt)}` :
+          p.room ? `${p.room} · ${clock(p.enteredAt)}` : states[p.status]);
+      } else if (item.children[3]) item.removeChild(item.children[3]);
+      next.set(key, item);
     }
     for (const p of group.companies || []) {
-      const line = el('p', 'liveRow', p.company || '—');
-      line.append(el('b', null, p.count));
-      directory.append(line);
+      const key = `company:${inside}:${p.company}`;
+      let line = rows.get(key);
+      if (!line) {
+        line = el('p', 'liveRow', p.company || '—');
+        line.append(el('b'));
+      }
+      write(line.children[0], p.count);
+      next.set(key, line);
     }
+  }
+  function reconcile(next) {
+    for (const [key, node] of rows) if (!next.has(key)) directory.removeChild(node);
+    let index = 0;
+    for (const node of next.values()) {
+      const current = directory.children[index++];
+      if (current !== node) directory.insertBefore(node, current || null);
+    }
+    rows.clear();
+    for (const [key, node] of next) rows.set(key, node);
   }
   function filteredGroup(group, counts) {
     const matches = status => !filters.size || filters.has(status);
@@ -133,21 +150,25 @@ function createHospitalityLive() {
     return { companies, count: companies.reduce((n,row) => n + row.count, 0) };
   }
   function statusButtons(name, counts) {
-    const bar = el('div', 'presenceFilters');
+    const bar = rows.get('filters') || el('div', 'presenceFilters');
+    let index = 0;
     for (const [status, label] of Object.entries(labels)) {
-      const button = el('button', null, `${label} (${counts[status]})`);
+      const button = bar.children[index++] || el('button');
+      write(button, `${label} (${counts[status]})`);
+      const pressed = String(status === 'all' ? !filters.size : filters.has(status));
+      if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+      if (button.onclick) continue;
       button.type = 'button';
-      button.setAttribute('aria-pressed', String(status === 'all' ? !filters.size : filters.has(status)));
       button.onclick = () => {
         if (status === 'all') filters.clear();
         else if (!filters.delete(status)) filters.add(status);
-        open(name, true);
+        open(selected, true);
       };
       bar.append(button);
     }
     return bar;
   }
-  function open(name, resetScroll = false) {
+  function open(name, resetScroll = false, updating = false) {
     const room = snapshot?.rooms[name];
     if (!room) return;
     const counts = { all: room.count + (room.remaining?.count || 0), in: 0, arena: 0, absent: 0 };
@@ -165,28 +186,35 @@ function createHospitalityLive() {
     selected = name;
     directory.hidden = false;
     const shown = group.count + (remaining?.count || 0);
-    const header = el('div', 'liveHeader', name + ' · ' + shown),
-      exit = el('button', null, '×');
-    exit.setAttribute('aria-label', text('Close', 'Chiudi', 'Cerrar'));
-    exit.onclick = close;
-    header.append(exit);
-    directory.replaceChildren(header);
-    if (active) {
-      const chips = statusButtons(name, counts);
-      directory.append(chips);
-      chips.scrollLeft = chipScroll;
+    const next = new Map();
+    let header = rows.get('header');
+    if (!header) {
+      header = el('div', 'liveHeader');
+      const exit = el('button', null, '×');
+      exit.setAttribute('aria-label', text('Close', 'Chiudi', 'Cerrar'));
+      exit.onclick = close;
+      header.append(exit, el('span'));
     }
-    if (!shown) directory.append(el('p', null, active
-      ? text('No matching guests', 'Nessun ospite corrispondente', 'Sin coincidencias')
-      : text('No guests listed', 'Lista vuota', 'Lista vacía')));
-    appendList(group, true);
+    write(header.children[1], name + ' · ' + shown);
+    next.set('header', header);
+    if (active) next.set('filters',statusButtons(name,counts));
+    if (!shown) {
+      const empty = rows.get('empty') || el('p');
+      write(empty, active ? text('No matching guests', 'Nessun ospite corrispondente', 'Sin coincidencias')
+        : text('No guests listed', 'Lista vuota', 'Lista vacía'));
+      next.set('empty', empty);
+    }
+    listRows(group, true, next);
     if (remaining?.count) {
-      directory.append(el('h4', null,
-        text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') + ' · ' + remaining.count));
-      appendList(remaining, false);
+      const sub = rows.get('sub') || el('h4');
+      write(sub, text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') + ' · ' + remaining.count);
+      next.set('sub', sub);
+      listRows(remaining, false, next);
     }
-    directory.scrollTop = scroll;
-    draw();
+    reconcile(next);
+    if (active && next.get('filters').scrollLeft !== chipScroll) next.get('filters').scrollLeft = chipScroll;
+    if (directory.scrollTop !== scroll) directory.scrollTop = scroll;
+    if (!updating) draw();
   }
   const buttons = rooms.map((name, i) => {
     const button = el('button', 'liveRoom');
@@ -209,7 +237,16 @@ function createHospitalityLive() {
     line.prepend(dot);
     $('liveKey').append(line);
   }
-  function render(value, message = '') {
+  const counters = Object.entries(totals).map(([key,label]) => {
+    const row = el('div','liveRow',label), number = el('b');
+    row.append(number);
+    $('liveTotals').append(row);
+    return {key,number};
+  });
+  function render(value, message = '', updating = false) {
+    const previous = new Map(positions), oldRoom = new Set(roomSeats), oldHighlight = highlight;
+    const hovered = hover >= 0 ? hover : pinned;
+    const oldAssignment = assignments.get(hovered);
     snapshot = value;
     positions.clear();
     // Assigned hospitality comes only from the authorized list, never from a tablet's actual room.
@@ -225,22 +262,22 @@ function createHospitalityLive() {
       if (i != null && !unavailable.has(i)) positions.set(i, p);
     }
     if (value && !assignments.has(highlight) && !positions.has(highlight)) highlight = -1;
-    $('premiumMessage').textContent =
+    write($('premiumMessage'),
       message ||
       (!value
         ? T('cargando…')
         : active
           ? text('Inside / on the list', 'Presenti / in lista', 'Dentro / en lista')
-          : onList);
+          : onList));
     const age = value?.lastScanAt
       ? (Date.parse(value.generatedAt) - Date.parse(value.lastScanAt)) / 60000
       : null;
-    stamp.textContent = value
+    write(stamp, value
       ? `${text('updated', 'aggiornato', 'actualizado')} ${clock(value.generatedAt)}`
       : message
         ? ''
-        : T('cargando…');
-    notice.textContent =
+        : T('cargando…'));
+    write(notice,
       message ||
       (!value
         ? ''
@@ -256,27 +293,21 @@ function createHospitalityLive() {
                 `Nessuna scansione da ${Math.floor(age)} minuti`,
                 `Sin escaneos desde hace ${Math.floor(age)} minutos`,
               )
-            : '');
-    notice.hidden = !notice.textContent;
+            : ''));
+    notice.hidden = !active;
     $('liveKey').hidden = !value?.seats;
-    $('liveTotals').replaceChildren(
-      ...Object.entries(totals).map(([key, label]) => {
-        const line = el('div', 'liveRow', label);
-        line.append(el('b', null, value?.totals?.[key] ?? '—'));
-        return line;
-      }),
-    );
+    for (const { key, number } of counters) write(number,value?.totals?.[key] ?? '—');
     buttons.forEach((b, i) => {
       const group = value?.rooms[rooms[i]];
       const premium = premiumButtons.get(rooms[i]);
-      premium.disabled = b.disabled = !group;
-      premium.children[1].textContent = group
+      if (premium.disabled !== !group) premium.disabled = b.disabled = !group;
+      write(premium.children[1], group
         ? active
           ? `${group.inside} / ${group.expected}`
           : group.expected
-        : '—';
-      b.children[1].textContent = group ? (active ? group.inside : group.expected) : '—';
-      b.children[2].textContent = group
+        : '—');
+      write(b.children[1], group ? (active ? group.inside : group.expected) : '—');
+      write(b.children[2], group
         ? active
           ? text(
               `of ${group.expected} on the list`,
@@ -284,17 +315,57 @@ function createHospitalityLive() {
               `de ${group.expected} en lista`,
             )
           : onList
-        : '—';
+        : '—');
     });
     if (!value && (message || !gameId)) close();
-    else if (value && selected) open(selected);
-    else draw();
-    if (tip.style.display === 'block') showTip(hover >= 0 ? hover : pinned, ...lastPointer);
+    else {
+      if (value && selected) open(selected, false, true);
+      if (!updating) draw();
+      else {
+        const dirty = new Set();
+        for (const i of new Set([...previous.keys(),...positions.keys(),...oldRoom,...roomSeats])) {
+          if (previous.get(i)?.status !== positions.get(i)?.status || oldRoom.has(i) !== roomSeats.has(i)) dirty.add(i);
+        }
+        if (dirty.size) draw(dirty);
+        if (oldHighlight !== highlight) pulse.hidden = highlight < 0;
+      }
+    }
+    if (tip.style.display === 'block' && (!updating || oldAssignment !== assignments.get(hovered) ||
+      JSON.stringify(previous.get(hovered)) !== JSON.stringify(positions.get(hovered)))) showTip(hovered, ...lastPointer);
+  }
+  function complete(value) {
+    if (!value?.success || value.game?.id !== gameId || !value.rooms) return false;
+    if (!active) return true;
+    const validGroup = g => g && Number.isInteger(g.count) && (Array.isArray(g.people)
+      ? g.people.length === g.count && g.people.every(p=>p.status in states || p.status == null)
+      : Array.isArray(g.companies) && g.companies.reduce((n,c)=>n+c.count,0) === g.count);
+    const t = value.totals;
+    if (!t || !Number.isFinite(Date.parse(value.generatedAt)) || !Object.keys(totals).every(key=>Number.isInteger(t[key]) && t[key]>=0)) return false;
+    let expected=0, inside=0;
+    for (const name of rooms) {
+      const r=value.rooms[name];
+      if (!validGroup(r) || !validGroup(r.listed) || !validGroup(r.remaining) ||
+          r.count !== r.inside || r.expected !== r.listed.count) return false;
+      expected+=r.expected;
+      inside+=r.inside;
+    }
+    if (Array.isArray(value.rooms.Corporate.people) && (!Array.isArray(value.seats) ||
+      (snapshot?.seats?.length && !value.seats.length))) return false;
+    return expected === t.expected && inside === t.inVip && expected+inside>0 &&
+      t.inVip+t.inArena+t.notArrived>=expected && (!snapshot?.lastScanAt || !!value.lastScanAt);
+  }
+  function checkDelay() {
+    if (!active || !snapshot) return;
+    const age = Date.now() - Date.parse(snapshot.generatedAt);
+    if (age >= 60000) write(notice, text('Live data delayed · last update ',
+      'Dati live in ritardo · ultimo aggiornamento ', 'Datos en vivo retrasados · última actualización ') + clock(snapshot.generatedAt));
   }
   async function refresh() {
+    checkDelay();
     if (controller || !gameId) return;
     const request = new AbortController();
     controller = request;
+    const timeout = setTimeout(() => request.abort(), 15000);
     try {
       const r = await fetch(
         '/api/hospitality/live?' +
@@ -307,8 +378,11 @@ function createHospitalityLive() {
       );
       const value = await r.json().catch(() => null);
       if (request.signal.aborted) return;
-      if (r.ok && value?.success && value.game?.id === gameId) render(value);
-      else
+      if (r.ok && complete(value)) {
+        if (active && snapshot && Date.parse(value.generatedAt) < Date.parse(snapshot.generatedAt)) return;
+        render(value, '', !!snapshot);
+        checkDelay();
+      } else if (!snapshot || r.status === 401 || r.status === 403)
         render(
           null,
           value?.message ||
@@ -323,8 +397,9 @@ function createHospitalityLive() {
                 : unavailableText),
         );
     } catch {
-      if (!request.signal.aborted) render(null, unavailableText);
+      if (controller === request && !snapshot) render(null, unavailableText);
     } finally {
+      clearTimeout(timeout);
       if (controller === request) controller = null;
     }
   }
@@ -388,7 +463,7 @@ function createHospitalityLive() {
       toggle.disabled = false;
       if (!same)
         switchMode(isoDay(g) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }));
-      else if (active && snapshot) render(snapshot);
+      else if (snapshot) render(snapshot, '', true);
     },
     drawSeat(i, s, r) {
       const p = positions.get(i);
