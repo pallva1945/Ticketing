@@ -42,7 +42,15 @@ function createHospitalityLive() {
     narrow.addEventListener('change',placePanel);
     placePanel();
   }
+  const filters = new Set(); // Empty means All; keep this across room changes and polling.
+  const labels = {
+    all: text('All', 'Tutti', 'Todos'),
+    in: states.in,
+    arena: text('In the stadium', 'Nello stadio', 'En el estadio'),
+    absent: states.absent,
+  };
   function close() {
+    filters.clear();
     highlight = -1;
     roomSeats.clear();
     clearTimeout(hoverTimer);
@@ -103,48 +111,74 @@ function createHospitalityLive() {
       directory.append(line);
     }
   }
-  function open(name) {
+  function filteredGroup(group, counts) {
+    const matches = status => !filters.size || filters.has(status);
+    if (group.people) {
+      const people = group.people.filter(p => {
+        counts[p.status]++;
+        return matches(p.status);
+      });
+      return { people, count: people.length };
+    }
+    // Everyone inside the selected room is in VIP. Assigned guests elsewhere
+    // can also be in VIP, so use the server's anonymous split for those rows.
+    const companies = (group.companies || []).map(row => {
+      let count = 0;
+      for (const [status, n] of Object.entries(row.byStatus || { in: row.count })) {
+        counts[status] += n;
+        if (matches(status)) count += n;
+      }
+      return { company: row.company, count };
+    }).filter(row => row.count).sort((a,b) => b.count - a.count);
+    return { companies, count: companies.reduce((n,row) => n + row.count, 0) };
+  }
+  function statusButtons(name, counts) {
+    const bar = el('div', 'presenceFilters');
+    for (const [status, label] of Object.entries(labels)) {
+      const button = el('button', null, `${label} (${counts[status]})`);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(status === 'all' ? !filters.size : filters.has(status)));
+      button.onclick = () => {
+        if (status === 'all') filters.clear();
+        else if (!filters.delete(status)) filters.add(status);
+        open(name, true);
+      };
+      bar.append(button);
+    }
+    return bar;
+  }
+  function open(name, resetScroll = false) {
     const room = snapshot?.rooms[name];
     if (!room) return;
-    const group = active ? room : room.listed;
+    const counts = { all: room.count + (room.remaining?.count || 0), in: 0, arena: 0, absent: 0 };
+    const group = active ? filteredGroup(room, counts) : room.listed;
+    const remaining = active && room.remaining ? filteredGroup(room.remaining, counts) : null;
     if (!group) return;
-    if (name !== selected) highlight = -1;
     roomSeats.clear();
-    for(const person of [...(group.people || []), ...(active ? room.remaining?.people || [] : [])]) {
+    for (const person of [...(group.people || []), ...(remaining?.people || [])]) {
       const seat = seatFor(person);
       if (seat != null && !unavailable.has(seat) && (!active || positions.has(seat))) roomSeats.add(seat);
     }
-    const scroll = selected === name ? directory.scrollTop : 0;
+    if (name !== selected || !roomSeats.has(highlight)) highlight = -1;
+    const scroll = !resetScroll && selected === name ? directory.scrollTop : 0;
     selected = name;
     directory.hidden = false;
-    const header = el('div', 'liveHeader', name + ' · ' + group.count),
+    const shown = group.count + (remaining?.count || 0);
+    const header = el('div', 'liveHeader', name + ' · ' + shown),
       exit = el('button', null, '×');
     exit.setAttribute('aria-label', text('Close', 'Chiudi', 'Cerrar'));
     exit.onclick = close;
     header.append(exit);
     directory.replaceChildren(header);
-    if (!group.count)
-      directory.append(
-        el(
-          'p',
-          null,
-          active
-            ? text('No guests inside', 'Nessun ospite presente', 'Sin invitados')
-            : text('No guests listed', 'Lista vuota', 'Lista vacía'),
-        ),
-      );
+    if (active) directory.append(statusButtons(name, counts));
+    if (!shown) directory.append(el('p', null, active
+      ? text('No matching guests', 'Nessun ospite corrispondente', 'Sin coincidencias')
+      : text('No guests listed', 'Lista vuota', 'Lista vacía')));
     appendList(group, true);
-    if (active && room.remaining?.count) {
-      directory.append(
-        el(
-          'h4',
-          null,
-          text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') +
-            ' · ' +
-            room.remaining.count,
-        ),
-      );
-      appendList(room.remaining, false);
+    if (remaining?.count) {
+      directory.append(el('h4', null,
+        text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') + ' · ' + remaining.count));
+      appendList(remaining, false);
     }
     directory.scrollTop = scroll;
     draw();
@@ -290,6 +324,13 @@ function createHospitalityLive() {
     }
   }
   function switchMode(on) {
+    if (!on) {
+      filters.clear();
+      if (selected && snapshot?.rooms[selected]?.listed) {
+        active = false;
+        open(selected, true);
+      }
+    }
     active = on;
     clearInterval(timer);
     controller?.abort();

@@ -77,18 +77,27 @@ type Person = {
   seat: string;
   at: number;
 };
-function group(list: Person[], personal: boolean): LiveGroup {
+function group(list: Person[], personal: boolean, splitByStatus = false): LiveGroup {
   if (personal)
     return {
       count: list.length,
       people: list.sort((a, b) => b.at - a.at).map(({ at, ...p }) => ({ ...p, enteredAt: iso(at) })),
     };
-  const counts = new Map<string, number>();
-  for (const p of list) counts.set(p.company, (counts.get(p.company) || 0) + 1);
+  const counts = new Map<string, { count: number; byStatus?: Record<PresenceStatus, number> }>();
+  for (const p of list) {
+    const row = counts.get(p.company) ?? { count: 0 };
+    row.count++;
+    // Only the remaining roster mixes statuses. Never send individual records for this split.
+    if (splitByStatus && p.status) {
+      row.byStatus ??= { in: 0, arena: 0, absent: 0 };
+      row.byStatus[p.status]++;
+    }
+    counts.set(p.company, row);
+  }
   return {
     count: list.length,
     companies: [...counts]
-      .map(([company, count]) => ({ company, count }))
+      .map(([company, totals]) => ({ company, ...totals }))
       .sort((a, b) => b.count - a.count || a.company.localeCompare(b.company)),
   };
 }
@@ -222,7 +231,7 @@ export function liveSnapshot(
       inside: list.length,
       expected: roster.count,
       listed: roster,
-      remaining: group(remaining.get(area)!, personal),
+      remaining: group(remaining.get(area)!, personal, true),
     };
   }
   return {

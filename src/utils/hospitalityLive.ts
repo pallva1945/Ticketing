@@ -22,7 +22,7 @@ export type LiveGroup = {
     seat: string;
     enteredAt: string | null;
   }[];
-  companies?: { company: string; count: number }[];
+  companies?: { company: string; count: number; byStatus?: Record<PresenceStatus, number> }[];
 };
 export type LiveGame = { id: string; date: string; name: string };
 export type LiveSnapshot = {

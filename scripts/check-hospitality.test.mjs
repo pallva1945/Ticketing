@@ -279,7 +279,7 @@ test('Seat map: UID wins over text, no fallback on unknown UID, list click and L
  assert.equal(run(`(()=>{const lines=[];live.tooltip(0,lines);return lines.find(x=>x[0]==='VIP:')?.[1]})()`),'Corporate','VIP is the assigned room, not the scan room');
  assert.equal(run(`(()=>{const lines=[];live.tooltip(1,lines);return lines.flat().join(' ')})()`),'VIP: No');
  assert.equal(info(0),'In VIP');assert.equal(info(1),undefined);assert.equal(info(2),'Non arrivati');
- nodes.liveWest.children[1].onclick();assert.equal(camera(),initial,'map room');assert.equal(nodes.liveDirectory.children[1].disabled,false);nodes.liveDirectory.children[1].onclick();assert.equal(run('live.highlight'),0);
+ nodes.liveWest.children[1].onclick();assert.equal(camera(),initial,'map room');assert.equal(nodes.liveDirectory.children[2].disabled,false);nodes.liveDirectory.children[2].onclick();assert.equal(run('live.highlight'),0);
  assert.equal(camera(),initial,'guest highlight');
  run('stage.clientWidth=755;cv.clientHeight=480;resize()');
  assert.equal(camera(),initial,'panel resizing does not refit the map');
@@ -333,4 +333,51 @@ test('Premium side panel: static list click highlights the seat without live col
  run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(response)})})`);
  nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
  assert.equal(run('(()=>{const lines=[];live.tooltip(0,lines);return lines.flat().join(" ")})()'),'VIP: —','restricted company totals cannot expose VIP by seat');
+});
+
+test('Premium Live filters combine statuses, retain selection and only highlight visible guests', async () => {
+  const data = liveFixture();
+  const bands = ['A','C','D','E'];
+  const tickets = bands.map((uid,i) => ({uid, seat_old:`GALLERIA C Posto ${178+i}`, Gm_Date_time:'12/10/2026', sell:'CORP'}));
+  data.passes = tickets.map(({uid,seat_old}) => ({game_id:'a', hospitality_id:'id'+uid, uid, seat:seat_old,
+    user_full_name:uid, company:'Host', vip_area:'Corporate'}));
+  const {run,nodes} = await loadMap('26-27',tickets,{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:4,sellable:5604});
+  const mock = (personal) => {
+    const snapshot = liveSnapshot(data,'a',personal);
+    run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify({...snapshot,success:true})})})`);
+  };
+  mock(true);
+  run('let poll;setInterval=fn=>{poll=fn};k=0.23;tx=-22;ty=-321');
+  nodes.liveSwitch.checked=true;
+  nodes.liveSwitch.onchange();
+  await new Promise(r=>setImmediate(r));
+  nodes.premiumRooms.children[0].onclick();
+  const list = () => nodes.liveDirectory.children;
+  const chips = () => list()[1].children;
+  const click = n => chips()[n].onclick();
+  const names = () => list().filter(node=>node.className==='livePerson').map(node=>node.children[0].textContent).sort().join('');
+  const highlights = () => run(`(()=>{let n=0;live.drawHighlights({save(){},restore(){},beginPath(){},stroke(){},arc(){n++},moveTo(){}},5);return n})()`);
+  assert.equal(chips().map(node=>node.textContent).join('|'),'Tutti (4)|In VIP (1)|Nello stadio (2)|Non arrivati (1)');
+  assert.equal(names(),'ACDE');
+  click(1); // A is assigned Corporate but inside Panorama.
+  assert.equal(names(),'A');assert.equal(highlights(),1);
+  click(2);assert.equal(names(),'ACD');assert.equal(highlights(),3);
+  nodes.liveWest.children[1].onclick();
+  assert.equal(names(),'APrivate guest B');
+  nodes.premiumRooms.children[0].onclick();
+  assert.equal(names(),'ACD');
+  data.scans = data.scans.filter(scan=>scan.wristband!=='D');
+  mock(true);await run('poll()');
+  assert.equal(names(),'AC');assert.equal(highlights(),2);
+  click(1);assert.equal(names(),'C');
+  click(2);assert.equal(names(),'ACDE');
+  click(3);assert.equal(names(),'DE');
+  click(0);assert.equal(names(),'ACDE');
+  mock(false);await run('poll()');
+  const counts = () => list().filter(n=>n.className==='liveRow').map(n=>n.children[0].textContent).join(',');
+  assert.equal(names(),'');assert.equal(counts(),'4');assert.equal(highlights(),0);
+  click(1);assert.equal(counts(),'1');click(2);assert.equal(counts(),'2');
+  assert.ok(run('k===0.23&&tx===-22&&ty===-321'));
+  mock(true);nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+  assert.equal(names(),'ACDE');assert.ok(!list().some(n=>n.className==='presenceFilters'));
 });
