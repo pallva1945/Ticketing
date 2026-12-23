@@ -17,6 +17,8 @@ body{display:flex;flex-direction:column}
 button,input{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<link rel="stylesheet" href="live.css">
+<script src="live.js"></script>
 </head>
 <body>
 <style>
@@ -55,7 +57,9 @@ button,input{font:inherit;color:inherit}
 </style>
 <div id="bar">
   <div id="brand"><img id="comp" alt="" hidden><div id="matchup"><img src="logo.png" alt="Pallacanestro Varese"><h1 id="title">Itelyum Arena</h1><img id="opp" alt="" hidden></div><div id="when">&nbsp;</div></div>
-  <label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
+  <div id="gameTools"><label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
+    <label id="liveLabel"><input type="checkbox" role="switch" id="liveSwitch" disabled>Live</label></div>
+  <section id="livePanel" hidden><div id="liveStamp"></div><div id="liveWarning" role="status"></div><div id="liveTotals"></div><div id="liveKey"></div></section>
   <div id="kpi"><span id="pct">–</span><div id="meter"><div id="track"><div id="fill"></div></div><span id="count">cargando…</span></div></div>
   <div id="tools">
     <input id="q" type="search" placeholder="Buscar asiento o nombre" aria-label="Buscar asiento o nombre">
@@ -74,7 +78,7 @@ button,input{font:inherit;color:inherit}
 #tip .r span:last-child{color:var(--text);font-variant-numeric:tabular-nums;text-align:right;font-weight:500}
 #tip .crm{margin-top:7px;padding-top:7px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 </style>
-<div id="stage"><canvas id="c" aria-label="Mapa de asientos"></canvas></div>
+<div id="stage"><div id="liveEast"></div><div id="liveWest"></div><canvas id="c" aria-label="Mapa de asientos"></canvas></div>
 <div id="tip" role="status"></div>
 
 <style>
@@ -92,6 +96,7 @@ button,input{font:inherit;color:inherit}
 .chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
 </style>
 <div id="legend" aria-label="Leyenda">
+  <section id="liveDirectory" hidden></section>
   <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span id="scalelabel">valor por partido</span><i id="zero"></i><span id="zerolabel">0 €</span></div>
   <div class="lgtitle">Tipo de venta</div>
 </div>
@@ -162,13 +167,14 @@ const scaleT=v=>vmax===vmin?0.5:(Math.sqrt(v)-Math.sqrt(vmin))/(Math.sqrt(vmax)-
 const colorOf=(o,i)=>unavailable.has(i)?PRESS_COLOR:!o?EMPTY:o[3]<=0?FREE:ramp(scaleT(o[3]));
 const kind=o=>!o?'Libre':(o[1]||'Sin sell');
 
+const live=createHospitalityLive();let lastPointer=[0,0];
 function fit(b){
   const [x0,y0,x1,y1]=b||bounds,pad=Math.min(28,W*0.04);
   k=Math.min((W-2*pad)/(x1-x0),(H-2*pad)/(y1-y0));
   tx=(W-(x1-x0)*k)/2-x0*k; ty=(H-(y1-y0)*k)/2-y0*k; draw();
 }
 function resize(){
-  dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=stage.clientHeight;
+  dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=live.active?cv.clientHeight:stage.clientHeight;
   if(!W||!H)return;
   cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); fit(view);
 }
@@ -192,11 +198,12 @@ function draw(){
       ctx.beginPath(); ctx.arc(s[0],s[1],r,0,2*Math.PI); ctx.stroke();
       continue;
     }
+    if(live.active&&live.drawSeat(i,s,r))continue;
     const hiFree=!occ[i]&&filter.has('Libre');
     ctx.fillStyle=hiFree?EMPTY_HI:cols[i]; ctx.beginPath(); ctx.arc(s[0],s[1],occ[i]||hiFree?r:r*0.86,0,7); ctx.fill();
   }
   ctx.globalAlpha=1;
-  const sel=hover>=0?hover:pinned;
+  const sel=hover>=0?hover:live.highlight>=0?live.highlight:pinned;
   if(sel>=0){const s=seats[sel];
     ctx.save(); ctx.shadowColor='rgba(255,255,255,.75)'; ctx.shadowBlur=14*dpr;
     ctx.lineWidth=Math.max(5,2.5/k); ctx.strokeStyle='#fff';
@@ -257,6 +264,7 @@ function pick(px,py){
 function el(tag,cls,text){const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e;}
 function showTip(i,px,py){
   if(i<0){tip.style.display='none';return;}
+  lastPointer=[px,py];
   const s=seats[i],o=occ[i]; tip.replaceChildren();
   const press=unavailable.has(i);
   tip.style.borderLeftColor=press?PRESS_COLOR:o?cols[i]:'#5a5e68';
@@ -277,6 +285,7 @@ function showTip(i,px,py){
     rows.push([T('Valor partido'),o[3]>0?eur(o[3]):'0 €']);
     if(o[4])rows.push([T('Compra'),o[4]]); }
   else if(!press) rows.push([T('Precio medio {0}',s[5]),avg[s[5]]!=null?eur(avg[s[5]]):T('sin ventas')]);
+  live.tooltip(i,rows);
   for(const [a,v] of rows){ const r=el('div','r'); r.append(el('span',null,a),el('span',null,v)); tip.append(r);}
   if(o&&o[5]>1) tip.append(el('div','crm',T('Asiento con {0} ventas para este partido: se muestra la última.',o[5])));
   tip.style.display='block';
@@ -326,7 +335,7 @@ function setFilter(f){
   document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',filter.has(c.dataset.f)));
   count(); fit();
 }
-document.getElementById('reset').addEventListener('click',()=>{found=null;filter.clear();pinned=-1;view=null;document.getElementById('q').value='';
+document.getElementById('reset').addEventListener('click',()=>{live.clearHighlight();found=null;filter.clear();pinned=-1;view=null;document.getElementById('q').value='';
   document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed','false'));showTip(-1);count();fit();});
 const fold=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const norm=t=>fold(t).replace(/\bpar\b/g,'parterre').replace(/\bgall?\b/g,'galleria').replace(/\btrib\b/g,'tribuna');
@@ -431,13 +440,14 @@ function applyGames(list){
     if(f==='Libre'){const dot=el('i'); dot.style.background=EMPTY; dot.className='libre'; bt.append(dot);}
     bt.append(el('span',null,T(f)),el('small',null,tot[f].toLocaleString(LOC)));
     bt.addEventListener('click',()=>setFilter(f)); lg.append(bt); }
-  showTip(-1); count(); fit();
+  showTip(-1); count(); fit();live.bind(list);
 }
 const isoDay=g=>{const d=pdate(g.date);return d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:''};
 const keyOf=g=>g.season+'|'+g.gm+'|'+isoDay(g);
 let loadId=0;
 let allGames=[],selection=[];
 function load(gs){
+  live.loading(gs);
   if(!gs.length){document.getElementById('count').textContent=T('Sin partidos para esta selección');return;}
   document.getElementById('count').textContent=T('cargando…');
   const id=++loadId;

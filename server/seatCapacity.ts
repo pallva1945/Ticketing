@@ -188,7 +188,7 @@ async function load() {
     const key = fixtureKey(fixture.gm, fixture.date);
     const cap = calculateCapacity(seats, rules, fixture, sales.get(key));
     if (tierRows) cap.tierSales = tiers.get(key) ?? [];
-    return cap;
+    return { ...cap, gameId: fixture.gameId };
   };
   return { games: [...games.values()].sort((a, b) => a.date.localeCompare(b.date)).map(forGame), forGame };
 }

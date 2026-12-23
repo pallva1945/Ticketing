@@ -19,6 +19,7 @@ import { seatMapHandler } from "./seatMapRoutes.js";
 import { capacityHandler } from "./seatCapacity.js";
 import { registerFBRoutes } from "./fbRoutes.js";
 import { registerHospitality } from "./hospitalityRoutes.js";
+import { registerLive } from "./hospitalityLiveRoutes.js";
 import { loadCRMSponsors } from './crmSponsors';
 import { loadCRMHospitality, loadAccountServices } from "./crmHospitality.js";
 import { registerCRMUnifiedRoutes } from "./crmUnifiedRoutes.js";
@@ -1381,6 +1382,7 @@ app.get("/api/sponsorship/bigquery", async (req, res) => {
 
 const clearFB = registerFBRoutes(app, CACHE_TTL, undefined, fbStore.connected);
 const clearHospitality = registerHospitality(app);
+registerLive(app);
 
 // GameDay BigQuery endpoint
 let gameDayCache: { csvContent: string; rawRows: any[]; rowCount: number; timestamp: number } | null = null;

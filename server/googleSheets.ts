@@ -46,3 +46,15 @@ export async function getUncachableGoogleSheetClient() {
 
   return google.sheets({ version: 'v4', auth: oauth2Client });
 }
+
+// Only the connected account's public sharing address, for a read-permission error.
+export async function sheetViewerEmail() {
+  const auth = new google.auth.OAuth2();
+  auth.setCredentials({access_token: await getAccessToken()});
+  try {
+    const {data} = await google.oauth2({version:'v2',auth}).userinfo.get();
+    if (data.email) return data.email;
+  } catch { /* Some connections only grant Drive profile access. */ }
+  const {data} = await google.drive({version:'v3',auth}).about.get({fields:'user(emailAddress)'});
+  return data.user?.emailAddress;
+}

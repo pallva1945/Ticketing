@@ -196,3 +196,84 @@ test('whole-game hospitality vs gameday_db by Game_ID: differences must be under
   }
   assert.equal(differences.length, 0, differences.join('\n'));
 });
+
+import { parseLive, liveSnapshot } from '../server/hospitalityLive.ts';
+import { registerLive } from '../server/hospitalityLiveRoutes.ts';
+
+function liveFixture() {
+  const common = ['game_id','gm_date','gm','company','user_full_name','wristband','vip_area'];
+  const guest = (band, area='Corporate') => ['a','23/12/2026','Demo','Company A','Private guest '+band,band,area];
+  const scan = (band, time, event, area, received = time) => [time,event,...guest(band,area),band==='B'?'':'id'+band,received,'Private seat'];
+  return parseLive([
+    ['scan_time','event',...common,'hospitality_id','received_at','seat'],
+    scan('A','20:30:00','in','Panorama','23/12/2026 20:31:00'),
+    scan('A','20:00:00','arrivo','Corporate','20:33:00'),
+    scan('B','20:12:00','in','Panorama'),
+    scan('C','20:00:00','arrivo'), scan('C','20:05:00','in'), scan('C','20:15:00','out'),
+    scan('D','20:11:00','arrivo'),
+  ],[common,guest('A'),guest('B','Panorama'),guest('C'),guest('D'),guest('','Skybox'),
+    ['b','27/12/2026','Next game','Company B','Other person','A','VIP Lounge']]);
+}
+test('Live: last scan, not upload order; actual room, wristband fallback, arrival and exit',()=>{
+  const x=liveSnapshot(liveFixture(),'',true,new Date('2026-12-22T23:10:00Z'));
+  assert.equal(x.game.id,'a');
+  assert.equal(x.games[0].id,'b');
+  assert.deepEqual(x.totals,{expected:5,inVip:2,inArena:2,notArrived:1});
+  assert.equal(x.rooms.Corporate.expected,3);
+  assert.equal(x.rooms.Corporate.inside,0);
+  assert.equal(x.rooms.Panorama.expected,1);
+  assert.equal(x.rooms.Panorama.inside,2);
+  assert.deepEqual(x.rooms.Panorama.people.map(p=>p.name),['Private guest A','Private guest B']);
+  assert.equal(x.rooms.Panorama.people[0].enteredAt,'2026-12-23T19:30:00.000Z');
+  assert.equal(x.lastScanAt,'2026-12-23T19:33:00.000Z');
+  const next=liveSnapshot(liveFixture(),'b',false);
+  assert.equal(next.lastScanAt,null);
+  assert.equal(next.notArrived.count,1);
+});
+test('Live: guarded on cache hits, restricted company counts only, access error names viewer',async()=>{
+  let handler,loads=0,allowed=true,broken=false;
+  const user={id:1,role:'admin',status:'active'};
+  const setup=()=>registerLive({get(path,fn){assert.equal(path,'/api/hospitality/live');handler=fn}}, {
+    authenticateUser:()=>({email:'test@example.invalid'}),getUserByEmail:async()=>user,
+    getUserPermissions:async()=>allowed?['gameday']:[],sheetViewerEmail:async()=>'viewer@example.invalid',
+    readLive:async()=>{loads++;if(broken)throw Object.assign(Error(),{code:403});return liveFixture()},
+  });
+  const get=()=>handler({query:{game_id:'a'}},{set(k,v){assert.equal(v,'private, no-store')},status(){return this},json(v){return v},sendStatus(s){return s}});
+  setup();assert.equal((await get()).rooms.Panorama.people.length,2);
+  user.role='user';const limited=await get();assert.equal(loads,1);
+  assert.doesNotMatch(JSON.stringify(limited),/Private|people|seat|enteredAt|wristband|hospitality_id/);
+  assert.deepEqual(limited.rooms.Panorama.companies,[{company:'Company A',count:2}]);
+  allowed=false;assert.equal(await get(),403);
+  user.access_level='full';assert.equal((await get()).arena.people.length,2);
+  broken=true;setup();assert.match((await get()).message,/viewer@example.invalid/);
+});
+
+test('Live seat join is scoped to game and hospitality ID, and only available to personal access',()=>{
+ const raw=liveFixture();
+ raw.passes=[{game_id:'a',hospitality_id:'idA',uid:'crm001',seat:'wrong label'},
+ {game_id:'b',hospitality_id:'idA',uid:'other',seat:'other seat'},
+ {game_id:'a',hospitality_id:'idC',uid:'',seat:'fallback seat'},
+ {game_id:'a',hospitality_id:'idE',uid:'crm005',seat:'empty seat'}];
+ const x=liveSnapshot(raw,'a',true);
+ assert.equal(x.seats.length,3);
+ assert.equal(x.rooms.Panorama.people[0].uid,'crm001');
+ assert.deepEqual(x.seats[0],{uid:'crm001',seat:'wrong label',arrival:'2026-12-23T19:00:00.000Z',room:'Panorama',since:'2026-12-23T19:30:00.000Z',entries:1,status:'in'});
+ assert.equal(x.seats[1].status,'arena');assert.equal(x.seats[1].entries,1);
+ assert.equal(x.seats[2].status,'absent');
+ assert.doesNotMatch(JSON.stringify(liveSnapshot(raw,'a',false)),/crm001|wrong label|seat|Private/);
+});
+
+import {loadMap} from './seat-map-harness.mjs';
+test('Seat map: UID wins over text, no fallback on unknown UID, list click and Live off',async()=>{
+ const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP',name:'Buyer',user_name:'Holder'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
+ const before=run('JSON.stringify([occ,cols,sold,capacityForSelection])');
+ const person={uid:'ticket',seat:'GALLERIA C Posto 179',status:'in',room:'Panorama',entries:2};
+ const data={success:true,game:{id:'a'},rooms:{Panorama:{people:[person],count:1,inside:1,expected:2}},totals:{},generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
+ run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(data)})})`);
+ nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+ const info=i=>run(`(()=>{const lines=[];live.tooltip(${i},lines);return lines[0]?.[1]})()`);
+ assert.equal(info(0),'In VIP');assert.equal(info(1),undefined);assert.equal(info(2),'Non arrivati');
+ nodes.liveWest.children[1].onclick();assert.equal(nodes.liveDirectory.children[1].disabled,false);nodes.liveDirectory.children[1].onclick();assert.equal(run('live.highlight'),0);
+ nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();assert.equal(info(0),undefined);
+ assert.equal(run('JSON.stringify([occ,cols,sold,capacityForSelection])'),before);
+});

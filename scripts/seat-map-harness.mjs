@@ -8,12 +8,12 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
     children: [],
     style: {},
     dataset: {},
-    classList: { add() {} },
+    classList: { add() {},toggle() {} },prepend() {},
     append(...items) {
       this.children.push(...items);
     },
-    replaceChildren() {
-      this.children = [];
+    replaceChildren(...items) {
+      this.children = items;
     },
     querySelectorAll: () => [],
     addEventListener() {},
@@ -21,7 +21,7 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
     getContext() {},
   });
   const document = {
-    documentElement: {},
+    documentElement: {},addEventListener() {},body:element(),
     getElementById: (id) => (nodes[id] ??= element()),
     createElement: element,
     querySelector: element,
@@ -43,7 +43,7 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
   const context = vm.createContext({
     document,
     fetch,
-    URLSearchParams,
+    URLSearchParams, AbortController,clearTimeout,clearInterval,setInterval() {},
     window: { setInterval() {} },
     innerWidth: 1024,
     innerHeight: 780,
@@ -54,6 +54,7 @@ export async function loadMap(season, rows, capacity, gm = 'Test', date = '12/10
     },
   });
   const run = (code) => vm.runInContext(code, context);
+  run(read('live.js'));
   run(read('index.html').split('<script>')[1].split('</script>')[0] + '\ndraw=()=>{};');
   await new Promise((resolve) => setImmediate(resolve));
   if (!nodes.title?.textContent) throw new Error(`Map failed: ${nodes.count?.textContent}`);

@@ -13,7 +13,7 @@ const queries = {
                    PARTITION BY season, gm ORDER BY votes DESC, competition
                  ) AS competition
           FROM fixtures`,
-  seats: `SELECT seat_old, user_name, user_last_name, name, last_name, sell,
+  seats: `SELECT CAST(uid AS STRING) AS uid, game_id, seat_old, user_name, user_last_name, name, last_name, sell,
                  discount_type, giveawaytype, comercial_value, buy_date, Gm_Date_time
           FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
           WHERE season = @season AND LOWER(TRIM(gm)) = LOWER(TRIM(@gm))`,
