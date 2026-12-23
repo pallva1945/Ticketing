@@ -160,6 +160,7 @@ function createHospitalityLive() {
       if (seat != null && !unavailable.has(seat) && (!active || positions.has(seat))) roomSeats.add(seat);
     }
     if (name !== selected || !roomSeats.has(highlight)) highlight = -1;
+    const chipScroll = directory.querySelectorAll('.presenceFilters')[0]?.scrollLeft || 0;
     const scroll = !resetScroll && selected === name ? directory.scrollTop : 0;
     selected = name;
     directory.hidden = false;
@@ -170,7 +171,11 @@ function createHospitalityLive() {
     exit.onclick = close;
     header.append(exit);
     directory.replaceChildren(header);
-    if (active) directory.append(statusButtons(name, counts));
+    if (active) {
+      const chips = statusButtons(name, counts);
+      directory.append(chips);
+      chips.scrollLeft = chipScroll;
+    }
     if (!shown) directory.append(el('p', null, active
       ? text('No matching guests', 'Nessun ospite corrispondente', 'Sin coincidencias')
       : text('No guests listed', 'Lista vuota', 'Lista vacía')));

@@ -56,6 +56,8 @@ export const SeatMap = React.memo(function SeatMap({ season, games, crmData, use
   return (
     <iframe
       title="Seat map"
+      allow="fullscreen; screen-wake-lock"
+      allowFullScreen
       src={src}
       className="block w-full h-[640px] lg:h-[780px] border-0 rounded-xl overflow-hidden bg-[#0b0c0f]"
     />

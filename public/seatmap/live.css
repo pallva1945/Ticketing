@@ -159,7 +159,7 @@
   border-color: #92d9fc;
   background: #293548;
 }
-#legend:has(#liveDirectory:not([hidden])) > :not(#liveDirectory):not(#premium) {
+html:not(.arenaTV) #legend:has(#liveDirectory:not([hidden])) > :not(#liveDirectory):not(#premium) {
   display: none;
 }
 #liveDirectory {
@@ -387,9 +387,13 @@
 }
 .presenceFilters {
   display:flex;
-  flex-wrap:wrap;
-  gap:5px;
-  padding:6px 0;
+  flex-wrap:nowrap;
+  white-space:nowrap;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  gap:2px;
+  padding:5px 0;
+  max-width:100%;
 }
 .presenceFilters button {
   cursor:pointer;
@@ -398,11 +402,59 @@
   border-radius:14px;
   background:#191e27;
   color:#d1d8e1;
-  font-size:12px;
-  padding:5px 8px;
+  flex:none;
+  font:600 11px/1.2 var(--display);
+  letter-spacing:-.15px;
+  padding:4px 2px;
 }
 .presenceFilters button[aria-pressed=true] {
   background:#bce5ff;
   border-color:#bce5ff;
   color:#0e1725;
+}
+
+#screenToggle {
+  position:absolute;z-index:2;right:12px;top:12px;display:flex;align-items:center;gap:6px;
+  border:1px solid #414957;border-radius:8px;background:#191e27;color:#e3edfc;
+  font:600 13px/1 var(--body);padding:8px;cursor:pointer;
+}
+#screenToggle:hover {background:#293548;border-color:#92d9fc}
+@media(max-width:1100px){#screenToggle span {display:none}}
+.arenaTV #liveStamp:not(:empty)::before {content:'Live · '}
+@media(min-width:1200px){
+  html.arenaTV body {
+    --tv:clamp(15px,1.04vw,25px);
+    grid-template-columns:clamp(260px,18vw,440px) minmax(0,1fr) clamp(310px,22vw,540px);
+    font-size:var(--tv);
+  }
+  .arenaTV #stage {--strip:clamp(78px,9vh,136px)}
+  .arenaTV #screenToggle {font-size:.85em;padding:.65em}
+  .arenaTV #bar,.arenaTV #legend {padding:1.1em;gap:.55em}
+  .arenaTV #bar {gap:1.15em}
+  .arenaTV #game,.arenaTV #livePanel,.arenaTV #gameTools #liveLabel,.arenaTV .premiumRoom,
+  .arenaTV .liveRoom,.arenaTV #liveDirectory,.arenaTV #legend .chip {font-size:var(--tv)}
+  .arenaTV #premium h2,.arenaTV #brand h1 {font-size:1.55em}
+  .arenaTV #pct {font-size:4em}
+  .arenaTV #gamewrap,.arenaTV #premiumMessage,.arenaTV #premiumNote,.arenaTV #when,.arenaTV #count,
+  .arenaTV #liveDirectory h4,.arenaTV #legend .lgtitle,.arenaTV #scalelabel,.arenaTV #scale,
+  .arenaTV .liveRoom small,.arenaTV #legend .chip small {font-size:calc(var(--tv)*.84)}
+  .arenaTV .liveRoom {max-width:12em}
+  .arenaTV .liveRoom b {font-size:1.85em}
+  .arenaTV .presenceFilters {gap:4px}
+  .arenaTV .presenceFilters button {font-size:clamp(12px,.85vw,21px);padding:5px 5px}
+}
+@media(min-width:880px){
+  html:not(.arenaTV) #liveDirectory {width:calc(100% + 24px);margin-inline:-12px}
+  html:not(.arenaTV) #liveDirectory :is(.livePerson,.liveHeader,p,h4) {padding-inline:12px}
+  .arenaTV #legend:has(#liveDirectory:not([hidden])) {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-auto-rows:max-content;align-content:start;gap:6px;
+  }
+  .arenaTV #legend:has(#liveDirectory:not([hidden])) > :not(.chip) {grid-column:1/-1}
+  .arenaTV #legend:has(#liveDirectory:not([hidden])) > #scale {display:grid;margin:0;padding-bottom:8px}
+  .arenaTV #legend:has(#liveDirectory:not([hidden])) > .lgtitle {display:block}
+  .arenaTV #legend:has(#liveDirectory:not([hidden])) > .chip {
+    display:flex;white-space:normal;min-width:0;padding:6px;gap:5px;overflow-wrap:anywhere;
+  }
+  .arenaTV #liveDirectory {height:clamp(280px,39vh,600px)}
 }
