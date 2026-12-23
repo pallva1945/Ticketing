@@ -59,7 +59,7 @@ button,input{font:inherit;color:inherit}
   <div id="brand"><img id="comp" alt="" hidden><div id="matchup"><img src="logo.png" alt="Pallacanestro Varese"><h1 id="title">Itelyum Arena</h1><img id="opp" alt="" hidden></div><div id="when">&nbsp;</div></div>
   <div id="gameTools"><label id="gamewrap"><span>Partido</span><select id="game" aria-label="Partido"></select></label>
     <label id="liveLabel"><input type="checkbox" role="switch" id="liveSwitch" disabled>Live</label></div>
-  <section id="livePanel" hidden><div id="liveStamp"></div><div id="liveWarning" role="status"></div><div id="liveTotals"></div><div id="liveKey"></div></section>
+  <section id="livePanel" hidden><div id="premiumNote"></div><div id="liveStamp"></div><div id="liveWarning" role="status"></div><div id="liveTotals"></div><div id="liveKey"></div></section>
   <div id="kpi"><span id="pct">–</span><div id="meter"><div id="track"><div id="fill"></div></div><span id="count">cargando…</span></div></div>
   <div id="tools">
     <input id="q" type="search" placeholder="Buscar asiento o nombre" aria-label="Buscar asiento o nombre">
@@ -96,6 +96,7 @@ button,input{font:inherit;color:inherit}
 .chip[aria-pressed="true"] i.libre{background:#ece6dc!important}
 </style>
 <div id="legend" aria-label="Leyenda">
+  <section id="premium"><h2>Premium</h2><div id="premiumRooms"></div><div id="premiumMessage" role="status"></div></section>
   <section id="liveDirectory" hidden></section>
   <div id="scale"><span id="lo"></span><b id="grad"></b><span id="hi"></span><span id="scalelabel">valor por partido</span><i id="zero"></i><span id="zerolabel">0 €</span></div>
   <div class="lgtitle">Tipo de venta</div>
@@ -174,7 +175,7 @@ function fit(b){
   tx=(W-(x1-x0)*k)/2-x0*k; ty=(H-(y1-y0)*k)/2-y0*k; draw();
 }
 function resize(){
-  dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=live.active?cv.clientHeight:stage.clientHeight;
+  dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=cv.clientHeight;
   if(!W||!H)return;
   cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); fit(view);
 }

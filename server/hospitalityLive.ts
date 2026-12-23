@@ -4,6 +4,8 @@ import {
   type LiveGame,
   type LiveSnapshot,
   type LiveGroup,
+  type SeatPresence,
+  type PresenceStatus,
 } from '../src/utils/hospitalityLive.js';
 
 const rome = new Intl.DateTimeFormat('sv-SE', {
@@ -46,10 +48,12 @@ function parse([header = [], ...rows]: string[][], required: string[]) {
     .filter((r) => r.some((x) => x.trim()))
     .map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] || '').trim()])) as Row);
 }
-export function parseLive(movements: string[][], summary: string[][], liste?: string[][]) {
+export function parseLive(movements: string[][], summary: string[][], liste?: string[][], listOnly = false) {
   const common = ['game_id', 'gm', 'gm_date', 'vip_area', 'wristband', 'company', 'user_full_name'];
-  const scans = parse(movements, [...common, 'event', 'scan_time', 'received_at', 'hospitality_id', 'seat']);
-  const guests = parse(summary, common);
+  const scans = listOnly
+    ? []
+    : parse(movements, [...common, 'event', 'scan_time', 'received_at', 'hospitality_id', 'seat']);
+  const guests = listOnly ? [] : parse(summary, common);
   const passes = liste ? parse(liste, ['game_id', 'hospitality_id', 'uid', 'seat']) : [];
   const index = new Map<string, LiveGame>();
   for (const r of [...guests, ...scans]) {
@@ -64,7 +68,15 @@ export function parseLive(movements: string[][], summary: string[][], liste?: st
   }
   return { scans, guests, passes, games: [...index.values()].sort((a, b) => b.date.localeCompare(a.date)) };
 }
-type Person = { uid?: string; name: string; company: string; seat: string; at: number };
+type Person = {
+  status?: PresenceStatus;
+  room?: Room | null;
+  uid?: string;
+  name: string;
+  company: string;
+  seat: string;
+  at: number;
+};
 function group(list: Person[], personal: boolean): LiveGroup {
   if (personal)
     return {
@@ -90,15 +102,19 @@ export function liveSnapshot(
   gameId: string,
   personal: boolean,
   now = new Date(),
-): LiveSnapshot {
+  listOnly = false,
+) {
   const { games } = data;
   const game = gameId
     ? games.find((g) => g.id === gameId)
     : games.find((g) => g.date === rome.format(now).slice(0, 10)) || games[0];
   const passes = data.passes.filter((r) => r.game_id === game?.id && r.hospitality_id);
+
+  const scans = listOnly ? [] : data.scans.filter((r) => r.game_id === game?.id);
+  const assigned = passes.some((p) => p.vip_area)
+    ? passes
+    : data.guests.filter((r) => r.game_id === game?.id);
   const tickets = new Map(passes.map((p) => ['id:' + p.hospitality_id, p]));
-  const scans = data.scans.filter((r) => r.game_id === game?.id),
-    assigned = data.guests.filter((r) => r.game_id === game?.id);
   // Riepilogo has no hospitality_id. Bridge its wristbands to known movement IDs within this game only.
   const ids = new Map<string, string>();
   for (const r of scans) if (r.hospitality_id && r.wristband) ids.set(r.wristband, r.hospitality_id);
@@ -134,55 +150,81 @@ export function liveSnapshot(
       company: field(r.company, prev?.company),
     });
   }
-  const inside = new Map<Room, Person[]>(rooms.map((r) => [r, []])),
-    expected = new Map<Room, number>();
+  const buckets = () => new Map<Room, Person[]>(rooms.map((r) => [r, []]));
+  const listed = buckets(),
+    inside = buckets(),
+    remaining = buckets();
   const arena: Person[] = [],
     absent: Person[] = [];
-  // Before Riepilogo exists use the actual issued passes, not fabricated scans or guest identities.
-  if (!assigned.length)
-    for (const p of passes)
-      if (p.vip_area) assigned.push({ ...p, wristband: '', company: '', user_full_name: '' });
-  for (const r of assigned) {
-    const area = room(r.vip_area);
-    expected.set(area, (expected.get(area) || 0) + 1);
-    const scan = latest.get(key(r));
-    if (scan) {
-      scan.name ||= r.user_full_name;
-      scan.company ||= r.company;
-    } else absent.push({ name: r.user_full_name, company: r.company, seat: r.seat || '', at: 0 });
+  // One presence entry per ticket/seat. Keep unseated passes in the same counting pass,
+  // but never expose their internal fallback keys to the client.
+  const presence = new Map<string, { state: SeatPresence; person: Person; assigned?: Room }>();
+  const seen = new Set<string>();
+  function add(id: string, pass?: Row) {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const scan = latest.get(id),
+      ticket = tickets.get(id) ?? pass;
+    const walkIn = /^(yes|true|si|sì|1)$/i.test(scan?.row.walk_in || '');
+    const uid = walkIn ? '' : ticket?.uid || '',
+      seat = walkIn ? '' : ticket?.seat || '';
+    const current = scan?.row.event === 'in' ? room(scan.row.vip_area) : null;
+    const status = current ? 'in' : scan ? 'arena' : 'absent';
+    const state: SeatPresence = {
+      source: 'premium',
+      uid,
+      seat,
+      status,
+      room: current,
+      arrival: iso(arrivals.get(id) || 0),
+      since: current ? iso(scan!.at) : null,
+      entries: entries.get(id) || 0,
+    };
+    const person: Person = {
+      name: ticket?.user_full_name || scan?.name || '',
+      company: ticket?.company || scan?.company || '',
+      seat: seat || scan?.seat || '',
+      uid,
+      at: current ? scan!.at : arrivals.get(id) || 0,
+      status,
+      room: current,
+    };
+    const area = pass?.vip_area ? room(pass.vip_area) : undefined;
+    if (area) listed.get(area)!.push({ ...person, at: 0, status: undefined, room: undefined });
+    const positionKey = uid ? 'uid:' + uid : seat ? 'seat:' + seat : 'pass:' + id;
+    // Multiple passes may share a printed seat; count the people independently.
+    presence.set(presence.has(positionKey) ? 'pass:' + id : positionKey, { state, person, assigned: area });
   }
-  // Include walk-ins and uploads that precede the summary rebuild, without changing expected capacity.
-  for (const { row, at, seat, name, company } of latest.values()) {
-    const bucket = row.event === 'in' ? inside.get(room(row.vip_area))! : arena;
-    const ticket = tickets.get(key(row));
-    bucket.push({
-      name,
-      company,
-      seat: ticket?.seat || seat,
-      uid: ticket?.uid,
-      at: row.event === 'out' ? arrivals.get(key(row)) || 0 : at,
-    });
+  assigned.forEach((p, i) => add(key(p) || `unassigned:${i}`, p));
+  if (listOnly) {
+    const result = Object.fromEntries(
+      rooms.map((area) => {
+        const roster = group(listed.get(area)!, personal);
+        return [area, { expected: roster.count, listed: roster }];
+      }),
+    );
+    return { game: game || null, rooms: result };
   }
-  // Never include per-pass identifiers, seats, or movement times in the aggregate response.
-  const positions: LiveSnapshot['seats'] = [];
-  if (personal)
-    for (const [id, ticket] of tickets) {
-      const scan = latest.get(id);
-      if ((!ticket.uid && !ticket.seat) || /^(yes|true|si|sì|1)$/i.test(scan?.row.walk_in || '')) continue;
-      const current = scan?.row.event === 'in' ? room(scan.row.vip_area) : null;
-      positions.push({
-        uid: ticket.uid,
-        seat: ticket.seat,
-        status: current ? 'in' : scan ? 'arena' : 'absent',
-        arrival: iso(arrivals.get(id) || 0),
-        room: current,
-        since: current ? iso(scan!.at) : null,
-        entries: entries.get(id) || 0,
-      });
-    }
+  for (const id of latest.keys()) add(id);
+  for (const [id, ticket] of tickets) if (!seen.has(id)) add(id, ticket);
+  const positions: SeatPresence[] = [];
+  for (const { state, person, assigned: area } of presence.values()) {
+    if (state.status === 'in') inside.get(state.room!)!.push(person);
+    else (state.status === 'arena' ? arena : absent).push(person);
+    if (area && state.room !== area) remaining.get(area)!.push(person);
+    if (personal && (state.uid || state.seat)) positions.push(state);
+  }
   const result = {} as LiveSnapshot['rooms'];
-  for (const [area, list] of inside)
-    result[area] = { ...group(list, personal), inside: list.length, expected: expected.get(area) || 0 };
+  for (const [area, list] of inside) {
+    const roster = group(listed.get(area)!, personal);
+    result[area] = {
+      ...group(list, personal),
+      inside: list.length,
+      expected: roster.count,
+      listed: roster,
+      remaining: group(remaining.get(area)!, personal),
+    };
+  }
   return {
     ...(personal ? { seats: positions } : {}),
     games,
@@ -192,11 +234,11 @@ export function liveSnapshot(
     notArrived: group(absent, personal),
     totals: {
       expected: assigned.length,
-      inVip: latest.size - arena.length,
+      inVip: presence.size - arena.length - absent.length,
       inArena: arena.length,
       notArrived: absent.length,
     },
     lastScanAt: iso(last),
     generatedAt: now.toISOString(),
-  };
+  } satisfies LiveSnapshot;
 }

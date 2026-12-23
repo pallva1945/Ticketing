@@ -40,35 +40,51 @@ function createHospitalityLive() {
     directory.hidden = true;
     directory.replaceChildren();
   }
-  function open(name) {
-    if (!snapshot) return;
-    const group = snapshot.rooms[name],
-      scroll = selected === name ? directory.scrollTop : 0;
-    selected = name;
-    directory.hidden = false;
-    const header = el('div', 'liveHeader', name + ' · ' + group.inside),
-      exit = el('button', null, '×');
-    exit.setAttribute('aria-label', text('Close', 'Chiudi', 'Cerrar'));
-    exit.onclick = close;
-    header.append(exit);
-    directory.replaceChildren(header);
-    if (!group.count)
-      directory.append(el('p', null, text('No guests inside', 'Nessun ospite presente', 'Sin invitados')));
+  const onList = text('on the list', 'in lista', 'en lista');
+  const unavailableText = text('Premium unavailable', 'Premium non disponibile', 'Premium no disponible');
+  $('premiumNote').textContent = text(
+    'Live shows Premium guests only for now',
+    'Per ora Live mostra solo gli ospiti Premium',
+    'Por ahora Live solo muestra invitados Premium',
+  );
+  const premiumButtons = new Map();
+  for (const name of ['Corporate', 'Panorama', 'Skybox', 'VIP Lounge']) {
+    const row = el('button', 'premiumRoom');
+    row.append(el('span', null, name), el('b', null, '—'));
+    row.disabled = true;
+    row.onclick = () => open(name);
+    $('premiumRooms').append(row);
+    premiumButtons.set(name, row);
+  }
+  function appendList(group, inside) {
     for (const p of group.people || []) {
       const i = seatFor(p),
         item = el('button', 'livePerson');
-      item.disabled = i == null || !positions.has(i);
+      item.disabled = i == null || unavailable.has(i) || (active && !positions.has(i));
       item.append(
         el('strong', null, p.name || '—'),
         el('small', null, p.company || '—'),
-        el('small', null, `${p.seat || '—'} · ${clock(p.enteredAt)}`),
+        el('small', null, p.seat || '—'),
       );
+      if (active)
+        item.append(
+          el(
+            'small',
+            'personState',
+            inside
+              ? `${states.in} · ${clock(p.enteredAt)}`
+              : p.room
+                ? `${p.room} · ${clock(p.enteredAt)}`
+                : states[p.status],
+          ),
+        );
       item.onclick = () => {
         highlight = i;
         hover = -1;
         showTip(-1);
         if (window.innerWidth < 880) close();
         fit(boxOf([i]));
+        draw();
       };
       directory.append(item);
     }
@@ -76,6 +92,43 @@ function createHospitalityLive() {
       const line = el('p', 'liveRow', p.company || '—');
       line.append(el('b', null, p.count));
       directory.append(line);
+    }
+  }
+  function open(name) {
+    const room = snapshot?.rooms[name];
+    if (!room) return;
+    const group = active ? room : room.listed;
+    const scroll = selected === name ? directory.scrollTop : 0;
+    selected = name;
+    directory.hidden = false;
+    const header = el('div', 'liveHeader', name + ' · ' + group.count),
+      exit = el('button', null, '×');
+    exit.setAttribute('aria-label', text('Close', 'Chiudi', 'Cerrar'));
+    exit.onclick = close;
+    header.append(exit);
+    directory.replaceChildren(header);
+    if (!group.count)
+      directory.append(
+        el(
+          'p',
+          null,
+          active
+            ? text('No guests inside', 'Nessun ospite presente', 'Sin invitados')
+            : text('No guests listed', 'Lista vuota', 'Lista vacía'),
+        ),
+      );
+    appendList(group, true);
+    if (active && room.remaining?.count) {
+      directory.append(
+        el(
+          'h4',
+          null,
+          text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') +
+            ' · ' +
+            room.remaining.count,
+        ),
+      );
+      appendList(room.remaining, false);
     }
     directory.scrollTop = scroll;
   }
@@ -103,18 +156,25 @@ function createHospitalityLive() {
   function render(value, message = '') {
     snapshot = value;
     positions.clear();
-    for (const p of value?.seats || []) {
+    for (const p of active ? value?.seats || [] : []) {
       const i = seatFor(p);
       if (i != null && !unavailable.has(i)) positions.set(i, p);
     }
-    if (!positions.has(highlight)) highlight = -1;
+    if (active && !positions.has(highlight)) highlight = -1;
+    $('premiumMessage').textContent =
+      message ||
+      (!value
+        ? T('cargando…')
+        : active
+          ? text('Inside / on the list', 'Presenti / in lista', 'Dentro / en lista')
+          : onList);
     const age = value?.lastScanAt
       ? (Date.parse(value.generatedAt) - Date.parse(value.lastScanAt)) / 60000
       : null;
     stamp.textContent = value
-      ? `Live · ${text('updated', 'aggiornato', 'actualizado')} ${clock(value.generatedAt)}`
+      ? `${text('updated', 'aggiornato', 'actualizado')} ${clock(value.generatedAt)}`
       : message
-        ? 'Live'
+        ? ''
         : T('cargando…');
     notice.textContent =
       message ||
@@ -138,20 +198,28 @@ function createHospitalityLive() {
     $('liveTotals').replaceChildren(
       ...Object.entries(totals).map(([key, label]) => {
         const line = el('div', 'liveRow', label);
-        line.append(el('b', null, value?.totals[key] ?? '—'));
+        line.append(el('b', null, value?.totals?.[key] ?? '—'));
         return line;
       }),
     );
     buttons.forEach((b, i) => {
       const group = value?.rooms[rooms[i]];
-      b.disabled = !group;
-      b.children[1].textContent = group?.inside ?? '—';
+      const premium = premiumButtons.get(rooms[i]);
+      premium.disabled = b.disabled = !group;
+      premium.children[1].textContent = group
+        ? active
+          ? `${group.inside} / ${group.expected}`
+          : group.expected
+        : '—';
+      b.children[1].textContent = group ? (active ? group.inside : group.expected) : '—';
       b.children[2].textContent = group
-        ? text(
-            `of ${group.expected} expected`,
-            `su ${group.expected} attesi`,
-            `de ${group.expected} previstos`,
-          )
+        ? active
+          ? text(
+              `of ${group.expected} on the list`,
+              `su ${group.expected} in lista`,
+              `de ${group.expected} en lista`,
+            )
+          : onList
         : '—';
     });
     if (!value) close();
@@ -160,15 +228,19 @@ function createHospitalityLive() {
     if (tip.style.display === 'block') showTip(hover >= 0 ? hover : pinned, ...lastPointer);
   }
   async function refresh() {
-    if (controller || !gameId || !active) return;
+    if (controller || !gameId) return;
     const request = new AbortController();
     controller = request;
     try {
-      const r = await fetch('/api/hospitality/live?' + new URLSearchParams({ game_id: gameId }), {
-        credentials: 'include',
-        cache: 'no-store',
-        signal: request.signal,
-      });
+      const r = await fetch(
+        '/api/hospitality/live?' +
+          new URLSearchParams({ game_id: gameId, ...(active ? {} : { mode: 'list' }) }),
+        {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: request.signal,
+        },
+      );
       const value = await r.json().catch(() => null);
       if (request.signal.aborted) return;
       if (r.ok && value?.success && value.game?.id === gameId) render(value);
@@ -180,15 +252,14 @@ function createHospitalityLive() {
               ? text('GameDay access required', 'Accesso GameDay richiesto', 'Se requiere acceso GameDay')
               : r.status === 404
                 ? text(
-                    'No scans yet for this game',
-                    'Nessuna scansione per questa partita',
-                    'Sin escaneos para este partido',
+                    'No Premium list for this game',
+                    'Nessuna lista Premium per questa partita',
+                    'Sin lista Premium para este partido',
                   )
-                : text('Live unavailable', 'Live non disponibile', 'Live no disponible')),
+                : unavailableText),
         );
     } catch {
-      if (!request.signal.aborted)
-        render(null, text('Live unavailable', 'Live non disponibile', 'Live no disponible'));
+      if (!request.signal.aborted) render(null, unavailableText);
     } finally {
       if (controller === request) controller = null;
     }
@@ -207,12 +278,19 @@ function createHospitalityLive() {
     close();
     showTip(-1);
     resize();
-    if (on) {
-      render(null);
-      if (gameId) {
-        refresh();
-        timer = setInterval(refresh, 10000);
-      } else render(null, text('No game ID available', 'Game ID non disponibile', 'Sin Game ID'));
+    render(
+      null,
+      gameId
+        ? ''
+        : text(
+            'No Premium list for this game',
+            'Nessuna lista Premium per questa partita',
+            'Sin lista Premium para este partido',
+          ),
+    );
+    if (gameId) {
+      refresh();
+      if (on) timer = setInterval(refresh, 10000);
     }
   }
   toggle.onchange = () => switchMode(toggle.checked);
@@ -222,7 +300,8 @@ function createHospitalityLive() {
   return {
     loading(gs) {
       if (gs.length !== 1 || keyOf(gs[0]) !== fixture) {
-        if (active) switchMode(false);
+        gameId = '';
+        switchMode(false);
         toggle.disabled = true;
         fixture = '';
       }
@@ -239,9 +318,9 @@ function createHospitalityLive() {
         if (index != null && row.uid) byUid.set(String(row.uid).trim(), index);
       }
       toggle.disabled = false;
-      if (!same && isoDay(g) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }))
-        switchMode(true);
-      else if (active) switchMode(true);
+      if (!same)
+        switchMode(isoDay(g) === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }));
+      else if (active && snapshot) render(snapshot);
     },
     drawSeat(i, s, r) {
       const p = positions.get(i);
@@ -271,7 +350,7 @@ function createHospitalityLive() {
       const p = positions.get(i);
       if (!p) return;
       rows.push(
-        ['Live', states[p.status]],
+        [text('Status', 'Stato', 'Estado'), states[p.status]],
         [text('Arrival', 'Arrivo', 'Llegada'), clock(p.arrival)],
         [text('VIP room', 'Sala VIP', 'Sala VIP'), p.room ? `${p.room} · ${clock(p.since)}` : '—'],
         [text('VIP entries', 'Ingressi VIP', 'Entradas VIP'), p.entries],

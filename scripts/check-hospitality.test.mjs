@@ -257,7 +257,7 @@ test('Live seat join is scoped to game and hospitality ID, and only available to
  const x=liveSnapshot(raw,'a',true);
  assert.equal(x.seats.length,3);
  assert.equal(x.rooms.Panorama.people[0].uid,'crm001');
- assert.deepEqual(x.seats[0],{uid:'crm001',seat:'wrong label',arrival:'2026-12-23T19:00:00.000Z',room:'Panorama',since:'2026-12-23T19:30:00.000Z',entries:1,status:'in'});
+ assert.deepEqual(x.seats[0],{source:'premium',uid:'crm001',seat:'wrong label',arrival:'2026-12-23T19:00:00.000Z',room:'Panorama',since:'2026-12-23T19:30:00.000Z',entries:1,status:'in'});
  assert.equal(x.seats[1].status,'arena');assert.equal(x.seats[1].entries,1);
  assert.equal(x.seats[2].status,'absent');
  assert.doesNotMatch(JSON.stringify(liveSnapshot(raw,'a',false)),/crm001|wrong label|seat|Private/);
@@ -276,4 +276,38 @@ test('Seat map: UID wins over text, no fallback on unknown UID, list click and L
  nodes.liveWest.children[1].onclick();assert.equal(nodes.liveDirectory.children[1].disabled,false);nodes.liveDirectory.children[1].onclick();assert.equal(run('live.highlight'),0);
  nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();assert.equal(info(0),undefined);
  assert.equal(run('JSON.stringify([occ,cols,sold,capacityForSelection])'),before);
+});
+
+test('Premium: Liste counts stay static; presence includes unlisted walk-ins and shows remaining guests',()=>{
+ const data=liveFixture();
+ // B is a wristband-only walk-in. A visits Panorama instead of Corporate.
+ data.scans.find(s=>s.wristband==='B').walk_in='yes';
+ data.passes=['A','C','D','E','F'].map((letter,i)=>({game_id:'a',hospitality_id:'id'+letter,uid:'ticket'+letter,seat:'seat'+letter,user_full_name:'Private '+letter,company:'Host',vip_area:['Corporate','Panorama','Panorama','Skybox','VIP Lounge'][i]}));
+ const off=liveSnapshot(data,'a',true,new Date(),true),on=liveSnapshot(data,'a',true);
+ for(const [name,n] of Object.entries({Corporate:1,Panorama:2,Skybox:1,'VIP Lounge':1})){
+   assert.equal(off.rooms[name].listed.count,n);assert.equal(off.rooms[name].expected,n);
+   assert.equal(on.rooms[name].expected,n);
+   assert.ok(on.rooms[name].inside<=n+(name==='Panorama'?1:0));
+ }
+ assert.equal(off.rooms.Corporate.listed.people[0].name,'Private A');
+ assert.equal(off.seats,undefined);
+ assert.equal(on.rooms.Panorama.inside,2);
+ assert.equal(on.rooms.Corporate.remaining.people[0].room,'Panorama');
+ assert.equal(on.rooms.Panorama.remaining.people.filter(p=>p.status==='arena').length,2);
+ assert.equal(on.totals.inVip+on.totals.inArena+on.totals.notArrived,on.totals.expected+1);
+ assert.ok(on.seats.every(p=>p.source==='premium'));
+ const restricted=liveSnapshot(data,'a',false,new Date(),true);
+ assert.deepEqual(restricted.rooms.Panorama.listed.companies,[{company:'Host',count:2}]);
+ assert.doesNotMatch(JSON.stringify(restricted),/Private|seat|ticket|uid|enteredAt/);
+});
+
+test('Premium side panel: static list click highlights the seat without live colours or polling',async()=>{
+ const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
+ const response={success:true,game:{id:'a'},rooms:{Corporate:{expected:1,listed:{count:1,people:[{uid:'ticket',name:'Guest',company:'Host',seat:'Seat 178'}]}}}};
+ run(`let calls=[],timers=0;setInterval=()=>timers++;fetch=async url=>{calls.push(url);return {ok:true,json:async()=>(${JSON.stringify(response)})}}`);
+ nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+ assert.equal(run('calls.length'),1);assert.match(run('calls[0]'),/mode=list/);assert.equal(run('timers'),0);
+ const button=nodes.premiumRooms.children[0];assert.equal(button.children[1].textContent,1);button.onclick();
+ const item=nodes.liveDirectory.children[1];assert.equal(item.children.length,3);item.onclick();assert.equal(run('live.highlight'),0);
+ assert.equal(run('live.active'),false);assert.equal(run('(()=>{const lines=[];live.tooltip(0,lines);return lines.length})()'),0);
 });
