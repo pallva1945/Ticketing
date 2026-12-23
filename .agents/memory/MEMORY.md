@@ -37,4 +37,4 @@
 - [CRM buyer vs ticket holder](crm-buyer-holder.md) — user_* = holder, plain = buyer; Fake 18 on holder age, no holder data = not verifiable.
 - [Unified CRM](crm-unified.md) — one customer DB across sources; spend counted once; visibility from existing permissions; test tokens need role claims.
 - [Close game → Slack report](close-game-slack.md) — no password, "Partite chiuse" tab via BigQuery temp table (no Sheets API); live game row, never stale.
-- [Arena orientation](arena-orientation.md) — real-world hospitality directions differ from the seat plan’s screen axes.
+- [Arena orientation](arena-orientation.md) — physical room directions and the requirement to keep the map stationary during Premium clicks.

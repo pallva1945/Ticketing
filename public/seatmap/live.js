@@ -34,11 +34,22 @@ function createHospitalityLive() {
     highlight = -1;
   const rooms = ['Corporate', 'Skybox', 'Panorama', 'VIP Lounge'];
   const seatFor = (p) => (p.uid ? byUid.get(p.uid) : seatIdx.get((p.seat || '').trim()));
+  const assignments = new Map(), roomSeats = new Set(), pulse = $('seatPulse');
+  // The narrow layout has no sidebars. Expand the summary below, never above the canvas.
+  if (window.matchMedia) {
+    const narrow = window.matchMedia('(max-width: 879px)');
+    const placePanel = () => (narrow.matches ? stage : $('gameTools')).after(panel);
+    narrow.addEventListener('change',placePanel);
+    placePanel();
+  }
   function close() {
+    highlight = -1;
+    roomSeats.clear();
     clearTimeout(hoverTimer);
     selected = '';
     directory.hidden = true;
     directory.replaceChildren();
+    draw();
   }
   const onList = text('on the list', 'in lista', 'en lista');
   const unavailableText = text('Premium unavailable', 'Premium non disponibile', 'Premium no disponible');
@@ -82,7 +93,6 @@ function createHospitalityLive() {
         highlight = i;
         hover = -1;
         showTip(-1);
-        if (window.innerWidth < 880) close();
         draw();
       };
       directory.append(item);
@@ -97,6 +107,13 @@ function createHospitalityLive() {
     const room = snapshot?.rooms[name];
     if (!room) return;
     const group = active ? room : room.listed;
+    if (!group) return;
+    if (name !== selected) highlight = -1;
+    roomSeats.clear();
+    for(const person of [...(group.people || []), ...(active ? room.remaining?.people || [] : [])]) {
+      const seat = seatFor(person);
+      if (seat != null && !unavailable.has(seat) && (!active || positions.has(seat))) roomSeats.add(seat);
+    }
     const scroll = selected === name ? directory.scrollTop : 0;
     selected = name;
     directory.hidden = false;
@@ -130,6 +147,7 @@ function createHospitalityLive() {
       appendList(room.remaining, false);
     }
     directory.scrollTop = scroll;
+    draw();
   }
   const buttons = rooms.map((name, i) => {
     const button = el('button', 'liveRoom');
@@ -155,11 +173,19 @@ function createHospitalityLive() {
   function render(value, message = '') {
     snapshot = value;
     positions.clear();
+    // Assigned hospitality comes only from the authorized list, never from a tablet's actual room.
+    if(value || message || !gameId) assignments.clear();
+    for (const [room,group] of Object.entries(value?.rooms || {})) {
+      for(const person of group.listed?.people || []) {
+        const seat=seatFor(person);
+        if(seat!=null && !unavailable.has(seat)) assignments.set(seat,room);
+      }
+    }
     for (const p of active ? value?.seats || [] : []) {
       const i = seatFor(p);
       if (i != null && !unavailable.has(i)) positions.set(i, p);
     }
-    if (active && !positions.has(highlight)) highlight = -1;
+    if (value && !assignments.has(highlight) && !positions.has(highlight)) highlight = -1;
     $('premiumMessage').textContent =
       message ||
       (!value
@@ -221,9 +247,9 @@ function createHospitalityLive() {
           : onList
         : '—';
     });
-    if (!value) close();
-    else if (selected) open(selected);
-    draw();
+    if (!value && (message || !gameId)) close();
+    else if (value && selected) open(selected);
+    else draw();
     if (tip.style.display === 'block') showTip(hover >= 0 ? hover : pinned, ...lastPointer);
   }
   async function refresh() {
@@ -273,8 +299,6 @@ function createHospitalityLive() {
     document.body.classList.toggle('isLive', on);
     positions.clear();
     snapshot = null;
-    highlight = -1;
-    close();
     showTip(-1);
     render(
       null,
@@ -335,6 +359,26 @@ function createHospitalityLive() {
       }
       return true;
     },
+    drawHighlights(ctx, radius) {
+      if(roomSeats.size) {
+        ctx.save();
+        ctx.strokeStyle='rgba(154,225,255,.8)';
+        ctx.lineWidth=1.6/k;
+        ctx.beginPath();
+        for(const index of roomSeats){
+          const [x,y]=seats[index], ring=radius+1.8/k;
+          ctx.moveTo(x+ring,y);ctx.arc(x,y,ring,0,2*Math.PI);
+        }
+        ctx.stroke();ctx.restore();
+      }
+      pulse.hidden = highlight < 0;
+      if(highlight>=0){
+        const [x,y]=seats[highlight];
+        pulse.style.left=`${tx+k*x}px`;
+        pulse.style.top=`${ty+k*y}px`;
+        pulse.style.width=pulse.style.height=`${Math.max(21,2*k*radius+12)}px`;
+      }
+    },
     get active() {
       return active;
     },
@@ -345,6 +389,11 @@ function createHospitalityLive() {
       highlight = -1;
     },
     tooltip(i, rows) {
+      if (occ[i] || assignments.has(i)) {
+        // Company-only or unavailable lists cannot establish a negative assignment.
+        const canCheck = Object.values(snapshot?.rooms || {}).some(room => Array.isArray(room.listed?.people));
+        rows.push(['VIP:', assignments.get(i) ?? (canCheck ? 'No' : '—')]);
+      }
       const p = positions.get(i);
       if (!p) return;
       rows.push(

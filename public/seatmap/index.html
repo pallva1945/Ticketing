@@ -17,8 +17,8 @@ body{display:flex;flex-direction:column}
 button,input{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<link rel="stylesheet" href="live.css">
-<script src="live.js"></script>
+<link rel="stylesheet" href="live.css?v=premium-ring">
+<script src="live.js?v=premium-ring"></script>
 </head>
 <body>
 <style>
@@ -78,7 +78,7 @@ button,input{font:inherit;color:inherit}
 #tip .r span:last-child{color:var(--text);font-variant-numeric:tabular-nums;text-align:right;font-weight:500}
 #tip .crm{margin-top:7px;padding-top:7px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 </style>
-<div id="stage"><div id="liveEast"></div><div id="liveWest"></div><canvas id="c" aria-label="Mapa de asientos"></canvas></div>
+<div id="stage"><div id="liveEast"></div><div id="liveWest"></div><canvas id="c" aria-label="Mapa de asientos"></canvas><div id="seatOverlay" aria-hidden="true"><div id="seatPulse" hidden></div></div></div>
 <div id="tip" role="status"></div>
 
 <style>
@@ -174,10 +174,11 @@ function fit(b){
   k=Math.min((W-2*pad)/(x1-x0),(H-2*pad)/(y1-y0));
   tx=(W-(x1-x0)*k)/2-x0*k; ty=(H-(y1-y0)*k)/2-y0*k; draw();
 }
-let viewportHeight=0;
+let viewportHeight=0,viewportWidth=0;
 function resize(){
   // Expanding Premium or Live may resize the canvas without resizing the viewport.
-  const keepCamera=W===stage.clientWidth && H>0 && viewportHeight===innerHeight;
+  const keepCamera=W>0 && H>0 && viewportWidth===innerWidth && viewportHeight===innerHeight;
+  viewportWidth=innerWidth;
   viewportHeight=innerHeight;
   dpr=window.devicePixelRatio||1; W=stage.clientWidth; H=cv.clientHeight;
   if(!W||!H)return;
@@ -209,7 +210,8 @@ function draw(){
     ctx.fillStyle=hiFree?EMPTY_HI:cols[i]; ctx.beginPath(); ctx.arc(s[0],s[1],occ[i]||hiFree?r:r*0.86,0,7); ctx.fill();
   }
   ctx.globalAlpha=1;
-  const sel=hover>=0?hover:live.highlight>=0?live.highlight:pinned;
+  live.drawHighlights(ctx,r);
+  const sel=hover>=0?hover:pinned;
   if(sel>=0){const s=seats[sel];
     ctx.save(); ctx.shadowColor='rgba(255,255,255,.75)'; ctx.shadowBlur=14*dpr;
     ctx.lineWidth=Math.max(5,2.5/k); ctx.strokeStyle='#fff';

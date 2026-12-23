@@ -265,21 +265,23 @@ test('Live seat join is scoped to game and hospitality ID, and only available to
 
 import {loadMap} from './seat-map-harness.mjs';
 test('Seat map: UID wins over text, no fallback on unknown UID, list click and Live off',async()=>{
- const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP',name:'Buyer',user_name:'Holder'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
+ const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP',name:'Buyer',user_name:'Holder'},{uid:'regular',seat_old:'GALLERIA C Posto 179',Gm_Date_time:'12/10/2026',sell:'CORP'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:2,sellable:5604});
  run('stage.clientWidth=780;cv.clientHeight=620;resize();k=0.26;tx=-481;ty=-201');
  const camera=()=>run('JSON.stringify([k,tx,ty])');
  const initial=camera();
  const before=run('JSON.stringify([occ,cols,sold,capacityForSelection])');
  const person={uid:'ticket',seat:'GALLERIA C Posto 179',status:'in',room:'Panorama',entries:2};
- const data={success:true,game:{id:'a'},rooms:{Panorama:{people:[person],count:1,inside:1,expected:2}},totals:{},generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
+ const data={success:true,game:{id:'a'},rooms:{Panorama:{people:[person],count:1,inside:1,expected:2,listed:{people:[],count:0}},Corporate:{people:[],count:0,inside:0,expected:1,listed:{people:[person],count:1}}},totals:{},generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
  run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(data)})})`);
  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
  assert.equal(camera(),initial,'Live switch preserves the manual viewport');
- const info=i=>run(`(()=>{const lines=[];live.tooltip(${i},lines);return lines[0]?.[1]})()`);
+ const info=i=>run(`(()=>{const lines=[];live.tooltip(${i},lines);return lines.find(x=>x[0]==="Stato")?.[1]})()`);
+ assert.equal(run(`(()=>{const lines=[];live.tooltip(0,lines);return lines.find(x=>x[0]==='VIP:')?.[1]})()`),'Corporate','VIP is the assigned room, not the scan room');
+ assert.equal(run(`(()=>{const lines=[];live.tooltip(1,lines);return lines.flat().join(' ')})()`),'VIP: No');
  assert.equal(info(0),'In VIP');assert.equal(info(1),undefined);assert.equal(info(2),'Non arrivati');
  nodes.liveWest.children[1].onclick();assert.equal(camera(),initial,'map room');assert.equal(nodes.liveDirectory.children[1].disabled,false);nodes.liveDirectory.children[1].onclick();assert.equal(run('live.highlight'),0);
  assert.equal(camera(),initial,'guest highlight');
- run('cv.clientHeight=480;resize()');
+ run('stage.clientWidth=755;cv.clientHeight=480;resize()');
  assert.equal(camera(),initial,'panel resizing does not refit the map');
  nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();assert.equal(info(0),undefined);
  assert.equal(camera(),initial,'Live off');
@@ -310,7 +312,7 @@ test('Premium: Liste counts stay static; presence includes unlisted walk-ins and
 });
 
 test('Premium side panel: static list click highlights the seat without live colours or polling',async()=>{
- const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
+ const {run,nodes}=await loadMap('26-27',[{uid:'ticket',seat_old:'GALLERIA C Posto 178',Gm_Date_time:'12/10/2026',sell:'CORP'},{uid:'regular',seat_old:'GALLERIA C Posto 179',Gm_Date_time:'12/10/2026',sell:'CORP'}],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:2,sellable:5604});
  const response={success:true,game:{id:'a'},rooms:{Corporate:{expected:1,listed:{count:1,people:[{uid:'ticket',name:'Guest',company:'Host',seat:'Seat 178'}]}}}};
  run(`let calls=[],timers=0;setInterval=()=>timers++;fetch=async url=>{calls.push(url);return {ok:true,json:async()=>(${JSON.stringify(response)})}}`);
  nodes.liveSwitch.checked=false;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
@@ -320,5 +322,15 @@ test('Premium side panel: static list click highlights the seat without live col
  assert.ok(run('k===0.31&&tx===-821&&ty===-506'));
  const item=nodes.liveDirectory.children[1];assert.equal(item.children.length,3);item.onclick();assert.equal(run('live.highlight'),0);
  assert.ok(run('k===0.31&&tx===-821&&ty===-506'));
- assert.equal(run('live.active'),false);assert.equal(run('(()=>{const lines=[];live.tooltip(0,lines);return lines.length})()'),0);
+ assert.equal(run('live.active'),false);
+ assert.equal(run('(()=>{const lines=[];live.tooltip(0,lines);return lines.flat().join(" ")})()'),'VIP: Corporate');
+ assert.equal(run('(()=>{const lines=[];live.tooltip(1,lines);return lines.flat().join(" ")})()'),'VIP: No');
+ assert.equal(run('(()=>{const lines=[];live.tooltip(2,lines);return lines.length})()'),0);
+ nodes.liveDirectory.children[0].children[0].onclick();
+ assert.equal(run('live.highlight'),-1);
+ assert.ok(run('k===0.31&&tx===-821&&ty===-506'));
+ response.rooms.Corporate.listed={count:1,companies:[{company:'Host',count:1}]};
+ run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(response)})})`);
+ nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+ assert.equal(run('(()=>{const lines=[];live.tooltip(0,lines);return lines.flat().join(" ")})()'),'VIP: —','restricted company totals cannot expose VIP by seat');
 });
