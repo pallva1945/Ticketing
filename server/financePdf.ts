@@ -46,7 +46,7 @@ export const percent = (v: number | null | undefined) => {
   return v < 0 ? `(${s})` : s;
 };
 const tone = (v: number | null | undefined) => (v === null || v === undefined || Math.round(v) === 0 ? MUTED : v > 0 ? GOOD : BAD);
-const monthLabel = (ym: string) => `${SHORT[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+const monthLabel = (ym: string) => `${SHORT[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
 const dayLabel = (date: string) => `${Number(date.slice(8, 10))} ${SHORT[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 
 /** File name: PV_Management_Accounts_{YYYY-MM}.pdf for the last closed month. */
@@ -57,15 +57,38 @@ export const reportFileName = (lastClosed: string) => `PV_Management_Accounts_${
 type Kind = 'heading' | 'group' | 'line' | 'subtotal' | 'key';
 interface Cell { text: string; color?: string; }
 interface Row { kind: Kind; label: string; cells: Cell[]; }
-interface Column { head: string; sub?: string; band?: boolean; warn?: string; }
+interface Column { head: string; paired?: boolean; sub?: string; band?: boolean; warn?: string; }
 export interface Statement { title: string; columns: Column[]; bandTitle?: string; rows: Row[]; basis: string; caption: string; }
 
 const num = (v: number | null | undefined): Cell => ({ text: amount(v) });
 
+// Keep original array indices: the P&L includes open months and the balance sheet
+// includes an opening column. Never label an incomplete set of months as a quarter.
+function periods(months: (string | null)[]) {
+  const groups = new Map<string, number[]>();
+  months.forEach((month, i) => {
+    if (!month) return;
+    const calendarMonth = Number(month.slice(5, 7));
+    const start = Number(month.slice(0, 4)) - (calendarMonth < 7 ? 1 : 0);
+    const quarter = 1 + Math.floor(((calendarMonth + 5) % 12) / 3);
+    const head = `Q${quarter} ${String(start).slice(-2)}/${String(start + 1).slice(-2)}`;
+    if (!groups.has(head)) groups.set(head, []);
+    groups.get(head)!.push(i);
+  });
+  return [...groups].flatMap(([head, indices]) => indices.length === 3
+    ? [{ head, indices }]
+    : indices.map(i => ({ head: monthLabel(months[i]!), indices: [i] })));
+}
+
+function periodAmount(values: (number | null)[], indices: number[]) {
+  const present = indices.map(i => values[i]).filter(v => v != null);
+  return num(present.length ? present.reduce((a, b) => a + b, 0) : null);
+}
+
 export function plStatement(pl: PlReport): Statement {
-  const idx = pl.months.map((m, i) => (m.closed ? i : -1)).filter(i => i >= 0);
+  const periodsPl = periods(pl.months.map(m => m.closed ? m.month : null));
   const cells = (r: PlRow): Cell[] => [
-    ...idx.map(i => num(r.actual[i])),
+    ...periodsPl.flatMap(({ indices }) => [periodAmount(r.actual, indices), periodAmount(r.budget, indices)]),
     num(r.ytd.actual), num(r.ytd.budget),
     { text: amount(r.ytd.variance), color: tone(r.ytd.variance) },
     { text: percent(r.ytd.variancePct), color: tone(r.ytd.variance) },
@@ -84,7 +107,7 @@ export function plStatement(pl: PlReport): Statement {
   return {
     title: 'Profit & Loss',
     columns: [
-      ...idx.map(i => ({ head: monthLabel(pl.months[i].month), sub: 'Actual' })),
+      ...periodsPl.flatMap(({ head }) => [{ head, sub: 'Actual', paired: true }, { head: '', sub: 'Budget' }]),
       { head: 'Actual', band: true }, { head: 'Budget', band: true }, { head: 'Variance', band: true }, { head: 'Variance %', band: true },
     ],
     bandTitle: 'Year to date',
@@ -96,20 +119,27 @@ export function plStatement(pl: PlReport): Statement {
 
 export function bsStatement(bs: BsReport): Statement {
   const rows: Row[] = [];
+  const ends = [
+    ...bs.columns.flatMap((c, i) => c.opening ? [{ head: dayLabel(c.date), sub: 'Opening', i }] : []),
+    ...periods(bs.columns.map(c => c.opening ? null : c.date)).map(({ head, indices }) => ({
+      head, sub: indices.length === 3 ? 'Quarter end' : 'Month end', i: indices[indices.length - 1],
+    })),
+  ];
+  const balances = (values: (number | null)[]) => ends.map(({ i }) => num(values[i]));
   for (const side of bs.sides) {
     rows.push({ kind: 'heading', label: side.id === 'assets' ? 'Assets' : 'Equity and liabilities', cells: [] });
     for (const b of side.blocks) {
       rows.push({ kind: 'group', label: b.block, cells: [] });
-      for (const l of b.lines) rows.push({ kind: 'line', label: l.line, cells: [...l.values.map(num), num(l.change)] });
-      rows.push({ kind: 'subtotal', label: `Total ${b.block.toLowerCase()}`, cells: [...b.subtotal.map(num), num(b.change)] });
+      for (const l of b.lines) rows.push({ kind: 'line', label: l.line, cells: [...balances(l.values), num(l.change)] });
+      rows.push({ kind: 'subtotal', label: `Total ${b.block.toLowerCase()}`, cells: [...balances(b.subtotal), num(b.change)] });
     }
-    rows.push({ kind: 'key', label: side.title, cells: [...side.total.map(num), num(side.change)] });
+    rows.push({ kind: 'key', label: side.title, cells: [...balances(side.total), num(side.change)] });
   }
   return {
     title: 'Balance Sheet',
     columns: [
-      ...bs.columns.map((c, i) => ({
-        head: dayLabel(c.date), sub: c.opening ? 'Opening' : 'Month end',
+      ...ends.map(({ head, sub, i }) => ({
+        head, sub,
         warn: Math.abs(bs.difference[i]) > 1 ? `Does not balance by ${amount(bs.difference[i])}` : undefined,
       })),
       { head: 'Change vs', sub: 'opening', band: true },
@@ -122,7 +152,8 @@ export function bsStatement(bs: BsReport): Statement {
 
 export function cfStatement(cf: CfReport): Statement {
   const rows: Row[] = [];
-  const cells = (values: number[], ytd: number) => [...values.map(num), num(ytd)];
+  const flows = periods(cf.months);
+  const cells = (values: number[], ytd: number) => [...flows.map(p => periodAmount(values, p.indices)), num(ytd)];
   for (const b of cf.blocks) {
     rows.push({ kind: 'heading', label: b.block, cells: [] });
     for (const l of b.lines) rows.push({ kind: 'line', label: l.line, cells: cells(l.values, l.ytd) });
@@ -137,7 +168,7 @@ export function cfStatement(cf: CfReport): Statement {
   }
   return {
     title: 'Cash Flow Statement',
-    columns: [...cf.months.map(m => ({ head: monthLabel(m) })), { head: 'Year to date', band: true }],
+    columns: [...flows.map(({ head }) => ({ head })), { head: 'Year to date', band: true }],
     rows,
     caption: 'Euro. Cash in positive, cash out in parentheses.',
     basis: "From the accountant's books, not yet adjusted for management accruals. Opening balance provisional.",
@@ -160,8 +191,9 @@ function fitTable(doc: PDFKit.PDFDocument, s: Statement, width: number, height: 
       const texts = s.rows.map(r => r.cells[i]?.text ?? '');
       const body = Math.max(...texts.map(t => doc.widthOfString(t)), 0);
       doc.fontSize(font * 0.85);
-      const head = Math.max(doc.widthOfString(c.head), c.sub ? doc.widthOfString(c.sub) : 0);
-      return Math.max(body, head) + font * 1.6;
+      const head = Math.max(c.paired ? 0 : doc.widthOfString(c.head), c.sub ? doc.widthOfString(c.sub) : 0);
+      // Keep the two figures within a period closer than adjacent periods.
+      return Math.max(body, head) + font * (s.columns[i - 1]?.paired ? 1 : 1.6);
     });
     const rowH = font + pad * 2;
     const headH = font * 3.2;
@@ -239,7 +271,7 @@ function drawStatement(doc: PDFKit.PDFDocument, s: Statement, p: PageInfo, logo:
   const headTop = y;
   s.columns.forEach((c, i) => {
     const w = f.colW[i] - cellPad;
-    doc.fillColor(INK).font('Helvetica-Bold').fontSize(f.font * 0.88).text(c.head, colX[i], headTop + (c.sub ? 0 : f.font * 0.55), { width: w, align: 'right', lineBreak: false });
+    doc.fillColor(INK).font('Helvetica-Bold').fontSize(f.font * 0.88).text(c.head, colX[i], headTop + (c.sub ? 0 : f.font * 0.55), { width: c.paired ? w + f.colW[i + 1] : w, align: c.paired ? 'center' : 'right', lineBreak: false });
     if (c.sub) doc.fillColor(MUTED).font('Helvetica').fontSize(f.font * 0.8).text(c.sub, colX[i], headTop + f.font * 1.1, { width: w, align: 'right', lineBreak: false });
     if (c.warn) doc.fillColor(BAD).font('Helvetica').fontSize(f.font * 0.7).text(c.warn, colX[i] - f.colW[i] * 0.4, headTop - f.font * 0.95, { width: w + f.colW[i] * 0.4, align: 'right', lineBreak: false });
   });
