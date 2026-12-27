@@ -349,10 +349,9 @@ function createHospitalityLive() {
       expected+=r.expected;
       inside+=r.inside;
     }
-    if (Array.isArray(value.rooms.Corporate.people) && (!Array.isArray(value.seats) ||
-      (snapshot?.seats?.length && !value.seats.length))) return false;
+    if (Array.isArray(value.rooms.Corporate.people) && !Array.isArray(value.seats)) return false;
     return expected === t.expected && inside === t.inVip && expected+inside>0 &&
-      t.inVip+t.inArena+t.notArrived>=expected && (!snapshot?.lastScanAt || !!value.lastScanAt);
+      t.inVip+t.inArena+t.notArrived>=expected;
   }
   function checkDelay() {
     if (!active || !snapshot) return;
@@ -379,7 +378,10 @@ function createHospitalityLive() {
       const value = await r.json().catch(() => null);
       if (request.signal.aborted) return;
       if (r.ok && complete(value)) {
-        if (active && snapshot && Date.parse(value.generatedAt) < Date.parse(snapshot.generatedAt)) return;
+        // A normal response may legitimately have no scans. Only a fallback is stale.
+        if (active && snapshot && !!value.rooms.Corporate.people === !!snapshot.rooms.Corporate.people &&
+            (r.headers?.get('X-Live-Stale') === '1' ||
+             Date.parse(value.generatedAt) < Date.parse(snapshot.generatedAt))) return;
         render(value, '', !!snapshot);
         checkDelay();
       } else if (!snapshot || r.status === 401 || r.status === 403)

@@ -46,7 +46,7 @@ export async function readLive(listOnly = false) {
   if (!columns.every((name, i) => list[i]?.values?.[0]?.[0]?.trim().toLowerCase() === name))
     throw Error('Liste changed during read');
   const rows = list[0].values!.map((_, i) => list.map((col) => col.values?.[i]?.[0] || ''));
-  if (rows.length < 2) throw Error('Empty hospitality roster');
+  if (!rows.slice(1).some(row => row[0].trim() && row[1].trim())) throw Error('Empty hospitality roster');
   if (listOnly) return parseLive([], [], rows, true);
   return parseLive(moves.values || [], summary.values || [], rows);
 }
@@ -72,7 +72,7 @@ export function registerLive(
       }).finally(() => { pending = undefined; });
       return pending;
     }
-    return async (id: string, personal: boolean) => {
+    return async (id: string, personal: boolean, res: express.Response) => {
       let key = id;
       try {
         const batch = await read();
@@ -86,11 +86,11 @@ export function registerLive(
         const forGame = (r: { [key:string]: string }) => r.game_id === key;
         const slice = { games: data.games, passes: data.passes.filter(forGame),
           guests: data.guests.filter(forGame), scans: data.scans.filter(forGame) };
-        const previous = good.get(key)?.data;
+        // A valid Liste is authoritative even after a tablet reset or deleted scans.
+        // Without a roster, a summary alone cannot confirm a reset.
         if ((!slice.passes.length && !slice.guests.length) ||
-          slice.passes.some(p => !p.hospitality_id || !p.vip_area) ||
-          (previous && (slice.scans.length < previous.scans.length ||
-            slice.passes.length < previous.passes.length || slice.guests.length < previous.guests.length)))
+          (!data.passes.length && !slice.scans.length && good.has(key)) ||
+          slice.passes.some(p => !p.hospitality_id || !p.vip_area))
           throw Error('Incomplete game data');
         const result = liveSnapshot(slice, key, personal, batch.at, listOnly);
         const entry = { data: slice, at: batch.at };
@@ -100,6 +100,7 @@ export function registerLive(
       } catch (error) {
         const last = good.get(key);
         if (!last) throw error;
+        res.set('X-Live-Stale', '1');
         return liveSnapshot(last.data, key, personal, last.at, listOnly);
       }
     };
@@ -122,7 +123,7 @@ export function registerLive(
       const listOnly = req.query.mode === 'list';
       let cached;
       try {
-        cached = await (listOnly ? readList(id, personal) : readPresence(id, personal));
+        cached = await (listOnly ? readList : readPresence)(id, personal, res);
       } catch (error) {
         if ([403, 404].includes(Number((error as { code?: number }).code))) {
           const email = await deps.sheetViewerEmail().catch(() => null);
