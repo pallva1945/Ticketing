@@ -1,3 +1,4 @@
+import { costsCache } from './xshopCosts';
 import type express from 'express';
 import { authenticateUser } from './adminRoutes';
 import { loadXShopData, getXShopRefreshHistory, xshopStore, scheduleXShopRebuild } from './xshopApi';
@@ -86,6 +87,25 @@ export function registerXShopRoutes(app: express.Application) {
       res.json({ success: true, ...summary });
     } catch {
       res.status(500).json({ success: false, message: 'The import could not be saved' });
+    }
+  });
+  app.get('/api/merch/costs', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const user = authenticateUser(req);
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Not authenticated' });
+      return;
+    }
+    if (!hasMerchandisingAccess(user)) {
+      res.status(403).json({ success: false, message: 'Merchandising access required' });
+      return;
+    }
+    try {
+      const sync = typeof req.query.sync === 'string' ? Date.parse(req.query.sync) : NaN;
+      const { value } = await costsCache(sync > (costsCache.cachedAt() ?? 0));
+      res.json(value);
+    } catch {
+      res.status(503).json({success:false,message:'XShop costs unavailable'});
     }
   });
   app.get('/api/merch/product-map', async (req, res) => {

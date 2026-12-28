@@ -1,4 +1,4 @@
-import { fetchXShopCosts } from './xshopCosts';
+import { costsCache } from './xshopCosts';
 import type express from 'express';
 import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions } from './db.js';
@@ -292,7 +292,6 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
     };
 
   const readCache = <T>(load: () => Promise<T>) => createReadCache(load, deps.now, TTL_MS, REFRESH_MIN_AGE_MS);
-  const costsCache = readCache(fetchXShopCosts);
   const plCache = readCache(deps.loadPl);
   const bsCache = readCache(deps.loadBs);
   const cfCache = readCache(deps.loadCf);

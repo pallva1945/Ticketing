@@ -22,3 +22,6 @@ XShop COGS: observed multi-unit orders have a cost already extended over the ent
 
 Luis: “pack estivo es el camp”, Bloc Notes and MagSafe are accessories; Canotta is a game jersey. Apply these meanings to historic order titles even without a current catalogue ID.
 **Why:** Pack estivo is a camp service rather than a generic bundle. The product family does not by itself change the books treatment.
+
+Luis wants the recorded cost first, then the current variant or parent cost explicitly labelled estimated. Margin only covers sales with known or estimated cost; gifts are outside it. Untagged Shopify imports and non-game tills are not assumed to be arena or web orders.
+**Why:** missing costs must not inflate performance. The earlier ledger estimate stays separate until specifically authorized.

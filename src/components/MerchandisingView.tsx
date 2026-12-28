@@ -1,3 +1,6 @@
+import { SalesCosts, GiftCosts } from './merchCosts/SalesCosts';
+import { StockCosts } from './merchCosts/StockCosts';
+import { stockTotals, type CostData } from '../utils/merchCosts';
 import { MerchBooksRevenue } from './MerchBooksRevenue';
 import { merchBooksRevenue } from '../utils/merchBooks';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -250,6 +253,40 @@ export const MerchandisingView: React.FC<{
     [baseFilteredOrders, data, selectedFamily]);
   const scopedProducts = useMemo(() => (data?.products || [])
     .filter(product => selectedFamily === 'all' || productFamily(product) === selectedFamily), [data, selectedFamily]);
+  const [costData,setCostData]=useState<CostData|null>(null);
+  const [costFailed,setCostFailed]=useState(false);
+  const [costRetry,setCostRetry]=useState(0);
+  const sync=data?.syncedAt;
+  useEffect(()=>{
+    if (!rawData) return;
+    const controller=new AbortController();
+    setCostFailed(false);
+    fetch(`/api/merch/costs?sync=${encodeURIComponent(sync||'')}`,{signal:controller.signal})
+      .then(async r=>{if(!r.ok) throw new Error('costs'); return r.json();})
+      .then(report=>{if(!controller.signal.aborted)setCostData(report);})
+      .catch(()=>{if(!controller.signal.aborted){setCostData(null);setCostFailed(true);}});
+    return ()=>controller.abort();
+  },[!!rawData,sync,costRetry]);
+  const costNotice=<div className="p-3 rounded-lg bg-amber-50 text-amber-800 text-sm" role="status">
+    {costFailed?<button onClick={()=>setCostRetry(n=>n+1)}>{language==='it'?'Costi non disponibili · Riprova':'Costs unavailable · Retry'}</button>:
+      (language==='it'?'Caricamento costi…':'Loading costs…')}
+  </div>;
+  const salesLines=useMemo(()=>{
+    const selected=new Set(baseFilteredOrders.map(o=>o.id));
+    return costData?.lines.filter(r=>selected.has(r.orderId)&&(selectedFamily==='all'||r.family===selectedFamily))||[];
+  },[baseFilteredOrders,costData,selectedFamily]);
+  const stock=useMemo(()=>costData?.inventory.filter(r=>selectedFamily==='all'||r.family===selectedFamily)||[],[costData,selectedFamily]);
+  // The existing stock charts and drill-down use the same positive units and net prices as Finance.
+  const stockProducts=useMemo(()=>{
+    const index=new Map(stock.map(r=>[r.id,r]));
+    return scopedProducts.map(p=>{
+      const variants=p.variants.map(v=>{
+        const item=index.get(v.id);
+        return {...v,inventoryTracked:item?.units!=null,inventoryQuantity:Math.max(0,item?.units??0),price:item?.price??0};
+      });
+      return {...p,variants,totalInventory:variants.reduce((n,v)=>n+v.inventoryQuantity,0)};
+    }).filter(p=>p.variants.some(v=>v.inventoryTracked));
+  },[stock,scopedProducts]);
   const unifiedCustomers = useMemo(() => data ? buildMerchCustomers(data.customers, data.orders) : [], [data]);
   const scopedCustomers = useMemo(() => {
     if (!data) return [];
@@ -724,8 +761,7 @@ export const MerchandisingView: React.FC<{
   const inventoryStats = useMemo(() => {
     if (!data) return null;
     
-    const products = scopedProducts.filter(p => productFamily(p) !== 'Experiences & Services'
-      && p.variants.some(v => v.inventoryTracked !== false));
+    const products = stockProducts;
     const totalUnits = products.reduce((sum, p) => sum + p.totalInventory, 0);
     const totalValue = products.reduce((sum, p) => {
       return sum + p.variants.reduce((vSum, v) => vSum + (v.price * v.inventoryQuantity), 0);
@@ -773,8 +809,9 @@ export const MerchandisingView: React.FC<{
     
     const outOfStockVariants = allVariants.filter(v => v.quantity <= 0);
     
-    const avgPrice = allVariants.length > 0 
-      ? allVariants.reduce((sum, v) => sum + v.price, 0) / allVariants.length 
+    const priced = allVariants.filter(v=>v.price>0);
+    const avgPrice = priced.length > 0
+      ? priced.reduce((sum, v) => sum + v.price, 0) / priced.length
       : 0;
     
     return {
@@ -791,7 +828,7 @@ export const MerchandisingView: React.FC<{
       outOfStockVariants,
       avgPrice
     };
-  }, [data, scopedProducts]);
+  }, [data, stockProducts]);
 
   const clearMonthFilter = () => {
     setSelectedMonth(null);
@@ -1030,7 +1067,7 @@ export const MerchandisingView: React.FC<{
                 </div>
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Inventory Units')}</p>
-              <p className="text-lg font-bold text-gray-800 dark:text-gray-100">{stats.totalInventory.toLocaleString()}</p>
+              <p className="text-lg font-bold text-gray-800 dark:text-gray-100">{costData ? stockTotals(stock).units.toLocaleString() : '—'}</p>
             </div>
           </div>
 
@@ -1100,6 +1137,7 @@ export const MerchandisingView: React.FC<{
                 </p>}
             </div>
           </div>}
+          {mappedSeason && (costData ? <SalesCosts lines={salesLines} it={language==='it'}/> : costNotice)}
           {gameDayView === 'gameday' && <div data-testid="merch-gameday-table" className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Sales by home game')}</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('Revenue excluding VAT. Arena sales count toward the GameDay goal.')}</p>
@@ -1609,27 +1647,11 @@ export const MerchandisingView: React.FC<{
         </div>
       )}
 
-      {activeTab === 'inventory' && inventoryStats && (
+      {activeTab === 'inventory' && !costData && costNotice}
+      {activeTab === 'inventory' && costData && inventoryStats && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-8 h-8 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center">
-                  <Layers size={16} className="text-blue-600" />
-                </div>
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Total Units')}</p>
-              <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{inventoryStats.totalUnits.toLocaleString()}</p>
-            </div>
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-8 h-8 bg-green-100 dark:bg-green-900/20 rounded-lg flex items-center justify-center">
-                  <DollarSign size={16} className="text-green-600" />
-                </div>
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{language === 'it' ? 'Valore a prezzo di vendita' : 'Inventory at retail'}</p>
-              <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{formatCurrency(inventoryStats.totalValue)}</p>
-            </div>
+          <StockCosts items={stock} it={language==='it'}/>
+          <div className="grid grid-cols-2 gap-4">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
               <div className="flex items-center gap-2 mb-2">
                 <div className="w-8 h-8 bg-orange-100 dark:bg-orange-900/20 rounded-lg flex items-center justify-center">
@@ -1821,7 +1843,7 @@ export const MerchandisingView: React.FC<{
               <div>
                 <p className="text-gray-500 dark:text-gray-400">{t('Stock Health')}</p>
                 <p className="font-bold text-green-600">
-                  {((inventoryStats.healthyStock.length / inventoryStats.totalProducts) * 100).toFixed(0)}% {t('healthy')}
+                  {inventoryStats.totalProducts ? `${((inventoryStats.healthyStock.length / inventoryStats.totalProducts) * 100).toFixed(0)}%` : '—'} {t('healthy')}
                 </p>
               </div>
             </div>
@@ -1831,6 +1853,7 @@ export const MerchandisingView: React.FC<{
 
       {activeTab === 'giveaways' && stats && (
         <div className="space-y-6">
+          {mappedSeason && (costData ? <GiftCosts lines={salesLines} it={language==='it'}/> : costNotice)}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Total Giveaways')}</p>
@@ -1926,7 +1949,7 @@ export const MerchandisingView: React.FC<{
               <div>
                 <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100">{selectedCategory}</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {data.products.filter(p => (productFamily(p)) === selectedCategory).length} {t('products in this category')}
+                  {stockProducts.filter(p => (productFamily(p)) === selectedCategory).length} {t('products in this category')}
                 </p>
               </div>
               <button onClick={() => setSelectedCategory(null)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors">
@@ -1946,7 +1969,7 @@ export const MerchandisingView: React.FC<{
                     </tr>
                   </thead>
                   <tbody>
-                    {data.products
+                    {stockProducts
                       .filter(p => (productFamily(p)) === selectedCategory)
                       .sort((a, b) => b.totalInventory - a.totalInventory)
                       .map(product => {
@@ -1995,10 +2018,10 @@ export const MerchandisingView: React.FC<{
               </div>
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-sm text-gray-500 dark:text-gray-400">
                 <span>
-                  {t('Total')}: {data.products.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.totalInventory, 0).toLocaleString()} {t('units')}
+                  {t('Total')}: {stockProducts.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.totalInventory, 0).toLocaleString()} {t('units')}
                 </span>
                 <span>
-                  {t('Value')}: {formatCurrency(data.products.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.variants.reduce((vs, v) => vs + v.price * v.inventoryQuantity, 0), 0))}
+                  {t('Value')}: {formatCurrency(stockProducts.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.variants.reduce((vs, v) => vs + v.price * v.inventoryQuantity, 0), 0))}
                 </span>
               </div>
             </div>

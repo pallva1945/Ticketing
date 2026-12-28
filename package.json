@@ -25,6 +25,7 @@
     "start": "NODE_ENV=production npx tsx server/index.ts",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
+    "check:xshop-costs": "node --import tsx --test scripts/check-xshop-costs.test.mjs",
     "check:xshop-fb": "node --import tsx --test scripts/check-xshop-fb.test.mjs",
     "check:xshop-webhook": "node --import tsx --test scripts/check-xshop-webhook.test.mjs",
     "check:xshop-monthly": "node --import tsx --test scripts/check-xshop-sales-monthly.test.mjs scripts/check-merch-gameday-view.test.mjs scripts/check-xshop-treatments.test.mjs scripts/check-merch-books.test.mjs",
