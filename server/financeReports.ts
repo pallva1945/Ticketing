@@ -1,3 +1,4 @@
+import { projectCosts } from './merchReconciliation';
 import { costsCache } from './xshopCosts';
 import type express from 'express';
 import { authenticateUser } from './adminRoutes.js';
@@ -326,6 +327,16 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
       const { at, value } = await costsCache(refresh(req));
       res.json({ success: true, updatedAt: stamp(at), ...value });
     } catch (error) { fail(res, 'xshop_costs_unavailable', error); }
+  }));
+
+  // A non-posting alternative to the published statement, never used by the official PDF.
+  app.get('/api/finance/pl-xshop', guarded(async (req, res) => {
+    try {
+      const { at, value } = await plCache(refresh(req));
+      const {rows,details} = await projectCosts(value,refresh(req));
+      if (!details.length) throw new Error('No reconciled months');
+      res.json({success:true,updatedAt:stamp(at),...shapePl(rows),reconciliation:details});
+    } catch (error) { fail(res,'pl_xshop_unavailable',error); }
   }));
 
   app.get('/api/finance/pl', guarded(async (req, res) => {

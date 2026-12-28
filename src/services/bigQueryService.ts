@@ -1289,7 +1289,8 @@ export function convertBigQueryRowsToCRMCSV(rows: any[]): string {
 }
 
 // Fetch GameDay data from BigQuery
-const GAMEDAY_TABLE_ID = process.env.BIGQUERY_GAMEDAY_TABLE_ID || 'gameday_db';
+const configuredGameDay = process.env.BIGQUERY_GAMEDAY_TABLE_ID;
+const GAMEDAY_TABLE_ID = !configuredGameDay || configuredGameDay === 'gameday_db' ? 'gameday_xshop_v1' : configuredGameDay;
 
 export async function fetchGameDayFromBigQuery(): Promise<{ success: boolean; rawRows?: any[]; message: string }> {
   try {

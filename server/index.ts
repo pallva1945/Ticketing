@@ -1385,6 +1385,7 @@ const clearHospitality = registerHospitality(app);
 registerLive(app);
 
 // GameDay BigQuery endpoint
+const GAME_DAY_TTL = 10 * 60 * 1000; // XShop arena sales change during games
 let gameDayCache: { csvContent: string; rawRows: any[]; rowCount: number; timestamp: number } | null = null;
 
 app.get("/api/gameday/bigquery", async (req, res) => {
@@ -1392,7 +1393,7 @@ app.get("/api/gameday/bigquery", async (req, res) => {
     const now = Date.now();
     const forceRefresh = req.query.refresh === 'true';
 
-    if (!forceRefresh && gameDayCache && (now - gameDayCache.timestamp) < CACHE_TTL) {
+    if (!forceRefresh && gameDayCache && (now - gameDayCache.timestamp) < GAME_DAY_TTL) {
       return res.json({
         success: true,
         csvContent: gameDayCache.csvContent,
@@ -1427,7 +1428,7 @@ app.get("/api/gameday/bigquery", async (req, res) => {
 
 app.get("/api/gameday/merch-revenue", async (req, res) => {
   try {
-    if (!gameDayCache?.rawRows) {
+    if (!gameDayCache?.rawRows || Date.now() - gameDayCache.timestamp >= GAME_DAY_TTL) {
       const result = await fetchGameDayFromBigQuery();
       if (result.success && result.rawRows) {
         const now = Date.now();
@@ -2068,7 +2069,7 @@ app.get("/api/cache/status", (req, res) => {
     ticketing: ticketingCache ? { age: now - ticketingCache.timestamp, stale: (now - ticketingCache.timestamp) > CACHE_TTL } : null,
     crm: crmCache ? { age: now - crmCache.timestamp, stale: (now - crmCache.timestamp) > CRM_CACHE_TTL } : null,
     sponsorship: sponsorshipCache ? { age: now - sponsorshipCache.timestamp, stale: (now - sponsorshipCache.timestamp) > CACHE_TTL } : null,
-    gameday: gameDayCache ? { age: now - gameDayCache.timestamp, stale: (now - gameDayCache.timestamp) > CACHE_TTL } : null,
+    gameday: gameDayCache ? { age: now - gameDayCache.timestamp, stale: (now - gameDayCache.timestamp) > GAME_DAY_TTL } : null,
     shopify: shopifyCache ? { age: now - shopifyCache.timestamp, stale: (now - shopifyCache.timestamp) > SHOPIFY_CACHE_TTL } : null,
     merchandising: getXShopCacheStatus(),
   };

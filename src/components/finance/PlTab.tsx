@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlResponse, PlRow, PlSection } from './financeApi';
-import { type FinanceReport, goodBad, money, pct, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
+import { useFinanceReport, type FinanceReport, goodBad, money, pct, ReportFrame, SkeletonTable, stickyCol, stickyCorner, stickyHead } from './FinanceBits';
 import { LoadFailed, UpdatedStamp } from '../bookkeeping/ReadOnlyBits';
 import type { Bk } from '../bookkeeping/useBk';
 import { plLineLabel } from '../../utils/plLabels';
@@ -24,7 +24,12 @@ const BLUE = 'text-blue-600 dark:text-blue-400';
  */
 export const PlTab: React.FC<{ bk: Bk; report: FinanceReport<PlResponse> }> = ({ bk, report }) => {
   const { t } = bk;
-  const { data, loading, failed, retry, refresh } = report;
+  const [preview, setPreview] = useState(!window.location.hash.includes('detail='));
+  const xshop = useFinanceReport<PlResponse>('/pl-xshop',preview);
+  const { data, loading, failed, retry, refresh } = preview ? xshop : report;
+  const it = bk.lang === 'it';
+  const fmt = new Intl.NumberFormat(it?'it-IT':'en-IE',{style:'currency',currency:'EUR'});
+  const impact = data?.reconciliation?.reduce((n,r)=>n+r.delta,0) ?? 0;
   const [mode, setMode] = useState<Mode>('actual');
 
   // Detail drawer, deep-linked as #finance?detail=<line>&month=<YYYY-MM|ytd>[&section=…]; Back closes it.
@@ -41,7 +46,7 @@ export const PlTab: React.FC<{ bk: Bk; report: FinanceReport<PlResponse> }> = ({
     window.history.replaceState(null, '', '#finance');
     setDetail(null);
   }, []);
-  const clickable = (target: RowTarget, month: string, content: React.ReactNode, tone: string, label: string) => (
+  const clickable = (target: RowTarget, month: string, content: React.ReactNode, tone: string, label: string) => preview ? <span className={tone}>{content}</span> : (
     <span role="button" tabIndex={0} aria-label={label} className={`${linkCls} ${tone}`}
       onClick={() => openDetail({ ...target, month })}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail({ ...target, month }); } }}>
@@ -133,7 +138,21 @@ export const PlTab: React.FC<{ bk: Bk; report: FinanceReport<PlResponse> }> = ({
 
   return (
     <div className="space-y-3 pb-10 pt-4">
-      {detail && <PlDetailDrawer key={detailHash(detail)} bk={bk} target={detail} cell={figures(detail)} onClose={closeDetail} />}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <button className={seg(!preview)} aria-pressed={!preview} onClick={()=>setPreview(false)}>{it?'Contabilità pubblicata':'Published books'}</button>
+        <button className={seg(preview)} aria-pressed={preview} onClick={()=>{if(detail)closeDetail();setPreview(true)}}>{it?'Anteprima COGS XShop':'XShop COGS preview'}</button>
+      </div>
+      {preview && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <p>{it?'Proposta non contabilizzata. Solo mesi chiusi. Dettagli contabili e PDF restano sui valori pubblicati.':'Unposted proposal for closed months. Ledger details and PDF still use published amounts.'}</p>
+        {data?.reconciliation && <details className="mt-2">
+          <summary className="cursor-pointer font-semibold">{it?'Variazione EBITDA e risultato netto':'Change to EBITDA and net result'}: {fmt.format(impact)}</summary>
+          <p className="my-2 text-xs">{it?'Costi registrati, di catalogo e da prodotti simili. Per le vendite irrisolte resta la quota della stima precedente. Omaggi esclusi.':'Recorded, catalogue and comparable product costs. Unresolved sales retain their share of the previous provision. Gifts excluded.'}</p>
+          <div className="overflow-auto"><table className="w-full text-right text-xs tabular-nums [&_td]:p-2 [&_th]:p-2"><thead><tr>
+            {(it?['Mese','Area','Costo precedente','COGS proposto','Riserva residua','Effetto EBITDA']:['Month','Area','Prior cost','Proposed COGS','Retained provision','EBITDA impact']).map(h=><th key={h}>{h}</th>)}
+          </tr></thead><tbody>{data.reconciliation.map(r=><tr key={r.month+r.segment}><td>{r.month}</td><td>{r.segment}</td><td>{fmt.format(r.previous)}</td><td>{fmt.format(r.cost)}</td><td>{fmt.format(r.retained)}</td><td className={goodBad(r.delta)}>{fmt.format(r.delta)}</td></tr>)}</tbody></table></div>
+        </details>}
+      </div>}
+      {!preview && detail && <PlDetailDrawer key={detailHash(detail)} bk={bk} target={detail} cell={figures(detail)} onClose={closeDetail} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm dark:border-gray-800 dark:bg-gray-900" role="group" aria-label={t('Monthly columns')}>
           {(['actual', 'budget', 'variance'] as const).map(id => (

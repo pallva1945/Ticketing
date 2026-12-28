@@ -1464,7 +1464,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     try {
       const cache = JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY) || '{}');
       const entry = cache[key];
-      if (entry && (Date.now() - entry.timestamp) < CACHE_MAX_AGE) {
+      if (entry && (Date.now() - entry.timestamp) < (key === 'gameday-pos' ? 600000 : CACHE_MAX_AGE)) {
         return entry.data;
       }
     } catch (e) { /* ignore */ }
@@ -1488,7 +1488,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
     // Try instant hydration from localStorage cache first (only on non-forced loads)
     if (!forceRefresh) {
       const cachedTicketing = getFromLocalCache(ticketingCacheKey);
-      const cachedGameDay = getFromLocalCache('gameday');
+      const cachedGameDay = getFromLocalCache('gameday-pos');
       const cachedSponsor = getFromLocalCache('sponsor-european-reconciliation');
       const cachedMerch = getFromLocalCache('merch-xshop-26-27');
 
@@ -1655,7 +1655,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
     // Primary dashboards must not wait for the full XShop download.
     if (loadedTicketing.length > 0) saveToLocalCache(ticketingCacheKey, loadedTicketing);
-    if (loadedGameDay.length > 0) saveToLocalCache('gameday', loadedGameDay);
+    if (loadedGameDay.length > 0) saveToLocalCache('gameday-pos', loadedGameDay);
     setIsLoadingData(false);
 
 
@@ -2049,7 +2049,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             const loadedGameDay = processGameDayData(convertBigQueryRowsToGameDayCSV(result.rawRows));
             setGameDayData(loadedGameDay);
             setDataSources(prev => ({...prev, gameday: 'bigquery'}));
-            saveToLocalCache('gameday', loadedGameDay);
+            saveToLocalCache('gameday-pos', loadedGameDay);
             results.gameDay = true;
             console.log(`Synced ${loadedGameDay.length} GameDay records`);
           } else {

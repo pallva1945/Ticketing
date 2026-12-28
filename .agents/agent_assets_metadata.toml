@@ -238,3 +238,17 @@ mtime_ms = 1797755623349
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/2ae415c8-f1f7-4823-86a1-ac6beaeeabee/255288af-7f18-4b60-aeab-d63bb2e7d56f"
 storage_version_token = "1797755642677351"
 content_type = "text/html"
+
+[[outputs]]
+id = "aANcFWc5llBK2kf3i15SD"
+uri = "file://generated-artifacts/merch-verifiche-2026-12-28.zip"
+type = "unspecified"
+title = "Merch · Verifiche al 28 dicembre 2026"
+description = "CSV en italiano con 136 filas para revisar costos, stock, márgenes y caja por partido. Incluye columna para responder."
+logical_id = "9c34703d-2485-4220-b0ef-56d2cab5a722"
+content_hash = "sha256:12674d516dcaba2550f84503c5a72903f5d3e611594f1070a99c5d999c43b048"
+size = 4359
+mtime_ms = 1798487009315
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:f9a3c431-c1bb-4237-a63b-8f72d6ba5345/9c34703d-2485-4220-b0ef-56d2cab5a722/538e2569-0019-411b-a409-632429683711"
+storage_version_token = "1798487045880509"
+content_type = "application/octet-stream"

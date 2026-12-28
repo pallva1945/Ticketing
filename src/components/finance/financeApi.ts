@@ -4,6 +4,7 @@ export interface PlYtd { actual: number; budget: number; variance: number; varia
 export interface PlRow { label: string; actual: (number | null)[]; budget: (number | null)[]; ytd: PlYtd; }
 export interface PlSection { id: string; title: string; lines: PlRow[]; subtotal: PlRow; }
 export interface PlResponse {
+  reconciliation?: {month:string;segment:string;previous:number;cost:number;retained:number;delta:number}[];
   updatedAt: string;
   fiscalYear: string;
   months: { month: string; closed: boolean }[];
