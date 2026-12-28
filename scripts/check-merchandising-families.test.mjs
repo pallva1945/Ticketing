@@ -28,7 +28,7 @@ test('season-only products get actual families; collections and promotions remai
 });
 
 test('packs are exclusive; promotional pack tags do not misclassify individual products', () => {
-  assert.equal(classifyMerchFamily('Pack estivo', ['Collezione 80° Anniversario']), 'Bundles');
+  assert.equal(classifyMerchFamily('Pack estivo', ['Collezione 80° Anniversario']), 'Experiences & Services');
   assert.equal(classifyMerchFamily('Tazza Nera', ['Pack Festa del papà']), 'Accessories');
   assert.equal(classifyMerchFamily('Member Platinum Shootaround Experience', ['Non categorizzato']), 'Experiences & Services');
   assert.equal(classifyMerchFamily('Unidentified item', ['26/27', 'Outlet']), 'Unclassified');
@@ -149,7 +149,7 @@ test('missing products and uncertain financial layouts remain explicit, with no 
   assert.equal(uncertain.lineItems[0].netRevenue, 0);
   assert.equal(uncertain.unallocatedRevenue, 20);
   const result = buildMerchFamilyRevenue([mapXShopOrder(imported()), uncertain], []);
-  assert.deepEqual(result.categories, [{ name: 'Unclassified', value: 224.1 }]);
+  assert.deepEqual(result.categories, [{ name: 'Game Jerseys', value: 204.1 }, { name: 'Unclassified', value: 20 }]);
   assert.equal(result.unreconciledOrders, 1);
 });
 
@@ -207,5 +207,18 @@ test('preorders follow regular products even without a catalogue ID; mugs and be
     const o = mapXShopOrder(imported({line_items:[line]}));
     assert.equal(scopeMerchOrders([o], [], family).length, 1);
     assert.equal(buildMerchFamilyRevenue([o], []).categories[0].name, family);
+  }
+});
+
+test('camp, jerseys and accessories resolve from historical sale names without an active product', () => {
+  for (const [family, names] of Object.entries({
+    'Experiences & Services': ['Pack estivo'], 'Game Jerseys': ['CannotA','Canotta nera originale Moore 25-26'],
+    Accessories: ['Bloc Notes','Block Notes','Mag Safe','Magsafe Card Holder','Sciarpa Ottantesimo','Power Bank'],
+    Apparel: ['T-shirt celebrativa 80°','Body neonato'], Bundles: ['Pack regalo'], Unclassified: ['Articolo personalizzato']
+  })) for (const name of names) {
+    const raw=imported(); raw.line_items[0].name=name;
+    const orders=[mapXShopOrder(raw)];
+    assert.equal(scopeMerchOrders(orders,[],family).length,1,name);
+    assert.deepEqual(buildMerchFamilyRevenue(orders,[]).categories,[{name:family,value:204.1}]);
   }
 });

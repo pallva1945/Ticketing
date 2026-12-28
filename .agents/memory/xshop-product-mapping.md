@@ -19,3 +19,6 @@ Preorder is not a product family. Luis wants the regular item's family even for 
 XShop COGS: observed multi-unit orders have a cost already extended over the entire line. Positive product/variant costs are current unit costs, not historical sale costs.
 **Why:** multiplying sale cost by quantity again overstates COGS, and missing historical costs do not prove stock was free.
 **How to apply:** show coverage separately, and keep the sales-cost review distinct from booked Finance figures.
+
+Luis: “pack estivo es el camp”, Bloc Notes and MagSafe are accessories; Canotta is a game jersey. Apply these meanings to historic order titles even without a current catalogue ID.
+**Why:** Pack estivo is a camp service rather than a generic bundle. The product family does not by itself change the books treatment.

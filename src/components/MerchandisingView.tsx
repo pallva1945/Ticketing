@@ -737,7 +737,7 @@ export const MerchandisingView: React.FC<{
     
     const categoryInventory: Record<string, { units: number; value: number; products: number }> = {};
     products.forEach(p => {
-      const cat = p.productType || 'Uncategorized';
+      const cat = productFamily(p);
       if (!categoryInventory[cat]) categoryInventory[cat] = { units: 0, value: 0, products: 0 };
       categoryInventory[cat].units += p.totalInventory;
       categoryInventory[cat].products += 1;
@@ -758,7 +758,7 @@ export const MerchandisingView: React.FC<{
     const allVariants = products.flatMap(p => 
       p.variants.filter(v => v.inventoryTracked !== false).map(v => ({
         productTitle: p.title,
-        productType: p.productType,
+        productType: productFamily(p),
         variantTitle: v.title,
         sku: v.sku,
         price: v.price,
@@ -1716,7 +1716,7 @@ export const MerchandisingView: React.FC<{
                       <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{product.title}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-400 dark:text-gray-500">{product.productType || 'N/A'}</span>
+                      <span className="text-xs text-gray-400 dark:text-gray-500">{productFamily(product)}</span>
                       <span className="text-sm font-bold text-gray-800 dark:text-gray-100 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded">
                         {product.totalInventory.toLocaleString()}
                       </span>
@@ -1926,7 +1926,7 @@ export const MerchandisingView: React.FC<{
               <div>
                 <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100">{selectedCategory}</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {data.products.filter(p => (p.productType || 'Uncategorized') === selectedCategory).length} {t('products in this category')}
+                  {data.products.filter(p => (productFamily(p)) === selectedCategory).length} {t('products in this category')}
                 </p>
               </div>
               <button onClick={() => setSelectedCategory(null)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors">
@@ -1947,7 +1947,7 @@ export const MerchandisingView: React.FC<{
                   </thead>
                   <tbody>
                     {data.products
-                      .filter(p => (p.productType || 'Uncategorized') === selectedCategory)
+                      .filter(p => (productFamily(p)) === selectedCategory)
                       .sort((a, b) => b.totalInventory - a.totalInventory)
                       .map(product => {
                         const inventoryValue = product.variants.reduce((sum, v) => sum + (v.price * v.inventoryQuantity), 0);
@@ -1995,10 +1995,10 @@ export const MerchandisingView: React.FC<{
               </div>
               <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-sm text-gray-500 dark:text-gray-400">
                 <span>
-                  {t('Total')}: {data.products.filter(p => (p.productType || 'Uncategorized') === selectedCategory).reduce((sum, p) => sum + p.totalInventory, 0).toLocaleString()} {t('units')}
+                  {t('Total')}: {data.products.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.totalInventory, 0).toLocaleString()} {t('units')}
                 </span>
                 <span>
-                  {t('Value')}: {formatCurrency(data.products.filter(p => (p.productType || 'Uncategorized') === selectedCategory).reduce((sum, p) => sum + p.variants.reduce((vs, v) => vs + v.price * v.inventoryQuantity, 0), 0))}
+                  {t('Value')}: {formatCurrency(data.products.filter(p => (productFamily(p)) === selectedCategory).reduce((sum, p) => sum + p.variants.reduce((vs, v) => vs + v.price * v.inventoryQuantity, 0), 0))}
                 </span>
               </div>
             </div>

@@ -11,13 +11,14 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 export function classifyMerchFamily(title: string, categories: string[] = []): MerchFamily {
   const name = normalize(title).replace(/^\s*pre[\s-]*order\b[\s:-]*/, '');
   const types = categories.map(normalize);
+  if (/\b(pack[ -]+estivo|summer camp|camp estivo)\b/.test(name)) return 'Experiences & Services';
   if (types.some(c => /^(experiences|birthday experience|coaches club|elite programs|servizio)$/.test(c))
     || /\b(experience|experiences|shootaround|program|bigliett|panorama lounge|coaches.? club)/.test(name)) {
     return 'Experiences & Services';
   }
   // A Father's Day collection tag on a single mug does not turn the mug into a bundle.
   if (/\b(pack|kit|bundle|set)\b/.test(name)) return 'Bundles';
-  if (types.includes('game jersey') || /\b(canott\w*|jersey)\b/.test(name)
+  if (types.includes('game jersey') || /\b(canott\w*|cannott?\w*|jersey)\b/.test(name)
     || (/\basta\b/.test(name) && /\bmaglia\b/.test(name))) return 'Game Jerseys';
   if (types.some(c => /^(sciarpe|cappelli|portachiavi|zaini e borse)$/.test(c))
     || /\b(sciarp\w*|cappell\w*|cap|borracc\w*|tazz?\w*|orsacchiott\w*|beanie|telo|asciugaman\w*|zain\w*|bors\w*|bag|tote|portachiav\w*|portafogl\w*|pallon\w*|pallin\w*|ball|canestro|lanyard|penna|libro|poster|magnet\w*|sticker|scud\w*|calzin\w*|sock\w*|braccial\w*)\b/.test(name)) {
@@ -27,20 +28,26 @@ export function classifyMerchFamily(title: string, categories: string[] = []): M
     || /\b(half[ -]?zip|rugger|felp\w*|hoodie|polo|t[ -]?shirt|giacc\w*|jacket|panta\w*|short\w*|bermuda|costume|smanicat\w*|coprimaglia|tuta)\b/.test(name)) {
     return 'Apparel';
   }
+  if (/\bbody neonato\b/.test(name)) return 'Apparel';
+  if (types.includes('accessori') || /\b(block?[ -]?notes?|mag[ -]?safe|guanti|sacca|thermos|mini puzzle|power[ -]?bank|orologio|fan brush|calendario|bavaglino|sacchetto (regalo|premium)|chiavetta usb|gagliardetto)\b/.test(name)) return 'Accessories';
   return 'Unclassified';
 }
 
-// Preorders can disappear from the live catalogue after launch. Only use the
-// original line title for known exceptions, not for arbitrary missing products.
+// Historical lines can outlive their catalogue entries. Prefer the recorded
+// family except for camp passes previously labelled as generic packs.
 export function resolvedFamily(family: string, title: string): MerchFamily {
-  if (family && family !== 'Unclassified') return family as MerchFamily;
-  return /\b(pre[\s-]*order|tazz?a|orsacchiotto|half[ -]?zip|rugger|beanie)\b/i.test(title)
-    ? classifyMerchFamily(title) : 'Unclassified';
+  if (family && family !== 'Unclassified' && family !== 'Bundles') return family as MerchFamily;
+  const inferred = classifyMerchFamily(title || '');
+  return family === 'Bundles' && inferred !== 'Experiences & Services' ? 'Bundles' : inferred;
 }
 
 export function productFamily(product?: MerchProduct, title = ''): MerchFamily {
-  if (!product || product.productType === 'Unclassified') return resolvedFamily('Unclassified', title || product?.title || '');
-  if (MERCH_FAMILIES.includes(product.productType as MerchFamily)) return product.productType as MerchFamily;
+  if (!product) return classifyMerchFamily(title);
+  if (product.productType === 'Unclassified') {
+    const inferred = classifyMerchFamily(product.title, product.storeCategories);
+    return inferred === 'Unclassified' ? classifyMerchFamily(title) : inferred;
+  }
+  if (MERCH_FAMILIES.includes(product.productType as MerchFamily)) return resolvedFamily(product.productType, title || product.title);
   return classifyMerchFamily(product.title, product.storeCategories || product.productType.split(',').map(c => c.trim()));
 }
 
