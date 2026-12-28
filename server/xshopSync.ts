@@ -63,7 +63,9 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
   const since = full ? null : await store.getState(API_SYNCED_THROUGH_KEY);
   const filters: Record<string, string> = since ? { modified_after: wooGmt(new Date(Date.parse(since) - OVERLAP_MS).toISOString()), dates_are_gmt: 'true' } : {};
   const rawOrders = await fetchAllXShop('orders', request, signal, filters);
-  const rawProducts = await fetchAllXShop('products', request, signal, filters);
+  // A variation's stock, price or cost can change without advancing the parent timestamp.
+  const rawProducts = await fetchAllXShop('products', request, signal, config.id === 'merch' ? {} : filters);
+  if (config.id === 'merch' && !rawProducts.length) throw new Error('Empty XShop catalogue');
   const rawCustomers = await fetchAllXShop('customers', request, signal, { role: 'all' });
   const rawCoupons = config.id === 'fb' ? [] : await fetchAllXShop('coupons', request, signal);
   const refunds = new Map((await mapConcurrent(rawOrders.filter(order => order.refunds?.length), 3, async order => ({

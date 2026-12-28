@@ -395,12 +395,13 @@ export const MerchandisingView: React.FC<{
     const productSales: Record<string, { title: string; revenue: number; quantity: number; type: string }> = {};
     filteredOrders.forEach(order => {
       order.lineItems.forEach(item => {
-        if (!productSales[item.productId]) {
+        const key = item.productId || `line:${item.title}`;
+        if (!productSales[key]) {
           const product = data.products.find(p => p.id === item.productId);
-          productSales[item.productId] = { title: item.title, revenue: 0, quantity: 0, type: productFamily(product) };
+          productSales[key] = { title: item.title, revenue: 0, quantity: 0, type: productFamily(product, item.title) };
         }
-        productSales[item.productId].revenue += merchLineNetRevenue(order, item);
-        productSales[item.productId].quantity += item.quantity;
+        productSales[key].revenue += merchLineNetRevenue(order, item);
+        productSales[key].quantity += item.quantity;
       });
     });
     
@@ -1626,7 +1627,7 @@ export const MerchandisingView: React.FC<{
                   <DollarSign size={16} className="text-green-600" />
                 </div>
               </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Inventory Value')}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{language === 'it' ? 'Valore a prezzo di vendita' : 'Inventory at retail'}</p>
               <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{formatCurrency(inventoryStats.totalValue)}</p>
             </div>
             <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4">

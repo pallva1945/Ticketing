@@ -7,17 +7,18 @@ import { ReportButton, useFinanceReport } from './FinanceBits';
 import type { BsResponse, CfResponse, PlResponse } from './financeApi';
 import { PlTab } from './PlTab';
 import { BsTab } from './BsTab';
+import { XShopCosts } from './XShopCosts';
 import { CfTab } from './CfTab';
 
-export type FinanceTab = 'pl' | 'bs' | 'cf';
+export type FinanceTab = 'pl' | 'bs' | 'cf' | 'cogs';
 const TABS: { id: FinanceTab; label: string }[] = [
-  { id: 'pl', label: 'P&L' }, { id: 'bs', label: 'Balance sheet' }, { id: 'cf', label: 'Cash flow' },
+  { id: 'pl', label: 'P&L' }, { id: 'bs', label: 'Balance sheet' }, { id: 'cf', label: 'Cash flow' }, { id: 'cogs', label: 'COGS' },
 ];
 
 /** `#finance`, `#finance?tab=bs`, `#finance?tab=cf`. */
 export const parseFinanceTab = (hash: string): FinanceTab => {
   const tab = new URLSearchParams(hash.replace(/^#?finance\??/, '')).get('tab');
-  return tab === 'bs' || tab === 'cf' ? tab : 'pl';
+  return tab === 'bs' || tab === 'cf' || tab === 'cogs' ? tab : 'pl';
 };
 
 /** Restricted Finance section: P&L, balance sheet and cash flow, read-only. */
@@ -74,16 +75,17 @@ export const FinancePage: React.FC<{ onBack: () => void; onHome: () => void; dat
           </header>
           {dataStatus}
 
-          <nav role="tablist" className="flex gap-6 border-b border-gray-200 dark:border-gray-800">
+          <nav role="tablist" className="flex overflow-x-auto gap-6 border-b border-gray-200 dark:border-gray-800">
             {TABS.map(({ id, label }) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => choose(id)}
-                className={`relative px-1 pb-3 pt-1 text-sm font-medium transition-colors duration-150 ${tab === id ? 'text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}>
+                className={`relative whitespace-nowrap px-1 pb-3 pt-1 text-sm font-medium transition-colors duration-150 ${tab === id ? 'text-gray-900 dark:text-white' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-300'}`}>
                 {t(label)}
                 <span className={`absolute inset-x-0 -bottom-px h-0.5 rounded-full transition-opacity duration-150 ${tab === id ? 'bg-gray-900 opacity-100 dark:bg-white' : 'opacity-0'}`} />
               </button>
             ))}
           </nav>
 
+          {tab === 'cogs' && <XShopCosts bk={bk} />}
           {tab === 'pl' && <PlTab bk={bk} report={pl} />}
           {tab === 'bs' && <BsTab bk={bk} report={bs} />}
           {tab === 'cf' && <CfTab bk={bk} report={cf} />}

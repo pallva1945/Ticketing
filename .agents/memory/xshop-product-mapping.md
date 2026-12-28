@@ -11,3 +11,11 @@ Shipping charged to customers is Merchandising revenue in the books (Luis, Dec 2
 
 Luis chose to present direct non-store bookings separately below store sales, but include them in the Merchandising goal comparison.
 **Why:** a VB kit transferred at cost can be pro-forma pending a real invoice, not an XShop sale. Never assume a discrepancy is an adjustment or mark up a transfer at cost.
+
+Preorder is not a product family. Luis wants the regular item's family even for an old preorder; Taza/Tazza Nera and Orsacchiotto are accessories.
+**Why:** preorder listings can disappear after launch while historical order lines remain.
+**How to apply:** use the underlying item name for these historical lines, not a generic missing-product fallback.
+
+XShop COGS: observed multi-unit orders have a cost already extended over the entire line. Positive product/variant costs are current unit costs, not historical sale costs.
+**Why:** multiplying sale cost by quantity again overstates COGS, and missing historical costs do not prove stock was free.
+**How to apply:** show coverage separately, and keep the sales-cost review distinct from booked Finance figures.

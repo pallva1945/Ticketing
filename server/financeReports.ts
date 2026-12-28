@@ -1,3 +1,4 @@
+import { fetchXShopCosts } from './xshopCosts';
 import type express from 'express';
 import { authenticateUser } from './adminRoutes.js';
 import { getUserByEmail, getUserPermissions } from './db.js';
@@ -291,6 +292,7 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
     };
 
   const readCache = <T>(load: () => Promise<T>) => createReadCache(load, deps.now, TTL_MS, REFRESH_MIN_AGE_MS);
+  const costsCache = readCache(fetchXShopCosts);
   const plCache = readCache(deps.loadPl);
   const bsCache = readCache(deps.loadBs);
   const cfCache = readCache(deps.loadCf);
@@ -308,7 +310,7 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
   const siteStatus = createReadCache(() => deps.loadSiteStatus(), deps.now, 60_000, 0);
   // Entries behind one P&L cell: 10 minutes per (line, month, section); failures are not cached.
   const detailCache = new Map<string, { at: number; value: FinPlDetail }>();
-  const clearAll = () => { detailCache.clear(); plCache.clear(); bsCache.clear(); cfCache.clear(); siteStatus.clear(); deps.clearLedgerCache?.(); };
+  const clearAll = () => { detailCache.clear(); costsCache.clear(); plCache.clear(); bsCache.clear(); cfCache.clear(); siteStatus.clear(); deps.clearLedgerCache?.(); };
   deps.fastRefresh.onRefreshed(clearAll);
   registerDataStatusRoute(app, '/api/finance/data-status', guarded, {
     clearAll,
@@ -319,6 +321,13 @@ export function registerFinanceReportRoutes(app: express.Application, overrides:
   });
 
   app.get('/api/finance/access', guarded(async (_req, res) => { res.json({ success: true, allowed: true }); }));
+
+  app.get('/api/finance/xshop-costs', guarded(async (req, res) => {
+    try {
+      const { at, value } = await costsCache(refresh(req));
+      res.json({ success: true, updatedAt: stamp(at), ...value });
+    } catch (error) { fail(res, 'xshop_costs_unavailable', error); }
+  }));
 
   app.get('/api/finance/pl', guarded(async (req, res) => {
     try {

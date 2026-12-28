@@ -199,3 +199,13 @@ test('unclassified filter includes missing products and unresolved amounts witho
   assert.equal(buildMerchFamilyRevenue(scoped, products).total, 20);
   assert.equal(buildMerchFamilyRevenue(scopeMerchOrders([order], products, 'Game Jerseys'), products).total, 0);
 });
+
+test('preorders follow regular products even without a catalogue ID; mugs and bears are accessories', () => {
+  for (const [name, family] of [['Half Zip','Apparel'],['Roosters Rugger','Apparel'],['Hoodie','Apparel'],['Beanie','Accessories'],['Canotta','Game Jerseys'],['Taza Nera','Accessories'],['Tazza nera','Accessories'],['Orsacchiotto','Accessories']]) {
+    assert.equal(classifyMerchFamily(name), family);
+    const line = { id: 10, name: `Pre Order ${name} - XL`, product_id: 0, quantity: 1, total: '249', total_tax: '0' };
+    const o = mapXShopOrder(imported({line_items:[line]}));
+    assert.equal(scopeMerchOrders([o], [], family).length, 1);
+    assert.equal(buildMerchFamilyRevenue([o], []).categories[0].name, family);
+  }
+});

@@ -133,7 +133,7 @@ export function buildMerchReport(input: MerchReportInput): MerchReport {
     let units = 0;
     for (const o of orders) {
       for (const item of o.lineItems) {
-        families[productFamily(catalog.get(item.productId))] += merchLineNetRevenue(o, item);
+        families[productFamily(catalog.get(item.productId), item.title)] += merchLineNetRevenue(o, item);
         units += item.quantity;
       }
       families.Unclassified += o.unallocatedRevenue || 0;
@@ -197,7 +197,7 @@ export function buildMerchReport(input: MerchReportInput): MerchReport {
     for (const item of o.lineItems) {
       const key = item.productId || item.title;
       const product = catalog.get(item.productId);
-      const row = byProduct.get(key) ?? { title: product?.title || item.title, family: productFamily(product), units: 0, net: 0 };
+      const row = byProduct.get(key) ?? { title: product?.title || item.title, family: productFamily(product, item.title), units: 0, net: 0 };
       row.units += item.quantity; row.net += merchLineNetRevenue(o, item);
       byProduct.set(key, row);
     }

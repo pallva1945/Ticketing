@@ -9,7 +9,7 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 
 /** Collections and promotions are never used as product families. Ambiguous items stay explicit. */
 export function classifyMerchFamily(title: string, categories: string[] = []): MerchFamily {
-  const name = normalize(title);
+  const name = normalize(title).replace(/^\s*pre[\s-]*order\b[\s:-]*/, '');
   const types = categories.map(normalize);
   if (types.some(c => /^(experiences|birthday experience|coaches club|elite programs|servizio)$/.test(c))
     || /\b(experience|experiences|shootaround|program|bigliett|panorama lounge|coaches.? club)/.test(name)) {
@@ -20,18 +20,26 @@ export function classifyMerchFamily(title: string, categories: string[] = []): M
   if (types.includes('game jersey') || /\b(canott\w*|jersey)\b/.test(name)
     || (/\basta\b/.test(name) && /\bmaglia\b/.test(name))) return 'Game Jerseys';
   if (types.some(c => /^(sciarpe|cappelli|portachiavi|zaini e borse)$/.test(c))
-    || /\b(sciarp\w*|cappell\w*|cap|borracc\w*|tazz\w*|telo|asciugaman\w*|zain\w*|bors\w*|bag|tote|portachiav\w*|portafogl\w*|pallon\w*|pallin\w*|ball|canestro|lanyard|penna|libro|poster|magnet\w*|sticker|scud\w*|calzin\w*|sock\w*|braccial\w*)\b/.test(name)) {
+    || /\b(sciarp\w*|cappell\w*|cap|borracc\w*|tazz?\w*|orsacchiott\w*|beanie|telo|asciugaman\w*|zain\w*|bors\w*|bag|tote|portachiav\w*|portafogl\w*|pallon\w*|pallin\w*|ball|canestro|lanyard|penna|libro|poster|magnet\w*|sticker|scud\w*|calzin\w*|sock\w*|braccial\w*)\b/.test(name)) {
     return 'Accessories';
   }
   if (types.some(c => /^(felpa|t-shirt|t-shirt fl|pantaloni e shorts)$/.test(c))
-    || /\b(felp\w*|hoodie|polo|t[ -]?shirt|giacc\w*|jacket|panta\w*|short\w*|bermuda|costume|smanicat\w*|coprimaglia|tuta)\b/.test(name)) {
+    || /\b(half[ -]?zip|rugger|felp\w*|hoodie|polo|t[ -]?shirt|giacc\w*|jacket|panta\w*|short\w*|bermuda|costume|smanicat\w*|coprimaglia|tuta)\b/.test(name)) {
     return 'Apparel';
   }
   return 'Unclassified';
 }
 
-export function productFamily(product?: MerchProduct): MerchFamily {
-  if (!product) return 'Unclassified';
+// Preorders can disappear from the live catalogue after launch. Only use the
+// original line title for known exceptions, not for arbitrary missing products.
+export function resolvedFamily(family: string, title: string): MerchFamily {
+  if (family && family !== 'Unclassified') return family as MerchFamily;
+  return /\b(pre[\s-]*order|tazz?a|orsacchiotto|half[ -]?zip|rugger|beanie)\b/i.test(title)
+    ? classifyMerchFamily(title) : 'Unclassified';
+}
+
+export function productFamily(product?: MerchProduct, title = ''): MerchFamily {
+  if (!product || product.productType === 'Unclassified') return resolvedFamily('Unclassified', title || product?.title || '');
   if (MERCH_FAMILIES.includes(product.productType as MerchFamily)) return product.productType as MerchFamily;
   return classifyMerchFamily(product.title, product.storeCategories || product.productType.split(',').map(c => c.trim()));
 }
@@ -41,7 +49,7 @@ export function scopeMerchOrders(orders: MerchOrder[], products: MerchProduct[],
   if (family === 'all') return orders;
   const catalog = new Map(products.map(product => [product.id, product]));
   return orders.flatMap(order => {
-    const lineItems = order.lineItems.filter(item => productFamily(catalog.get(item.productId)) === family);
+    const lineItems = order.lineItems.filter(item => productFamily(catalog.get(item.productId), item.title) === family);
     const pending = family === 'Unclassified' ? order.unallocatedRevenue || 0 : 0;
     if (!lineItems.length && !pending) return [];
     const net = lineItems.reduce((sum, item) => sum + merchLineNetRevenue(order, item), pending);
@@ -70,7 +78,7 @@ export function buildMerchFamilyRevenue(orders: MerchOrder[], products: MerchPro
     if (order.revenueAllocation === 'order-discount') allocatedDiscountOrders++;
     if (order.revenueAllocation === 'unreconciled') unreconciledOrders++;
     for (const item of order.lineItems) {
-      const family = productFamily(catalog.get(item.productId));
+      const family = productFamily(catalog.get(item.productId), item.title);
       totals.set(family, totals.get(family)! + merchLineNetRevenue(order, item));
     }
     totals.set('Unclassified', totals.get('Unclassified')! + (order.unallocatedRevenue || 0));

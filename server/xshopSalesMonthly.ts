@@ -1,6 +1,6 @@
 import type { MerchOrder, MerchPendingOrder, MerchProduct } from '../src/types/merchandising';
 import { isMerchSale, merchLineNetRevenue } from '../src/types/merchandising';
-import { productFamily } from '../src/utils/merchandisingFamilies';
+import { productFamily, resolvedFamily } from '../src/utils/merchandisingFamilies';
 import { periodOf } from '../src/utils/corpVerticals';
 import { getBigQueryClient } from '../src/services/bigQueryService';
 import { romeDay } from '../src/utils/fixtureEligibility';
@@ -205,7 +205,7 @@ export function aggregateXShopMonthly(contributions: Iterable<XShopContribution>
     const key = c.kind === 'product' ? `${c.period}|p|${c.product_id}|${c.sku}|${c.product_id || c.sku ? '' : c.name}|${c.channel}` : `${c.period}|${c.kind}|${c.channel}`;
     let found = rows.get(key);
     if (!found) {
-      const base = c.kind === 'product' ? { row_type: 'product' as const, product_family: c.product_family ?? catalogue(c.product_id).family, product_id: c.product_id, product_name: c.name || catalogue(c.product_id).title, sku: c.sku }
+      const base = c.kind === 'product' ? { row_type: 'product' as const, product_family: resolvedFamily(c.product_family ?? catalogue(c.product_id).family, c.name), product_id: c.product_id, product_name: c.name || catalogue(c.product_id).title, sku: c.sku }
         : c.kind === 'unsplit' ? { row_type: 'product' as const, product_family: 'Unclassified', product_id: '', product_name: UNSPLIT_PRODUCT_NAME, sku: '' }
         : c.kind === 'shipping' ? { row_type: 'shipping' as const, product_family: SHIPPING_FAMILY, product_id: '', product_name: 'Shipping', sku: '' }
         : { row_type: 'gift_card_payment' as const, product_family: GIFT_CARD_PAYMENT_FAMILY, product_id: '', product_name: GIFT_CARD_PAYMENT_NAME, sku: '' };
