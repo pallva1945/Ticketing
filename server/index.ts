@@ -41,6 +41,7 @@ import { registerCorpVerticalsRoutes } from "./corpVerticalsRoutes.js";
 import { registerCloseGameRoutes } from "./closeGameRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
+import { registerMerchReviewDownload } from "./merchReviewDownload.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
 import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild, sharedMerchReader } from "./xshopApi.js";
 import { refreshGiveawayNotes } from "./xshopSync.js";
@@ -1857,6 +1858,7 @@ async function fetchAllShopifyCustomers(): Promise<ShopifyCustomer[]> {
 
 // XShop is the sole active merchandising source, including imported historical orders.
 registerXShopRoutes(app);
+registerMerchReviewDownload(app, { owner: ADMIN_EMAIL, authenticate: authenticateUser, lookup: getUserByEmail });
 
 // Unified CRM (#crm): built from the same caches as the Ticketing CRM, the Merchandising page and Membership.
 {

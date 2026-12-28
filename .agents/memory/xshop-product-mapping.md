@@ -25,3 +25,6 @@ Luis: “pack estivo es el camp”, Bloc Notes and MagSafe are accessories; Cano
 
 Luis wants the recorded cost first, then the current variant or parent cost explicitly labelled estimated. Margin only covers sales with known or estimated cost; gifts are outside it. Untagged Shopify imports and non-game tills are not assumed to be arena or web orders.
 **Why:** missing costs must not inflate performance. The earlier ledger estimate stays separate until specifically authorized.
+
+CFO update, 2026-12-28: July–November management books already use `merch cogs v3` (recorded, then catalogue, then 70.2% for merchandise without cost). Do not post a second adjustment or treat the earlier v2 preview as the current baseline.
+**Why:** the ledger was updated outside the portal. The departmental gift review needs actual or catalogue cost only, never that accounting fallback. Keep free lines on paid orders and a blank paying-department field for Merch.

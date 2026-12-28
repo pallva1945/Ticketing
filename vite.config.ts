@@ -19,6 +19,8 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5000,
     strictPort: true,
+    // Keep earlier local report exports out of the development static server too.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/generated-artifacts/merch-*'] },
     allowedHosts: true,
     proxy: {
       '/api': {

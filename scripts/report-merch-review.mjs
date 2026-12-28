@@ -1,4 +1,6 @@
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { privateReviewFile } from '../server/merchReviewDownload.ts';
 import { estimates } from '../server/merchReconciliation.ts';
 import { fetchXShopCosts } from '../server/xshopCosts.ts';
 import { summarize, stockTotals } from '../src/utils/merchCosts.ts';
@@ -94,7 +96,7 @@ const safe = (v) => {
     '"'
   );
 };
-const csv = [
+const Verifiche = [
   [
     'N',
     'Controllo',
@@ -108,18 +110,107 @@ const csv = [
     'Articoli di confronto',
   ],
   ...rows,
-]
-  .map((r) => r.map(safe).join(';'))
-  .join('\r\n');
-mkdirSync('generated-artifacts', { recursive: true });
-writeFileSync(`generated-artifacts/merch-verifiche-${date}.csv`, '\ufeff' + csv);
-console.log(date, rows.length, games);
-for (const gift of [false, true]) {
-  const a = review.filter((x) => x.line.gift === gift);
-  console.log({
-    gift,
-    estimated: a.reduce((n, r) => n + (r.amount ?? 0), 0) / 100,
-    pending: a.filter((r) => r.amount == null).reduce((n, r) => n + r.line.net, 0),
-    count: new Set(a.filter((r) => r.amount != null).map((r) => r.line.product)).size,
+];
+// Use the order's original product label, without personalization. Never select
+// billing, customer, free-form metadata, gift-card numbers or recipient fields.
+const [free] = await getBigQueryClient().query({
+  location: 'EU',
+  query: `
+ SELECT o.order_number AS number, CAST(DATE(t.event_rome) AS STRING) AS day, l.channel,
+   TRIM(SPLIT(l.product_name, ':')[SAFE_OFFSET(0)]) AS product,
+   TRIM(SPLIT(c.variant, ':')[SAFE_OFFSET(0)]) AS variant, l.units,
+   CAST(SAFE_DIVIDE(l.cost,l.units) AS FLOAT64) AS unit_cost, l.source,
+   o.total=0 AS zero_order, l.order_id AS id, l.seq
+ FROM ticketing_migration.xshop_line_costs_v1 l
+ JOIN ticketing_migration.xshop_orders o USING(order_id)
+ JOIN ticketing_migration.xshop_order_lines t USING(order_id,seq)
+ LEFT JOIN ticketing_migration.xshop_catalogue_costs_v1 c ON c.product_id=l.product_id AND c.id=l.variation_id
+ WHERE l.gift AND l.units>0 AND DATE(t.event_rome) BETWEEN DATE '2026-07-01' AND CURRENT_DATE('Europe/Rome')
+ ORDER BY t.event_rome,l.order_id,l.seq`,
+});
+if (!free.length || new Set(free.map((r) => `${r.id}:${r.seq}`)).size !== free.length)
+  throw Error('Empty or duplicate gift lines');
+const channels = {
+  staff: 'Staff / aste',
+  arena: 'Cassa arena',
+  shop: 'Altre casse',
+  imported: 'Import Shopify',
+  online: 'Online',
+  other: 'Altro',
+};
+const sources = { recorded: 'Registrato', estimated: 'Stimato (catalogo)', missing: 'Mancante' };
+const Omaggi = [
+  [
+    'Numero ordine',
+    'Data',
+    'Canale',
+    'Prodotto',
+    'Variante',
+    'Unità',
+    'Costo unitario EUR',
+    'Fonte costo',
+    'Reparto che paga',
+    'Note',
+  ],
+];
+for (const r of free) {
+  if (
+    !r.number ||
+    !r.product ||
+    !sources[r.source] ||
+    !channels[r.channel] ||
+    (r.unit_cost == null) !== (r.source === 'missing')
+  )
+    throw Error('Invalid gift line');
+  // Sizes at sale take precedence over the current (sometimes renamed) SKU.
+  const suffix = r.product.match(/ - ((?:\d?X{0,3}[SML]|Nero|Rosso|€\d+)(?:, (?:SI|NO))?)$/i);
+  const product = suffix ? r.product.slice(0, -suffix[0].length) : r.product;
+  const variant = suffix?.[1] || r.variant || '';
+  Omaggi.push([
+    String(r.number),
+    r.day,
+    channels[r.channel],
+    product,
+    variant,
+    r.units,
+    r.unit_cost,
+    sources[r.source],
+    '',
+    '',
+  ]);
+}
+const csv = (table) => Buffer.from('\ufeff' + table.map((row) => row.map(safe).join(';')).join('\r\n'));
+const workbook = execFileSync('python3', [fileURLToPath(new URL('./merch-review-workbook.py', import.meta.url))], {
+  input: JSON.stringify({ Verifiche, Omaggi }),
+});
+const files = [
+  [`merch-verifiche-${date}.xlsx`, workbook],
+  [`merch-verifiche-${date}.csv`, csv(Verifiche)],
+  [
+    `merch-omaggi-${date}.csv`,
+    csv(Omaggi.map((row, i) => row.map((v, j) => (i && j === 6 && v != null ? String(v).replace('.', ',') : v)))),
+  ],
+];
+for (const [name, bytes] of files) {
+  const file = privateReviewFile(name);
+  await file.save(bytes, {
+    resumable: false,
+    contentType: name.endsWith('.csv')
+      ? 'text/csv; charset=utf-8'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    metadata: { cacheControl: 'private, no-store' },
   });
+  const [copy] = await file.download();
+  if (!copy.equals(bytes)) throw Error('Private export verification failed');
+  console.log(name, bytes.length);
+}
+console.log('Verifiche', rows.length, 'Omaggi', free.length);
+for (const zero of [true, false]) {
+  const group = free.filter((r) => r.zero_order === zero);
+  console.log(
+    zero ? 'Zero' : 'Paid',
+    new Set(group.map((r) => r.id)).size,
+    group.length,
+    group.reduce((n, r) => n + r.units, 0),
+  );
 }
