@@ -420,7 +420,8 @@ html:not(.arenaTV) #legend:has(#liveDirectory:not([hidden])) > :not(#liveDirecto
 }
 #screenToggle:hover {background:#293548;border-color:#92d9fc}
 @media(max-width:1100px){#screenToggle span {display:none}}
-.arenaTV #liveStamp:not(:empty)::before {content:'Live · '}
+#liveKey span[hidden],#liveTotals .liveRow[hidden],.presenceFilters button[hidden] {display:none}
+.arenaTV #liveStamp:not(:empty):not(.gameClosed)::before {content:'Live · '}
 @media(min-width:1200px){
   html.arenaTV body {
     --tv:clamp(14px,min(1.04vw,1.83vh),40px);

@@ -14,6 +14,7 @@ export type SeatPresence = {
 export type LiveGroup = {
   count: number;
   people?: {
+    extra?: boolean;
     status?: PresenceStatus;
     room?: Room | null;
     uid?: string;
@@ -22,7 +23,7 @@ export type LiveGroup = {
     seat: string;
     enteredAt: string | null;
   }[];
-  companies?: { company: string; count: number; byStatus?: Record<PresenceStatus, number> }[];
+  companies?: { company: string; extras?: number; count: number; byStatus?: Record<PresenceStatus, number> }[];
 };
 export type LiveGame = { id: string; date: string; name: string };
 export type LiveSnapshot = {
@@ -37,5 +38,7 @@ export type LiveSnapshot = {
   >;
   arena: LiveGroup;
   notArrived: LiveGroup;
-  totals: { inVip: number; inArena: number; notArrived: number; expected: number };
+  closed: boolean;
+  skyboxScanned: number;
+  totals: { extras: number; inVip: number; inArena: number; notArrived: number; expected: number };
 };

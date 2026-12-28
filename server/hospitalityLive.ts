@@ -69,6 +69,7 @@ export function parseLive(movements: string[][], summary: string[][], liste?: st
   return { scans, guests, passes, games: [...index.values()].sort((a, b) => b.date.localeCompare(a.date)) };
 }
 type Person = {
+  extra?: boolean;
   status?: PresenceStatus;
   room?: Room | null;
   uid?: string;
@@ -83,10 +84,11 @@ function group(list: Person[], personal: boolean, splitByStatus = false): LiveGr
       count: list.length,
       people: list.sort((a, b) => b.at - a.at).map(({ at, ...p }) => ({ ...p, enteredAt: iso(at) })),
     };
-  const counts = new Map<string, { count: number; byStatus?: Record<PresenceStatus, number> }>();
+  const counts = new Map<string, { count: number; extras?: number; byStatus?: Record<PresenceStatus, number> }>();
   for (const p of list) {
     const row = counts.get(p.company) ?? { count: 0 };
     row.count++;
+    if (p.extra) row.extras = (row.extras ?? 0) + 1;
     // Only the remaining roster mixes statuses. Never send individual records for this split.
     if (splitByStatus && p.status) {
       row.byStatus ??= { in: 0, arena: 0, absent: 0 };
@@ -112,6 +114,8 @@ export function liveSnapshot(
   personal: boolean,
   now = new Date(),
   listOnly = false,
+  tipOff = '',
+  asOf = now,
 ) {
   const { games } = data;
   const game = gameId
@@ -119,6 +123,11 @@ export function liveSnapshot(
     : games.find((g) => g.date === rome.format(now).slice(0, 10)) || games[0];
   const passes = data.passes.filter((r) => r.game_id === game?.id && r.hospitality_id);
 
+  // Selector dates include Rome tip-off. Direct API requests can use Liste.gm_time.
+  const start = game && !listOnly && ((day(tipOff) === game.date && instant(tipOff, game.date)) ||
+    instant(passes.find(p => p.gm_time)?.gm_time || '', game.date));
+  const closed = !!game && !listOnly && (game.date < rome.format(now).slice(0, 10) ||
+    (!!start && now.getTime() > start + 3 * 3600000));
   const scans = listOnly ? [] : data.scans.filter((r) => r.game_id === game?.id);
   const assigned = passes.some((p) => p.vip_area)
     ? passes
@@ -177,7 +186,8 @@ export function liveSnapshot(
     const walkIn = /^(yes|true|si|sì|1)$/i.test(scan?.row.walk_in || '');
     const uid = walkIn ? '' : ticket?.uid || '',
       seat = walkIn ? '' : ticket?.seat || '';
-    const current = scan?.row.event === 'in' ? room(scan.row.vip_area) : null;
+    // Do not synthesize an exit or a duration for an unclosed stay.
+    const current = !closed && scan?.row.event === 'in' ? room(scan.row.vip_area) : null;
     const status = current ? 'in' : scan ? 'arena' : 'absent';
     const state: SeatPresence = {
       source: 'premium',
@@ -190,6 +200,7 @@ export function liveSnapshot(
       entries: entries.get(id) || 0,
     };
     const person: Person = {
+      ...(!pass && scan && !ticket ? { extra: true } : {}),
       name: ticket?.user_full_name || scan?.name || '',
       company: ticket?.company || scan?.company || '',
       seat: seat || scan?.seat || '',
@@ -217,9 +228,18 @@ export function liveSnapshot(
   for (const id of latest.keys()) add(id);
   for (const [id, ticket] of tickets) if (!seen.has(id)) add(id, ticket);
   const positions: SeatPresence[] = [];
+  let inVip = 0, extras = 0, skyboxScanned = 0;
   for (const { state, person, assigned: area } of presence.values()) {
     if (state.status === 'in') inside.get(state.room!)!.push(person);
-    else (state.status === 'arena' ? arena : absent).push(person);
+    // Room headcounts include every person. Only scanner-equipped rosters
+    // participate in the expected-vs-present reconciliation.
+    if (person.extra) extras++;
+    else if (area === 'Skybox') {
+      if (state.status !== 'absent') skyboxScanned++;
+    } else if (area) {
+      if (state.status === 'in') inVip++;
+      else (state.status === 'arena' ? arena : absent).push(person);
+    }
     if (area && state.room !== area) remaining.get(area)!.push(person);
     if (personal && (state.uid || state.seat)) positions.push(state);
   }
@@ -241,13 +261,16 @@ export function liveSnapshot(
     rooms: result,
     arena: group(arena, personal),
     notArrived: group(absent, personal),
+    closed,
+    skyboxScanned,
     totals: {
-      expected: assigned.length,
-      inVip: presence.size - arena.length - absent.length,
+      expected: rooms.reduce((sum, name) => name === 'Skybox' ? sum : sum + listed.get(name)!.length, 0),
+      extras,
+      inVip,
       inArena: arena.length,
       notArrived: absent.length,
     },
     lastScanAt: iso(last),
-    generatedAt: now.toISOString(),
+    generatedAt: asOf.toISOString(),
   } satisfies LiveSnapshot;
 }

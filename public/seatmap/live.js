@@ -14,17 +14,23 @@ function createHospitalityLive() {
     arena: text('In the arena', 'Nello stadio', 'En el estadio'),
     in: text('In VIP', 'In VIP', 'En VIP'),
   };
+  const attended = text('Attended', 'Presenti', 'Asistieron');
+  const missed = text('Did not arrive', 'Non arrivati', 'No asistieron');
+  const noScanner = text('No scanner', 'Senza scanner', 'Sin escáner');
+  const extraLabel = text('Extras', 'Extra', 'Extras');
   const colors = { absent: '#8999b9', arena: '#55d9ff', in: '#c296ff' };
   const totals = {
     inVip: states.in,
     inArena: states.arena,
     notArrived: states.absent,
     expected: text('Expected', 'Attesi', 'Esperados'),
+    extras: extraLabel,
   };
   const byUid = new Map(),
     positions = new Map();
   let fixture = '',
     gameId = '',
+    tipOff = '',
     timer,
     controller,
     active = false,
@@ -82,7 +88,7 @@ function createHospitalityLive() {
   const rows = new Map();
   function listRows(group, inside, next) {
     for (const p of group.people || []) {
-      const i = seatFor(p);
+      const i = p.extra ? undefined : seatFor(p);
       const base = JSON.stringify([p.uid, p.seat, p.name, p.company]);
       let key = base, duplicate = 0;
       while (next.has(key)) key = base + ++duplicate;
@@ -102,8 +108,9 @@ function createHospitalityLive() {
       if (item.disabled !== disabled) item.disabled = disabled;
       if (active) {
         if (!item.children[3]) item.append(el('small', 'personState'));
-        write(item.children[3], inside ? `${states.in} · ${clock(p.enteredAt)}` :
-          p.room ? `${p.room} · ${clock(p.enteredAt)}` : states[p.status]);
+        const status = !p.status ? noScanner : snapshot?.closed ? (p.status === 'absent' ? missed : attended) : inside ? `${states.in} · ${clock(p.enteredAt)}` :
+          p.room ? `${p.room} · ${clock(p.enteredAt)}` : states[p.status];
+        write(item.children[3], (p.extra ? 'Extra · ' : '') + status);
       } else if (item.children[3]) item.removeChild(item.children[3]);
       next.set(key, item);
     }
@@ -114,7 +121,7 @@ function createHospitalityLive() {
         line = el('p', 'liveRow', p.company || '—');
         line.append(el('b'));
       }
-      write(line.children[0], p.count);
+      write(line.children[0], p.extras ? `${p.count} · ${extraLabel}: ${p.extras}` : p.count);
       next.set(key, line);
     }
   }
@@ -145,7 +152,7 @@ function createHospitalityLive() {
         counts[status] += n;
         if (matches(status)) count += n;
       }
-      return { company: row.company, count };
+      return { company: row.company, count, extras: row.extras };
     }).filter(row => row.count).sort((a,b) => b.count - a.count);
     return { companies, count: companies.reduce((n,row) => n + row.count, 0) };
   }
@@ -154,7 +161,9 @@ function createHospitalityLive() {
     let index = 0;
     for (const [status, label] of Object.entries(labels)) {
       const button = bar.children[index++] || el('button');
-      write(button, `${label} (${counts[status]})`);
+      const title = snapshot.closed && status === 'arena' ? attended : snapshot.closed && status === 'absent' ? missed : label;
+      button.hidden = snapshot.closed && status === 'in';
+      write(button, `${title} (${counts[status]})`);
       const pressed = String(status === 'all' ? !filters.size : filters.has(status));
       if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
       if (button.onclick) continue;
@@ -171,13 +180,15 @@ function createHospitalityLive() {
   function open(name, resetScroll = false, updating = false) {
     const room = snapshot?.rooms[name];
     if (!room) return;
+    if (active && snapshot.closed) filters.delete('in');
+    const rosterOnly = active && name === 'Skybox';
     const counts = { all: room.count + (room.remaining?.count || 0), in: 0, arena: 0, absent: 0 };
-    const group = active ? filteredGroup(room, counts) : room.listed;
-    const remaining = active && room.remaining ? filteredGroup(room.remaining, counts) : null;
+    const group = active && !rosterOnly ? filteredGroup(room, counts) : room.listed;
+    const remaining = active && !rosterOnly && room.remaining ? filteredGroup(room.remaining, counts) : null;
     if (!group) return;
     roomSeats.clear();
     for (const person of [...(group.people || []), ...(remaining?.people || [])]) {
-      const seat = seatFor(person);
+      const seat = person.extra ? undefined : seatFor(person);
       if (seat != null && !unavailable.has(seat) && (!active || positions.has(seat))) roomSeats.add(seat);
     }
     if (name !== selected || !roomSeats.has(highlight)) highlight = -1;
@@ -197,7 +208,7 @@ function createHospitalityLive() {
     }
     write(header.children[1], name + ' · ' + shown);
     next.set('header', header);
-    if (active) next.set('filters',statusButtons(name,counts));
+    if (active && !rosterOnly) next.set('filters',statusButtons(name,counts));
     if (!shown) {
       const empty = rows.get('empty') || el('p');
       write(empty, active ? text('No matching guests', 'Nessun ospite corrispondente', 'Sin coincidencias')
@@ -207,12 +218,12 @@ function createHospitalityLive() {
     listRows(group, true, next);
     if (remaining?.count) {
       const sub = rows.get('sub') || el('h4');
-      write(sub, text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala') + ' · ' + remaining.count);
+      write(sub, (snapshot.closed ? onList : text('Listed, not inside', 'In lista, fuori sala', 'En lista, fuera de sala')) + ' · ' + remaining.count);
       next.set('sub', sub);
       listRows(remaining, false, next);
     }
     reconcile(next);
-    if (active && next.get('filters').scrollLeft !== chipScroll) next.get('filters').scrollLeft = chipScroll;
+    if (next.has('filters') && next.get('filters').scrollLeft !== chipScroll) next.get('filters').scrollLeft = chipScroll;
     if (directory.scrollTop !== scroll) directory.scrollTop = scroll;
     if (!updating) draw();
   }
@@ -230,24 +241,26 @@ function createHospitalityLive() {
     return button;
   });
   for (const [status, label] of Object.entries(states)) {
-    const line = el('span', null, label),
+    const line = el('span'),
       dot = el('i');
     dot.style.borderColor = colors[status];
     if (status !== 'absent') dot.style.background = colors[status];
-    line.prepend(dot);
+    line.append(dot, el('span',null,label));
     $('liveKey').append(line);
   }
   const counters = Object.entries(totals).map(([key,label]) => {
-    const row = el('div','liveRow',label), number = el('b');
-    row.append(number);
+    const row = el('div','liveRow'), number = el('b'), title = el('span',null,label);
+    row.append(title,number);
     $('liveTotals').append(row);
-    return {key,number};
+    return {key,number,row,title};
   });
   function render(value, message = '', updating = false) {
     const previous = new Map(positions), oldRoom = new Set(roomSeats), oldHighlight = highlight;
     const hovered = hover >= 0 ? hover : pinned;
     const oldAssignment = assignments.get(hovered);
     snapshot = value;
+    const closed = active && !!value?.closed;
+    stamp.className = closed ? 'gameClosed' : '';
     positions.clear();
     // Assigned hospitality comes only from the authorized list, never from a tablet's actual room.
     if(value || message || !gameId) assignments.clear();
@@ -258,7 +271,7 @@ function createHospitalityLive() {
       }
     }
     for (const p of active ? value?.seats || [] : []) {
-      const i = seatFor(p);
+      const i = p.extra ? undefined : seatFor(p);
       if (i != null && !unavailable.has(i)) positions.set(i, p);
     }
     if (value && !assignments.has(highlight) && !positions.has(highlight)) highlight = -1;
@@ -266,13 +279,14 @@ function createHospitalityLive() {
       message ||
       (!value
         ? T('cargando…')
+        : active && value.skyboxScanned ? `Skybox · ${attended}: ${value.skyboxScanned}`
         : active
           ? text('Inside / on the list', 'Presenti / in lista', 'Dentro / en lista')
           : onList));
     const age = value?.lastScanAt
       ? (Date.parse(value.generatedAt) - Date.parse(value.lastScanAt)) / 60000
       : null;
-    write(stamp, value
+    write(stamp, closed ? text('Game closed', 'Partita conclusa', 'Partido cerrado') : value
       ? `${text('updated', 'aggiornato', 'actualizado')} ${clock(value.generatedAt)}`
       : message
         ? ''
@@ -294,21 +308,32 @@ function createHospitalityLive() {
                 `Sin escaneos desde hace ${Math.floor(age)} minutos`,
               )
             : ''));
-    notice.hidden = !active;
+    notice.hidden = !active || closed;
     $('liveKey').hidden = !value?.seats;
-    for (const { key, number } of counters) write(number,value?.totals?.[key] ?? '—');
+    if (active) {
+      const key = $('liveKey').children;
+      write(key[1].children[1], closed ? attended : states.arena);
+      key[2].hidden = closed;
+    }
+    for (const { key, number, row, title } of counters) {
+      row.hidden = closed && key === 'inVip';
+      write(title,closed && key === 'inArena' ? attended : closed && key === 'notArrived' ? missed : totals[key]);
+      write(number,value?.totals?.[key] ?? '—');
+    }
     buttons.forEach((b, i) => {
       const group = value?.rooms[rooms[i]];
       const premium = premiumButtons.get(rooms[i]);
+      const sky = active && rooms[i] === 'Skybox';
+      if (rooms[i] === 'Skybox') write(premium.children[0], sky ? `Skybox · ${noScanner}` : 'Skybox');
       if (premium.disabled !== !group) premium.disabled = b.disabled = !group;
       write(premium.children[1], group
-        ? active
+        ? active && !sky
           ? `${group.inside} / ${group.expected}`
           : group.expected
         : '—');
-      write(b.children[1], group ? (active ? group.inside : group.expected) : '—');
+      write(b.children[1], group ? (active && !sky ? group.inside : group.expected) : '—');
       write(b.children[2], group
-        ? active
+        ? sky ? noScanner : active
           ? text(
               `of ${group.expected} on the list`,
               `su ${group.expected} in lista`,
@@ -346,15 +371,16 @@ function createHospitalityLive() {
       const r=value.rooms[name];
       if (!validGroup(r) || !validGroup(r.listed) || !validGroup(r.remaining) ||
           r.count !== r.inside || r.expected !== r.listed.count) return false;
-      expected+=r.expected;
+      if (name !== 'Skybox') expected+=r.expected;
       inside+=r.inside;
     }
     if (Array.isArray(value.rooms.Corporate.people) && !Array.isArray(value.seats)) return false;
-    return expected === t.expected && inside === t.inVip && expected+inside>0 &&
-      t.inVip+t.inArena+t.notArrived>=expected;
+    return expected === t.expected && t.inVip+t.inArena+t.notArrived === expected &&
+      inside >= t.inVip && inside <= t.inVip+t.extras+value.rooms.Skybox.expected &&
+      (expected+value.rooms.Skybox.expected+t.extras > 0) && (!value.closed || inside === 0);
   }
   function checkDelay() {
-    if (!active || !snapshot) return;
+    if (!active || !snapshot || snapshot.closed) return;
     const age = Date.now() - Date.parse(snapshot.generatedAt);
     if (age >= 60000) write(notice, text('Live data delayed · last update ',
       'Dati live in ritardo · ultimo aggiornamento ', 'Datos en vivo retrasados · última actualización ') + clock(snapshot.generatedAt));
@@ -368,7 +394,7 @@ function createHospitalityLive() {
     try {
       const r = await fetch(
         '/api/hospitality/live?' +
-          new URLSearchParams({ game_id: gameId, ...(active ? {} : { mode: 'list' }) }),
+          new URLSearchParams({ game_id: gameId, ...(active ? {tipOff} : { mode: 'list' }) }),
         {
           credentials: 'include',
           cache: 'no-store',
@@ -379,7 +405,7 @@ function createHospitalityLive() {
       if (request.signal.aborted) return;
       if (r.ok && complete(value)) {
         // A normal response may legitimately have no scans. Only a fallback is stale.
-        if (active && snapshot && !!value.rooms.Corporate.people === !!snapshot.rooms.Corporate.people &&
+        if (active && snapshot && !(value.closed && !snapshot.closed) && !!value.rooms.Corporate.people === !!snapshot.rooms.Corporate.people &&
             (r.headers?.get('X-Live-Stale') === '1' ||
              Date.parse(value.generatedAt) < Date.parse(snapshot.generatedAt))) return;
         render(value, '', !!snapshot);
@@ -456,6 +482,7 @@ function createHospitalityLive() {
       const { g, capacity, rows } = list[0],
         same = fixture === keyOf(g);
       fixture = keyOf(g);
+      tipOff = g.date;
       gameId = String(capacity?.gameId || rows.find((r) => r.game_id)?.game_id || '').trim();
       byUid.clear();
       for (const row of rows) {
@@ -519,8 +546,10 @@ function createHospitalityLive() {
       }
       const p = positions.get(i);
       if (!p) return;
+      const status = assignments.get(i) === 'Skybox' && p.status === 'absent' ? noScanner
+        : snapshot?.closed ? (p.status === 'absent' ? missed : attended) : states[p.status];
       rows.push(
-        [text('Status', 'Stato', 'Estado'), states[p.status]],
+        [text('Status', 'Stato', 'Estado'), status],
         [text('Arrival', 'Arrivo', 'Llegada'), clock(p.arrival)],
         [text('VIP room', 'Sala VIP', 'Sala VIP'), p.room ? `${p.room} · ${clock(p.since)}` : '—'],
         [text('VIP entries', 'Ingressi VIP', 'Entradas VIP'), p.entries],

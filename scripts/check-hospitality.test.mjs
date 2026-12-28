@@ -200,6 +200,7 @@ test('whole-game hospitality vs gameday_db by Game_ID: differences must be under
 import { parseLive, liveSnapshot } from '../server/hospitalityLive.ts';
 import { registerLive } from '../server/hospitalityLiveRoutes.ts';
 
+const during = new Date('2026-12-23T19:45:00Z');
 function liveFixture() {
   const common = ['game_id','gm_date','gm','company','user_full_name','wristband','vip_area'];
   const guest = (band, area='Corporate') => ['a','23/12/2026','Demo','Company A','Private guest '+band,band,area];
@@ -218,7 +219,7 @@ test('Live: last scan, not upload order; actual room, wristband fallback, arriva
   const x=liveSnapshot(liveFixture(),'',true,new Date('2026-12-22T23:10:00Z'));
   assert.equal(x.game.id,'a');
   assert.equal(x.games[0].id,'b');
-  assert.deepEqual(x.totals,{expected:5,inVip:2,inArena:2,notArrived:1});
+  assert.deepEqual(x.totals,{expected:4,inVip:2,inArena:2,notArrived:0,extras:0});
   assert.equal(x.rooms.Corporate.expected,3);
   assert.equal(x.rooms.Corporate.inside,0);
   assert.equal(x.rooms.Panorama.expected,1);
@@ -230,7 +231,8 @@ test('Live: last scan, not upload order; actual room, wristband fallback, arriva
   assert.equal(next.lastScanAt,null);
   assert.equal(next.notArrived.count,1);
 });
-test('Live: guarded on cache hits, restricted company counts only, access error names viewer',async()=>{
+test('Live: guarded on cache hits, restricted company counts only, access error names viewer',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:+during});
   let handler,loads=0,allowed=true,broken=false;
   const user={id:1,role:'admin',status:'active'};
   const setup=()=>registerLive({get(path,fn){assert.equal(path,'/api/hospitality/live');handler=fn}}, {
@@ -254,7 +256,7 @@ test('Live seat join is scoped to game and hospitality ID, and only available to
  {game_id:'b',hospitality_id:'idA',uid:'other',seat:'other seat'},
  {game_id:'a',hospitality_id:'idC',uid:'',seat:'fallback seat'},
  {game_id:'a',hospitality_id:'idE',uid:'crm005',seat:'empty seat'}];
- const x=liveSnapshot(raw,'a',true);
+ const x=liveSnapshot(raw,'a',true,during);
  assert.equal(x.seats.length,3);
  assert.equal(x.rooms.Panorama.people[0].uid,'crm001');
  assert.deepEqual(x.seats[0],{source:'premium',uid:'crm001',seat:'wrong label',arrival:'2026-12-23T19:00:00.000Z',room:'Panorama',since:'2026-12-23T19:30:00.000Z',entries:1,status:'in'});
@@ -276,7 +278,7 @@ test('Seat map: UID wins over text, no fallback on unknown UID, list click and L
  const data={success:true,game:{id:'a'},rooms:{Skybox:room,'VIP Lounge':room,
    Panorama:{...room,people:[person],count:1,inside:1},
    Corporate:{...room,expected:1,listed:{people:[person],count:1},remaining:{people:[person],count:1}}},
-   totals:{inVip:1,inArena:1,notArrived:1,expected:1},lastScanAt:new Date().toISOString(),
+   totals:{inVip:1,inArena:0,notArrived:0,expected:1,extras:0},lastScanAt:new Date().toISOString(),
    generatedAt:new Date().toISOString(),seats:[person,{uid:'unknown',seat:'GALLERIA C Posto 179',status:'arena'},{uid:'',seat:'GALLERIA C Posto 180',status:'absent'}]};
  run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(data)})})`);
  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
@@ -299,7 +301,7 @@ test('Premium: Liste counts stay static; presence includes unlisted walk-ins and
  // B is a wristband-only walk-in. A visits Panorama instead of Corporate.
  data.scans.find(s=>s.wristband==='B').walk_in='yes';
  data.passes=['A','C','D','E','F'].map((letter,i)=>({game_id:'a',hospitality_id:'id'+letter,uid:'ticket'+letter,seat:'seat'+letter,user_full_name:'Private '+letter,company:'Host',vip_area:['Corporate','Panorama','Panorama','Skybox','VIP Lounge'][i]}));
- const off=liveSnapshot(data,'a',true,new Date(),true),on=liveSnapshot(data,'a',true);
+ const off=liveSnapshot(data,'a',true,new Date(),true),on=liveSnapshot(data,'a',true,during);
  for(const [name,n] of Object.entries({Corporate:1,Panorama:2,Skybox:1,'VIP Lounge':1})){
    assert.equal(off.rooms[name].listed.count,n);assert.equal(off.rooms[name].expected,n);
    assert.equal(on.rooms[name].expected,n);
@@ -310,7 +312,8 @@ test('Premium: Liste counts stay static; presence includes unlisted walk-ins and
  assert.equal(on.rooms.Panorama.inside,2);
  assert.equal(on.rooms.Corporate.remaining.people[0].room,'Panorama');
  assert.equal(on.rooms.Panorama.remaining.people.filter(p=>p.status==='arena').length,2);
- assert.equal(on.totals.inVip+on.totals.inArena+on.totals.notArrived,on.totals.expected+1);
+ assert.equal(on.totals.inVip+on.totals.inArena+on.totals.notArrived,on.totals.expected);
+ assert.equal(on.totals.extras,1);
  assert.ok(on.seats.every(p=>p.source==='premium'));
  const restricted=liveSnapshot(data,'a',false,new Date(),true);
  assert.deepEqual(restricted.rooms.Panorama.listed.companies,[{company:'Host',count:2}]);
@@ -349,7 +352,7 @@ test('Premium Live filters combine statuses, retain selection and only highlight
     user_full_name:uid, company:'Host', vip_area:'Corporate'}));
   const {run,nodes} = await loadMap('26-27',tickets,{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:4,sellable:5604});
   const mock = (personal) => {
-    const snapshot = liveSnapshot(data,'a',personal);
+    const snapshot = liveSnapshot(data,'a',personal,during);
     run(`fetch=async()=>({ok:true,json:async()=>(${JSON.stringify({...snapshot,success:true})})})`);
   };
   mock(true);
@@ -389,6 +392,7 @@ test('Premium Live filters combine statuses, retain selection and only highlight
 });
 
 test('Live route: failed refresh keeps last good snapshot, shares requests and rechecks permissions',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:+during});
   let now=Date.now(), handler, loads=0, result=liveFixture();
   t.mock.method(Date,'now',()=>now);
   const user={id:1,role:'admin',status:'active'};
@@ -414,7 +418,7 @@ test('Live route: failed refresh keeps last good snapshot, shares requests and r
 
 test('Live map: failed refresh keeps last good snapshot, counters, selected chips, list and camera',async()=>{
   const {run,nodes}=await loadMap('26-27',[],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:1,sellable:5604});
-  const data=liveSnapshot(liveFixture(),'a',true,new Date());
+  const data=liveSnapshot(liveFixture(),'a',true,during,false,'',new Date());
   run(`let poll,clockNow=Date.now(),calls=0,resolve;Date.now=()=>clockNow;
     setInterval=fn=>{poll=fn};let response=${JSON.stringify({success:true,...data})};
     fetch=async()=>({ok:true,json:async()=>response});k=0.21;tx=-182;ty=-991`);
@@ -442,7 +446,7 @@ test('Live map: failed refresh keeps last good snapshot, counters, selected chip
 
 test('Ticket background refresh preserves camera, search and Live selection', async () => {
   const {run,nodes}=await loadMap('26-27',[],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:0,sellable:5604});
-  const snapshot=liveSnapshot(liveFixture(),'a',true);
+  const snapshot=liveSnapshot(liveFixture(),'a',true,during);
   run(`const originalFetch=fetch;fetch=async url=>url.includes('/hospitality/')?{ok:true,json:async()=>(${JSON.stringify({...snapshot,success:true})})}:originalFetch(url)`);
   nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
   nodes.liveWest.children[1].onclick();nodes.liveDirectory.children[1].children[1].onclick();
@@ -453,4 +457,80 @@ test('Ticket background refresh preserves camera, search and Live selection', as
   assert.equal(nodes.q.value,'test');
   assert.equal(nodes.liveDirectory.children[1].children[1],chip);
   assert.equal(chip.getAttribute('aria-pressed'),'true');
+});
+
+function scannerRoster() {
+  const data = liveFixture();
+  data.passes = ['A','C','D','E','F'].map(id => ({
+    game_id:'a', hospitality_id:'id'+id, uid:'seat'+id, gm_time:'19.30',
+    vip_area: ['D','F'].includes(id) ? 'Skybox' : 'Corporate',
+  }));
+  return data;
+}
+
+test('Live Skybox is assignment only; its scanned guest counts in the actual room', () => {
+  const data = scannerRoster();
+  data.scans.push({...data.scans.at(-1), event:'in', vip_area:'VIP Lounge', scan_time:'20:20:00'});
+  const v = liveSnapshot(data,'a',true,during);
+  assert.deepEqual(v.totals,{expected:3,inVip:1,inArena:1,notArrived:1,extras:1});
+  assert.equal(v.rooms.Skybox.listed.count,2);
+  assert.equal(v.rooms['VIP Lounge'].inside,1);
+  assert.equal(v.skyboxScanned,1);
+  assert.equal(v.notArrived.count,1);
+  const off = liveSnapshot(data,'a',true,during,true);
+  assert.equal(off.rooms.Skybox.expected,2);
+  assert.equal(off.totals,undefined);
+});
+
+test('Live extras count wristbands once, show company, and merge when linked', () => {
+  const data = scannerRoster();
+  const band = data.scans.find(r=>r.wristband==='B');
+  data.scans.push({...band,walk_in:'si',scan_time:'20:13:00'},
+    {...band,wristband:'anon',user_full_name:'',event:'arrivo'});
+  const v = liveSnapshot(data,'a',true,during);
+  assert.equal(v.totals.extras,2);
+  assert.equal(v.rooms.Panorama.inside,2);
+  assert.equal(v.rooms.Panorama.people.find(p=>p.extra).company,'Company A');
+  const limited = liveSnapshot(data,'a',false,during);
+  assert.equal(limited.rooms.Panorama.companies[0].extras,1);
+  assert.doesNotMatch(JSON.stringify(limited),/people|Private|seat|wristband/);
+  data.scans.push({...band,hospitality_id:'idE',event:'arrivo',scan_time:'20:01:00'});
+  const linked = liveSnapshot(data,'a',true,during);
+  assert.equal(linked.totals.extras,1);
+  assert.equal(linked.totals.inVip,2);
+  assert.equal(linked.totals.notArrived,0);
+});
+
+test('Live closes strictly after three hours or at Rome midnight, never invents an exit', () => {
+  const data = scannerRoster();
+  const at = (iso,tip='')=>liveSnapshot(data,'a',true,new Date(iso),false,tip);
+  assert.equal(at('2026-12-23T21:30:00Z').closed,false);
+  const final = at('2026-12-23T21:30:01Z');
+  assert.equal(final.closed,true);
+  assert.deepEqual(final.totals,{expected:3,inVip:0,inArena:2,notArrived:1,extras:1});
+  assert.ok(Object.values(final.rooms).every(r=>r.inside===0));
+  const guest = final.seats.find(p=>p.uid==='seatA');
+  assert.equal(guest.status,'arena');assert.equal(guest.entries,1);
+  assert.equal(guest.since,null);assert.equal(guest.room,null);
+  assert.equal(guest.minutesInVip,undefined);
+  assert.equal(at('2026-12-23T22:59:59Z','23/12/2026 22.00.00').closed,false);
+  assert.equal(at('2026-12-23T23:00:00Z','23/12/2026 22.00.00').closed,true);
+});
+
+test('Live map labels extras, Skybox and final attendance without moving the camera',async()=>{
+  const {run,nodes}=await loadMap('26-27',[],{gameId:'a',gm:'Test',season:'26-27',date:'2026-10-12',occupied:0,sellable:5604});
+  const data=scannerRoster();
+  const reply=now=>JSON.stringify({success:true,...liveSnapshot(data,'a',true,now)});
+  run(`let poll,response=${reply(during)}; setInterval=f=>poll=f; fetch=async()=>({ok:true,json:async()=>response});k=.33;tx=-34;ty=12`);
+  nodes.liveSwitch.checked=true;nodes.liveSwitch.onchange();await new Promise(r=>setImmediate(r));
+  const sky=nodes.liveWest.children[0];
+  assert.equal(sky.children[1].textContent,2);assert.equal(sky.children[2].textContent,'Senza scanner');
+  sky.onclick();assert.equal(nodes.liveDirectory.children.length,3);
+  nodes.liveWest.children[1].onclick();
+  assert.ok(nodes.liveDirectory.children.some(n=>n.className==='livePerson'&&n.children[3].textContent.startsWith('Extra ·')));
+  await run(`response=${reply(new Date('2026-12-24T00:00:00Z'))};poll()`);
+  assert.equal(nodes.liveStamp.textContent,'Partita conclusa');assert.equal(nodes.liveWarning.hidden,true);
+  const visible=nodes.liveTotals.children.filter(r=>!r.hidden).map(r=>r.children[1].textContent);
+  assert.deepEqual(visible,[2,1,3,1]);
+  assert.ok(run('k===.33&&tx===-34&&ty===12'));
 });

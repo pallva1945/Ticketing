@@ -26,6 +26,7 @@ export async function readLive(listOnly = false) {
     'user_full_name',
     'company',
   ];
+  if (!listOnly && header.includes('gm_time')) columns.push('gm_time');
   const ranges = columns.map((name) => {
     const n = header.indexOf(name);
     if (n < 0) throw Error('Invalid Liste headers');
@@ -72,7 +73,7 @@ export function registerLive(
       }).finally(() => { pending = undefined; });
       return pending;
     }
-    return async (id: string, personal: boolean, res: express.Response) => {
+    return async (id: string, personal: boolean, res: express.Response, tipOff: string) => {
       let key = id;
       try {
         const batch = await read();
@@ -92,7 +93,7 @@ export function registerLive(
           (!data.passes.length && !slice.scans.length && good.has(key)) ||
           slice.passes.some(p => !p.hospitality_id || !p.vip_area))
           throw Error('Incomplete game data');
-        const result = liveSnapshot(slice, key, personal, batch.at, listOnly);
+        const result = liveSnapshot(slice, key, personal, new Date(), listOnly, tipOff, batch.at);
         const entry = { data: slice, at: batch.at };
         good.set(key, entry);
         if (!id) good.set('', entry);
@@ -101,7 +102,7 @@ export function registerLive(
         const last = good.get(key);
         if (!last) throw error;
         res.set('X-Live-Stale', '1');
-        return liveSnapshot(last.data, key, personal, last.at, listOnly);
+        return liveSnapshot(last.data, key, personal, new Date(), listOnly, tipOff, last.at);
       }
     };
   }
@@ -123,7 +124,8 @@ export function registerLive(
       const listOnly = req.query.mode === 'list';
       let cached;
       try {
-        cached = await (listOnly ? readList : readPresence)(id, personal, res);
+        const tipOff = typeof req.query.tipOff === 'string' ? req.query.tipOff.slice(0, 40) : '';
+        cached = await (listOnly ? readList : readPresence)(id, personal, res, tipOff);
       } catch (error) {
         if ([403, 404].includes(Number((error as { code?: number }).code))) {
           const email = await deps.sheetViewerEmail().catch(() => null);
