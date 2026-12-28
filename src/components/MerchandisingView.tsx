@@ -857,8 +857,14 @@ export const MerchandisingView: React.FC<{
             {stats.totalOrders.toLocaleString()} {t('orders')} | {formatCurrency(stats.totalRevenue)} {t('revenue')}
             <span className="ml-2">• XShop</span>
             {selectedMonth && <span className="ml-2 text-orange-600">• {t('Filtered')}: {selectedMonthLabel}</span>}
-            {data.lastUpdated && <span className="ml-2 whitespace-nowrap">• {t('Updated')} {formatDate(data.lastUpdated)}</span>}
           </p>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+            {data.sharedFeed && <span>BigQuery</span>}
+            <span>{language === 'it' ? 'Ultimo ordine' : 'Latest order'}: {formatMerchDate(data.latestOrderAt ?? '', language, true)}</span>
+            <span className={!data.syncedAt || Date.now() - Date.parse(data.syncedAt) > 86400000 ? 'font-medium text-amber-700 dark:text-amber-300' : ''}>
+              {language === 'it' ? 'Ultima sincronizzazione XShop' : 'Last successful XShop sync'}: {formatMerchDate(data.syncedAt ?? '', language, true)} (Europe/Rome)
+            </span>
+          </div>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {!arenaInGameDay && <button
@@ -945,7 +951,7 @@ export const MerchandisingView: React.FC<{
         <span className="text-xs text-gray-600 dark:text-gray-400">{t('Figures use matching items only. Shipping, fees and the aggregate GameDay deduction are excluded.')}</span>
       </div>}
 
-      <XShopDataStatus />
+      <XShopDataStatus shared={data.sharedFeed} />
 
       <div className="flex items-center gap-2 flex-wrap">
         {(['overview', 'products', 'orders', 'inventory', 'giveaways'] as const).map(tab => (

@@ -46,6 +46,7 @@ export async function buildSnapshotFromStore(store: XShopStore): Promise<Merchan
     products: rawProducts.map(product => mapXShopProduct(product.payload, product.variations)),
     customers: mapXShopCustomers(rawCustomers, orders),
     pendingPayment: stored.filter(order => isPendingPaymentOrder(order.payload)).map(order => mapPendingOrder(order.payload)),
+    latestOrderAt: stored.map(o => o.payload.date_created_gmt).filter(Boolean).sort().at(-1)?.replace(/Z?$/, 'Z'),
     lastUpdated, source: 'XShop', complete: true,
     sourceOrderCount: stored.length, excludedOrderCount: stored.length - orders.length,
   };

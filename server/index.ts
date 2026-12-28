@@ -42,7 +42,7 @@ import { registerCloseGameRoutes } from "./closeGameRoutes.js";
 import { COST_SECTION_MAP } from "./financeLedger.js";
 import { registerXeroRoutes } from "./xeroRoutes.js";
 import { registerXShopRoutes } from "./xshopRoutes.js";
-import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild } from "./xshopApi.js";
+import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, scheduleXShopRebuild, sharedMerchReader } from "./xshopApi.js";
 import { refreshGiveawayNotes } from "./xshopSync.js";
 import { registerFBStore } from "./xshopFB.js";
 import { registerXShopWebhook } from "./xshopWebhook.js";
@@ -92,9 +92,9 @@ app.use(cookieParser());
 // XShop webhooks need the raw body for the signature: registered before the JSON parser.
 const fbStore = registerFBStore(app);
 const xshopWebhook = registerXShopWebhook(app, xshopStore, () => scheduleXShopRebuild(), undefined,
-  async orderId => await refreshGiveawayNotes(xshopStore, [orderId]) > 0);
+  sharedMerchReader ? null : async orderId => await refreshGiveawayNotes(xshopStore, [orderId]) > 0);
 // Giveaway notes (AUT/MOT) are not in webhooks: read them once at start-up (the API may be blocked; then stored notes stay).
-setTimeout(() => {
+if (!sharedMerchReader) setTimeout(() => {
   refreshGiveawayNotes(xshopStore).then(changed => { if (changed) scheduleXShopRebuild(); })
     .catch(() => console.warn('XShop giveaway notes could not be read at start-up'));
 }, 30_000).unref?.();

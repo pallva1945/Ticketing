@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { MerchandisingData, MerchOrder, MerchPendingOrder } from '../src/types/merchandising';
 import { getBigQueryClient } from '../src/services/bigQueryService';
+import { markSharedSync } from './xshopShared';
 import { productFamily } from '../src/utils/merchandisingFamilies';
 import { periodOf } from '../src/utils/corpVerticals';
 import { isArenaOrder } from '../src/utils/merchandisingGameDay';
@@ -463,10 +464,13 @@ export async function syncXShopBigQuery(store: XShopStore, snapshot: Merchandisi
       mapped.get(String(order.orderId)) ?? null, pending.get(String(order.orderId)) ?? null, homeGameDates, catalogue, order.refundDetails ?? []));
     const { periods, rows } = await feedFromOrderLines(new Date(), homeGameDates);
     await writeXShopSalesMonthly(periods, rows);
+    if (snapshot.syncedAt && snapshot.syncedAt !== await store.getState('shared_synced_through')) {
+      await markSharedSync(snapshot.syncedAt);
+      await store.setState('shared_synced_through', snapshot.syncedAt);
+    }
     console.log(`XShop BigQuery: ${Object.entries(written).map(([kind, count]) => `${count} ${kind}`).join(', ')} written; customer totals refreshed; monthly feed rebuilt from the order lines (${rows.length} rows, ${periods[0]} to ${periods.at(-1)})`);
   } catch (error) {
-    // Messages only (no data): BigQuery errors can quote values, so cut them short.
-    console.error('XShop BigQuery tables could not be written:', error instanceof Error ? error.message.slice(0, 200) : 'unknown error');
+    console.error('XShop BigQuery sync failed; shared sync time not advanced.');
   }
 }
 

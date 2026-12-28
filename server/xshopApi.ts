@@ -1,7 +1,8 @@
 import type { MerchandisingData } from '../src/types/merchandising';
 import { createXShopSnapshotCache } from './xshopSnapshotCache';
 import { pool } from './db';
-import { createXShopStore, STORE_COMPLETE_KEY } from './xshopStore';
+import { createXShopStore, STORE_COMPLETE_KEY, API_SYNCED_THROUGH_KEY } from './xshopStore';
+import { readSharedXShop } from './xshopShared';
 import { buildSnapshotFromStore, syncFromXShopApi } from './xshopSync';
 import { syncXShopBigQuery } from './xshopBigQuery';
 import { xshopSnapshotStore } from './xshopSnapshotStore';
@@ -117,15 +118,28 @@ export async function fetchAllXShop(resource: string, request = fetchXShopAPI, s
  * The XShop API is read only to fill an empty copy (full read) and when someone presses
  * "Refresh XShop Data" (orders modified since the last successful refresh).
  */
+export const sharedMerchReader = process.env.REPLIT_DEPLOYMENT === '1' || process.env.NODE_ENV === 'production';
 let apiRefreshRequested = false;
 async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   const started = Date.now();
   const useApi = apiRefreshRequested;
   apiRefreshRequested = false;
+  if (sharedMerchReader) {
+    // Never poll the blocked shop from this deployment. Local webhooks/imports
+    // remain writers, but a warehouse snapshot must never be written back.
+    const local = await buildSnapshotFromStore(xshopStore);
+    const dirty = await Promise.all([xshopStore.dirtyOrders(1),
+      ...(['products', 'customers', 'coupons', 'giftCards'] as const).map(k => xshopStore.dirtyRecords(k, 1))]);
+    signal?.throwIfAborted();
+    if (dirty.some(rows => rows.length)) await syncXShopBigQuery(xshopStore, local);
+    signal?.throwIfAborted();
+    return readSharedXShop(local);
+  }
   if (!await xshopStore.getState(STORE_COMPLETE_KEY)) await syncFromXShopApi(xshopStore, signal, true);
   else if (useApi) await syncFromXShopApi(xshopStore, signal);
   signal?.throwIfAborted();
   const snapshot = await buildSnapshotFromStore(xshopStore);
+  snapshot.syncedAt = await xshopStore.getState(API_SYNCED_THROUGH_KEY);
   const dates = snapshot.orders.map(order => order.processedAt).sort();
   console.log(`XShop snapshot ready: ${snapshot.orders.length}/${snapshot.sourceOrderCount} recognized orders, ${snapshot.products.length} products, ${snapshot.customers.length} customers; ${dates[0]?.slice(0, 10)} to ${dates[dates.length - 1]?.slice(0, 10)}; ${Math.round((Date.now() - started) / 1000)}s`);
   return snapshot;
@@ -134,10 +148,19 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
 export const xshopStore = createXShopStore(pool, MERCH_STORE.prefix);
 // Every committed snapshot also writes the changed orders to BigQuery and rebuilds the books feed.
 const snapshotCache = createXShopSnapshotCache(fetchSnapshot, xshopSnapshotStore, undefined, undefined, undefined, undefined,
-  snapshot => syncXShopBigQuery(xshopStore, snapshot));
-export function loadXShopData(forceRefresh = false, waitForRefresh = false) {
+  async snapshot => {
+    if (!snapshot.sharedFeed) await syncXShopBigQuery(xshopStore, snapshot);
+  });
+export async function loadXShopData(forceRefresh = false, waitForRefresh = false) {
   if (forceRefresh) apiRefreshRequested = true;
-  return snapshotCache.load(forceRefresh, waitForRefresh);
+  const data = await snapshotCache.load(forceRefresh, waitForRefresh);
+  // The old production snapshot can be fresh by cache age but weeks behind XShop.
+  // Keep it available until the first shared read succeeds, without bypassing error backoff.
+  if (sharedMerchReader && !data.sharedFeed && !data.snapshotStatus?.refreshing
+    && !data.snapshotStatus?.refreshError && !forceRefresh) {
+    return snapshotCache.load(true, true);
+  }
+  return data;
 }
 export const clearXShopCache = snapshotCache.clear;
 export const getXShopCacheStatus = snapshotCache.status;

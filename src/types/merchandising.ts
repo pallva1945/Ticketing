@@ -92,6 +92,9 @@ export interface MerchCustomer {
 }
 
 export interface MerchandisingData {
+  latestOrderAt?: string;
+  syncedAt?: string | null;
+  sharedFeed?: boolean;
   orders: MerchOrder[];
   products: MerchProduct[];
   customers: MerchCustomer[];
