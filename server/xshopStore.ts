@@ -1,3 +1,4 @@
+import {runContext} from './xshopRun';
 import type pg from 'pg';
 
 /**
@@ -186,7 +187,8 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_', provisioned =
       const orderId = Number(payload?.id);
       if (!Number.isSafeInteger(orderId) || orderId <= 0) throw new Error('XShop order without a valid id');
       const modifiedAt = iso(payload.date_modified_gmt, receivedAt);
-      return tx(async client => {
+      let inserted=false;
+      const outcome:UpsertResult=await tx(async client => {
         const { rows: [existing] } = await client.query(
           `SELECT modified_at, payload, refund_details, refund_first_seen, deleted FROM ${t.orders} WHERE order_id = $1 FOR UPDATE`, [orderId]);
         const firstSeen: Record<string, string> = { ...(existing?.refund_first_seen || {}) };
@@ -208,8 +210,14 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_', provisioned =
             source = EXCLUDED.source, received_at = EXCLUDED.received_at, updated_at = now(), bq_synced_at = NULL`,
           [orderId, force && existing && modifiedAt < new Date(existing.modified_at).toISOString() ? receivedAt : modifiedAt,
             String(payload.status ?? ''), JSON.stringify(payload), details ? JSON.stringify(details) : null, JSON.stringify(firstSeen), source, receivedAt]);
+        inserted=!existing;
         return 'stored';
       });
+      const run=runContext.getStore();
+      if(run && source==='api' && outcome==='stored'){
+        const key=inserted?'added':'modified';run[key]=(run[key]??0)+1;
+      }
+      return outcome;
     },
 
     /** order.deleted: a tombstone (kept, so a late older update cannot bring the order back). */

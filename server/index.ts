@@ -1,3 +1,4 @@
+import {linkShopContacts} from './xshopCRMKeys.js';
 import express from "express";
 import cors from "cors";
 import compression from "compression";
@@ -28,7 +29,7 @@ import { buildTicketingSource } from "../src/crm/sources/ticketing";
 import { loadMembershipList, loadSchoolCup } from './crmProgramFeeds.js';
 import { buildSchoolCupSource } from '../src/crm/sources/schoolCup';
 import { buildMembershipSource } from "../src/crm/sources/membership";
-import { buildMerchandisingSource, xshopAccountDetails } from "../src/crm/sources/merchandising";
+import { buildMerchandisingSource } from "../src/crm/sources/merchandising";
 import { readXShopProductMap } from "./xshopProductMap.js";
 import { getMerchSeason } from "../src/types/merchandising";
 import { isSeason2627 } from "../src/utils/corpVerticals";
@@ -1862,9 +1863,10 @@ registerMerchReviewDownload(app, { owner: ADMIN_EMAIL, authenticate: authenticat
 
 // Unified CRM (#crm): built from the same caches as the Ticketing CRM, the Merchandising page and Membership.
 {
-  let merchMemo: { key: string; data: CRMSourceData } | null = null;
+  let merchMemo: { key: string; orders: unknown; data: CRMSourceData } | null = null;
 
   registerCRMUnifiedRoutes(app, {
+    linkShopContacts,
     loadAccountServices,
     authenticateUser, getUserByEmail, getUserPermissions,
     loaders: {
@@ -1885,15 +1887,13 @@ registerMerchReviewDownload(app, { owner: ADMIN_EMAIL, authenticate: authenticat
         let map: Awaited<ReturnType<typeof readXShopProductMap>>['map'] | null = null;
         try { map = (await readXShopProductMap()).map; } catch { map = null; }
         const key = `${data.lastUpdated}|${map ? 'mapped' : 'unmapped'}`;
-        if (merchMemo?.key === key) return merchMemo.data;
+        if (merchMemo?.key === key && merchMemo.orders === data.orders) return merchMemo.data;
         const in2627 = (o: { processedAt: string }) => isSeason2627(getMerchSeason(o.processedAt));
         const orders = map
           ? [...data.orders.filter(o => !in2627(o)), ...scopeOrdersToTreatment(data.orders.filter(in2627), map, 'merchandise')]
           : data.orders;
-        let accounts: ReturnType<typeof xshopAccountDetails>[] = [];
-        try { accounts = (await xshopStore.loadCustomers()).map(xshopAccountDetails); } catch { accounts = []; }
-        merchMemo = { key, data: buildMerchandisingSource({
-          orders, customers: data.customers, accounts: accounts.filter((a): a is NonNullable<typeof a> => !!a),
+        merchMemo = { key, orders:data.orders, data: buildMerchandisingSource({
+          orders, customers: data.customers,
           warnings: map ? [] : ['merch_mapping_unavailable'],
         }) };
         return merchMemo.data;
@@ -2113,7 +2113,7 @@ app.listen(PORT, '0.0.0.0', () => {
   });
 
   console.log('Pre-warming XShop merchandising snapshot in background...');
-  void loadXShopData().catch(err => console.log('XShop pre-warm error:', err.message));
+  void loadXShopData().catch(() => console.warn('XShop pre-warm unavailable'));
   // Webhook deliveries accepted before a restart but not processed yet.
   void fbStore.catchUp();
   void xshopWebhook.catchUp().catch(() => console.warn('XShop webhook catch-up failed'));

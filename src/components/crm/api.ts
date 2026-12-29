@@ -78,14 +78,14 @@ export interface CRMPeoplePage {
 export interface CRMProfile {
   person: CRMPersonRow;
   visible: CRMLiveSourceId[];
-  details: { addresses:string[]; names: string[]; emails: string[]; phones: string[]; dob: string; gender: string; province: string; city: string; marketingConsent: boolean | null };
+  details: { shopAccounts?:import('../../types/shopDetails').ShopAccount[]; addresses:string[]; names: string[]; emails: string[]; phones: string[]; dob: string; gender: string; province: string; city: string; marketingConsent: boolean | null };
   perSource: {
     source: CRMLiveSourceId; roles: string[]; seasons: string[];
     ticketingSpend: number; ticketsBought: number; ticketsUsed: number; merchSpend: number; merchOrders: number;
     hospitalitySpend:number; membershipSpend: number; membership: { package: string; status: string; tier?: string } | null; firstSeen: string; lastActivity: string;
   }[];
   timeline: { source: CRMLiveSourceId; kind: string; date: string; season: string; description: string; category: string;
-    quantity: number; passValue?:number; amountNet: number; items?: string[]; status?: string }[];
+    quantity: number; passValue?:number; amountNet: number; shop?:import('../../types/shopDetails').ShopVisit; items?: string[]; status?: string }[];
 }
 
 export class CRMApiError extends Error {

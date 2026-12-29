@@ -3,7 +3,7 @@ import type { MerchandisingData } from '../src/types/merchandising';
 import { TABLES } from './xshopBigQuerySchema';
 import { mapXShopOrder, mapXShopProduct } from './xshopMapping';
 import { validateXShopSnapshot } from './xshopSnapshotCache';
-import { buildMerchCustomers } from '../src/utils/merchandisingCustomers';
+import { withSharedBuyers } from './xshopBuyerFeed';
 
 // Only advance this watermark after the API read AND warehouse upload succeeded.
 // A page visit, cache rebuild or read of an old production database is not an API sync.
@@ -19,7 +19,7 @@ export async function markSharedSync(through: string) {
 
 // Project only sales fields from the existing underlying club tables. The finance views
 // alone lack the original line tax/discount and refund references required by mapXShopOrder.
-// Do not fetch customer fields, free-text notes, personalisation or entire JSON payloads.
+// Personal fields are projected separately after financial reconciliation.
 const fields = (alias: string, names: string) => names.split(' ').map(k => `JSON_VALUE(${alias}, '$.${k}') AS ${k}`).join(', ');
 const moneyLines = (path: string) => `ARRAY(SELECT AS STRUCT ${fields('x','total total_tax')} FROM UNNEST(JSON_QUERY_ARRAY(${path})) x)`;
 const salesSQL = `SELECT order_id, counted, CAST(net_after_refunds AS FLOAT64) AS net,
@@ -60,9 +60,9 @@ export function sharedSnapshot(sales: Row[], products: Row[], syncedAt: string, 
     if (!row.counted) return [];
     const order = mapXShopOrder(raw, JSON.parse(row.details));
     if (row.net == null || Math.abs(order.totalPrice - order.totalTax - row.net) > 0.005) throw new Error('Shared XShop order does not reconcile');
-    // Keep existing local customer links and giveaway annotations; never transfer them via the bridge.
+    // Only staff annotations are local; never restore a buyer from the local database.
     const prev = known.get(order.id);
-    if (prev) Object.assign(order, { customerName: prev.customerName, customerEmail: prev.customerEmail,
+    if (prev) Object.assign(order, {
       tags: prev.tags, giveawayAuthorizedBy: prev.giveawayAuthorizedBy, giveawayReason: prev.giveawayReason });
     return [order];
   });
@@ -70,7 +70,7 @@ export function sharedSnapshot(sales: Row[], products: Row[], syncedAt: string, 
   const result: MerchandisingData = {
     source: 'XShop', complete: true, sharedFeed: true, latestOrderAt, syncedAt,
     lastUpdated: new Date().toISOString(), sourceOrderCount: sales.length, excludedOrderCount: sales.length-orders.length,
-    orders, customers: buildMerchCustomers(local?.customers ?? [], orders), products: products.map(row => {
+    orders, customers: [], products: products.map(row => {
       const p = JSON.parse(row.product);
       return mapXShopProduct(p, p.variations ?? []);
     }),
@@ -79,9 +79,13 @@ export function sharedSnapshot(sales: Row[], products: Row[], syncedAt: string, 
   return result;
 }
 
-export async function readSharedXShop(local?: MerchandisingData) {
+export async function readSharedSales(local?: MerchandisingData) {
   const read = async (query: string) => (await getBigQueryClient().query({query, location: 'EU', useQueryCache: false}))[0];
   const [marker] = await read(`SELECT MAX(synced_through) AS ts FROM \`${watermark}\``);
   const [sales, products] = await Promise.all([read(salesSQL), read(productSQL)]);
   return sharedSnapshot(sales, products, marker?.ts?.value, local);
+}
+
+export async function readSharedXShop(local?: MerchandisingData) {
+  return withSharedBuyers(await readSharedSales(local));
 }

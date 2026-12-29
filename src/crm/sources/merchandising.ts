@@ -1,5 +1,6 @@
 import type { CRMContact, CRMSourceData, CRMTransaction } from '../types';
-import { normalizeCity, normalizeDob, normalizePhone, normalizeProvince } from '../normalize';
+import { SHARED_EMAIL_NAMES } from '../identity';
+import { foldText, normalizeCity, normalizeDob, normalizePhone, normalizeProvince } from '../normalize';
 import { getMerchSeason, isMerchSale, type MerchCustomer, type MerchOrder } from '../../types/merchandising';
 import { merchCustomerKey, normalizeMerchEmail } from '../../utils/merchandisingCustomers';
 
@@ -37,23 +38,38 @@ export function buildMerchandisingSource(input: {
   orders: MerchOrder[]; customers: MerchCustomer[]; accounts?: XShopAccountDetails[]; warnings?: string[];
 }): CRMSourceData {
   const accounts = new Map((input.accounts || []).map(a => [a.email, a]));
+  const registered = new Map(input.customers.filter(c=>c.accounts?.length).map(c=>[normalizeMerchEmail(c.email),c]));
+  // Count the names before the customer table collapses rows by e-mail.
+  const names = new Map<string,Set<string>>();
+  for (const o of input.orders) {
+    const e=normalizeMerchEmail(o.customerEmail), name=foldText(o.customerName);
+    if(!e||!name||name==='guest')continue;
+    if(!names.has(e))names.set(e,new Set());
+    names.get(e)!.add(name);
+  }
   const contacts = new Map<string, CRMContact>();
   const transactions: CRMTransaction[] = [];
   const anonymous: CRMSourceData['anonymous'] = [];
   let totalNet = 0;
 
   const ensure = (email: string, firstName: string, lastName: string) => {
-    const ref = `email:${email}`;
+    const shared=(names.get(email)?.size??0)>SHARED_EMAIL_NAMES;
+    const ref = `email:${email}`+(shared?`|${foldText(firstName+' '+lastName)}`:'');
     const existing = contacts.get(ref);
     if (existing) {
       if (!existing.firstName && !existing.lastName) { existing.firstName = firstName; existing.lastName = lastName; }
       return ref;
     }
-    const acc = accounts.get(email);
+    const record = registered.get(email);
+    const owner = !shared || (record && foldText(record.firstName+' '+record.lastName)===foldText(firstName+' '+lastName));
+    const account = owner ? record : undefined;
+    const acc = owner ? accounts.get(email) : undefined;
     contacts.set(ref, {
       source: 'merchandising', ref, role: 'customer', firstName, lastName, email,
-      phone: normalizePhone(acc?.phone), dob: normalizeDob(acc?.birthdate), gender: '',
-      province: acc?.province || '', city: acc?.city || '', isCompany: false, marketingConsent: acc?.marketingConsent,
+      phone: normalizePhone(account?.phone || acc?.phone), dob: normalizeDob(account?.birthdate || acc?.birthdate), gender: '',
+      province: normalizeProvince(account?.province || acc?.province), city: normalizeCity(account?.city || acc?.city), isCompany: false,
+      marketingConsent: account?.accounts?.length===1 ? account.accounts[0].consent.marketing ?? undefined : acc?.marketingConsent, shopAccounts:account?.accounts,
+      shopCustomerIds:account?.accounts?.map(a=>a.customerId)||[], cardIds:[],
     });
     return ref;
   };
@@ -74,10 +90,20 @@ export function buildMerchandisingSource(input: {
     }
     const [firstName = '', ...rest] = order.customerName.trim().split(/\s+/);
     const ref = ensure(key.slice(6), firstName, rest.join(' '));
+    const contact=contacts.get(ref)!;
+    const buyer=order.buyer, purchase=order.purchase;
+    if(buyer){
+      contact.phone ||= normalizePhone(buyer.phone);
+      contact.city ||= normalizeCity(buyer.city,{postcode:buyer.postcode,address:buyer.address});
+      contact.province ||= normalizeProvince(buyer.province,{postcode:buyer.postcode,address:buyer.address,city:buyer.city});
+      if(buyer.customerId && !contact.shopCustomerIds!.includes(buyer.customerId)) contact.shopCustomerIds!.push(buyer.customerId);
+      if(purchase?.membershipId && (buyer.identity.startsWith('fan') || purchase.fanEmail===contact.email) && !contact.cardIds!.includes(purchase.membershipId)) contact.cardIds!.push(purchase.membershipId);
+    }
     if (!sale) continue;
     transactions.push({
       source: 'merchandising', contactRef: ref, kind: 'merch_order', date: order.processedAt, season,
       description: `#${order.orderNumber}`, category: 'order', quantity: 1, amountNet: amount,
+      shop:purchase?{purchase,products:order.lineItems.map(({title,quantity,attributes})=>({title,quantity,attributes}))}:undefined,
       items: order.lineItems.map(li => `${li.quantity} × ${li.title}`),
     });
   }

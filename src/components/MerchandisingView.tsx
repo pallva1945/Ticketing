@@ -1,3 +1,4 @@
+import {AccountDetails,Attributes,PurchaseDetails} from './ShopDetails';
 import { SalesCosts, GiftCosts } from './merchCosts/SalesCosts';
 import { StockCosts } from './merchCosts/StockCosts';
 import { stockTotals, type CostData } from '../utils/merchCosts';
@@ -989,7 +990,7 @@ export const MerchandisingView: React.FC<{
         <span className="text-xs text-gray-600 dark:text-gray-400">{t('Figures use matching items only. Shipping, fees and the aggregate GameDay deduction are excluded.')}</span>
       </div>}
 
-      <XShopDataStatus shared={data.sharedFeed} />
+      <XShopDataStatus shared={data.sharedFeed} counts={{orders:rawData!.sourceOrderCount,products:rawData!.products.length,accounts:rawData!.customers.reduce((n,c)=>n+(c.accounts?.length??0),0)}} />
 
       <div className="flex items-center gap-2 flex-wrap">
         {(['overview', 'products', 'orders', 'inventory', 'giveaways'] as const).map(tab => (
@@ -2199,6 +2200,7 @@ export const MerchandisingView: React.FC<{
                 </div>
               </div>
 
+              {selectedCustomer?.accounts?.map(a=><AccountDetails key={a.customerId} account={a} it={language==='it'}/>)}
               <div>
                 <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{t('Purchase History')} ({selectedCustomerOrders.length})</h4>
                 <div className="space-y-3 max-h-96 overflow-y-auto">
@@ -2284,6 +2286,7 @@ export const MerchandisingView: React.FC<{
                 </div>
               </div>
 
+              {selectedOrder.purchase && <PurchaseDetails purchase={selectedOrder.purchase} buyer={selectedOrder.buyer} it={language==='it'}/>}
               <div>
                 <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">{t('Items')} ({selectedOrder.itemCount})</h4>
                 <div className="space-y-2">
@@ -2291,6 +2294,7 @@ export const MerchandisingView: React.FC<{
                     <div key={i} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
                       <div>
                         <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{item.title}</p>
+                        <Attributes attributes={item.attributes} it={language==='it'}/>
                         {item.sku && <p className="text-xs text-gray-500 dark:text-gray-400">{t('SKU')}: {item.sku}</p>}
                       </div>
                       <div className="text-right">

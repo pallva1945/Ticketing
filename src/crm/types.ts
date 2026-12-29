@@ -13,6 +13,10 @@ export type CRMRole = 'buyer' | 'holder' | 'member' | 'customer' | 'student' | '
 
 /** One appearance of a person (or company) in one source. Many rows of a source may share one contact. */
 export interface CRMContact {
+  shopAccounts?: import('../types/shopDetails').ShopAccount[];
+  cardIds?: string[];
+  warehouseContactId?: string;
+  shopCustomerIds?: string[];
   source: CRMLiveSourceId;
   /** Unique within the source; transactions point at it. */
   ref: string;
@@ -55,6 +59,7 @@ export interface CRMTransaction {
   amountNet: number;
   /** Merch: product lines; membership: status. */
   items?: string[];
+  shop?: import('../types/shopDetails').ShopVisit;
   status?: string;
 }
 

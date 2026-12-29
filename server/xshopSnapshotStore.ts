@@ -135,7 +135,7 @@ export function createXShopSnapshotStore(
       const incoming = sanitizeXShopHistory(attempts);
       const file = resolveHistoryFile();
       for (let retry = 0; retry < 5; retry++) {
-        let saved = [], generation = 0;
+        let saved: ReturnType<typeof sanitizeXShopHistory> = [], generation = 0;
         try {
           const [metadata] = await file.getMetadata();
           generation = Number(metadata.generation);
@@ -217,3 +217,11 @@ export function createXShopSnapshotStore(
 }
 
 export const xshopSnapshotStore = createXShopSnapshotStore();
+
+// Published readers never pull orders from the provider themselves. Include only
+// sanitized API diagnostics from the writer, never its snapshot or payloads.
+export async function writerRunHistory() {
+  const store = createXShopSnapshotStore(undefined, Date.now, () =>
+    privateFile(`xshop-history-v${XSHOP_HISTORY_VERSION}-dev.json`));
+  return (await store.readHistory!()).filter(a=>a.run?.mode==='incremental'||a.run?.mode==='full');
+}

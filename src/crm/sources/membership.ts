@@ -37,6 +37,8 @@ export function buildMembershipSource(rows: MembershipRow[], list: MembershipLis
     }
     const description = [r.package, r.pv_zone, r.seat ? `#${r.seat}` : ''].filter(Boolean).join(' · ');
     if (memberRef) {
+      const holder=contacts.get(memberRef)!;
+      if (!isCompany && r.membership_id && r.membership_id!=='0') (holder.cardIds??=[]).push(String(r.membership_id));
       transactions.push({ source: 'membership', contactRef: memberRef, kind: 'membership', date, season, description,
         category: r.package || '—', quantity: 1, amountNet: amount, status: r.status });
     } else {

@@ -72,6 +72,12 @@ export function MerchRefreshHistory() {
             <dt>{it ? 'Ultimo snapshot completo' : 'Last successful snapshot'}</dt><dd>{date(attempt.lastSuccessfulSnapshotAt)}</dd>
             <dt>{it ? 'Ordini riconosciuti nello snapshot' : 'Recognized orders in snapshot'}</dt><dd>{attempt.recognizedOrderCount ?? '—'}</dd>
           </dl>
+          {attempt.run && <div className="my-1 space-y-1 text-xs break-words">
+            <p>{attempt.run.mode==='incremental'||attempt.run.mode==='full'?'XShop API · ':''}{attempt.run.mode} · BigQuery: {attempt.run.warehouse===true?(it?'aggiornato':'updated'):attempt.run.warehouse===false?<strong className="text-amber-700 dark:text-amber-300">{it?'scrittura non riuscita':'upload failed'}</strong>:(it?'nessuna scrittura':'no upload')}</p>
+            {['incremental','full'].includes(attempt.run.mode)&&<p>{it?'Ordini ricevuti':'Orders received'}: {attempt.run.received??'—'} · {it?'Nuovi':'New'}: {attempt.run.added??'—'} · {it?'Modificati':'Modified'}: {attempt.run.modified??'—'} · {it?'Prodotti':'Products'}: {attempt.run.products??'—'} · {it?'Clienti':'Customers'}: {attempt.run.customers??'—'}</p>}
+            {Object.entries(attempt.run.http).map(([resource,codes])=><p key={resource}>{resource}: {Object.entries(codes).map(([status,n])=>`HTTP ${status} × ${n}`).join(' · ')}</p>)}
+            {!!attempt.run.notesFailed&&<p>{it?'Note non disponibili':'Notes unavailable'}: {attempt.run.notesFailed}</p>}
+          </div>}
           {attempt.failureCode && <p className="mt-1 text-amber-700 dark:text-amber-300">
             <span className="font-mono">{attempt.failureCode}</span> · <MerchFailureReason code={attempt.failureCode} />
           </p>}

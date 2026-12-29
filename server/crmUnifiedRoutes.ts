@@ -22,6 +22,7 @@ export interface CRMUnifiedDeps {
   getUserByEmail: (email: string) => Promise<User | null | undefined>;
   getUserPermissions: (userId: number) => Promise<string[]>;
   loaders: Record<CRMLiveSourceId, (refresh: boolean) => Promise<CRMSourceData>>;
+  linkShopContacts?: (sources:CRMSourceData[])=>Promise<CRMSourceData[]>;
   loadAccountServices?: () => Promise<ServiceAccount[]>;
   now?: () => number;
 }
@@ -87,7 +88,10 @@ export function registerCRMUnifiedRoutes(app: express.Application, deps: CRMUnif
     });
     if (!sources.length) throw Object.assign(new Error('No CRM source available'), { code: 'crm_unavailable' });
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date(now()));
-    return buildUnifiedDB({ sources, visible: sources.map(s => s.source), missing, today });
+    const linked=deps.linkShopContacts?await deps.linkShopContacts(sources).catch(()=>{
+      console.warn('CRM shop crosswalk unavailable; using standard identity rules');return sources;
+    }):sources;
+    return buildUnifiedDB({ sources:linked, visible: sources.map(s => s.source), missing, today });
   };
 
   const load = (visible: CRMLiveSourceId[], refresh: boolean) => {

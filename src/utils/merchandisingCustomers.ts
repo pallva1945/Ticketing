@@ -17,6 +17,7 @@ export function buildMerchCustomers(rows: MerchCustomer[], orders: MerchOrder[])
       customers.set(id, { ...row, id, email: normalizeMerchEmail(row.email),
         ordersCount: 0, totalSpent: 0, tags: [...new Set(row.tags)], nameAliases: [...new Set(aliases)] });
     } else {
+      if(row.accounts?.length)existing.accounts=[...new Map([...(existing.accounts||[]),...row.accounts].map(a=>[a.customerId,a])).values()];
       existing.nameAliases = [...new Set([...(existing.nameAliases || []), ...aliases])];
       existing.tags = [...new Set([...existing.tags, ...row.tags])];
       if (!existing.firstName && !existing.lastName) {

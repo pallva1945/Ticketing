@@ -1,3 +1,4 @@
+import {runContext} from './xshopRun';
 import type { MerchandisingData } from '../src/types/merchandising';
 import { isRecognizedOrder, isPendingPaymentOrder, mapPendingOrder, mapXShopOrder, mapXShopProduct, mapXShopCustomers } from './xshopMapping';
 import { fetchAllXShop, fetchXShopAPI, fetchXShopOrderNotes, mapConcurrent } from './xshopApi';
@@ -61,12 +62,17 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
   const request: typeof fetchXShopAPI = (resource, params, abort) => fetchXShopAPI(resource, params, abort, config);
   const started = new Date();
   const since = full ? null : await store.getState(API_SYNCED_THROUGH_KEY);
+  const run=runContext.getStore();
+  if(run)run.mode=since?'incremental':'full';
   const filters: Record<string, string> = since ? { modified_after: wooGmt(new Date(Date.parse(since) - OVERLAP_MS).toISOString()), dates_are_gmt: 'true' } : {};
   const rawOrders = await fetchAllXShop('orders', request, signal, filters);
+  if(run)run.received=rawOrders.length;
   // A variation's stock, price or cost can change without advancing the parent timestamp.
   const rawProducts = await fetchAllXShop('products', request, signal, config.id === 'merch' ? {} : filters);
+  if(run)run.products=rawProducts.length;
   if (config.id === 'merch' && !rawProducts.length) throw new Error('Empty XShop catalogue');
   const rawCustomers = await fetchAllXShop('customers', request, signal, { role: 'all' });
+  if(run)run.customers=rawCustomers.length;
   const rawCoupons = config.id === 'fb' ? [] : await fetchAllXShop('coupons', request, signal);
   const refunds = new Map((await mapConcurrent(rawOrders.filter(order => order.refunds?.length), 3, async order => ({
     id: order.id, refunds: await fetchAllXShop(`orders/${order.id}/refunds`, request, signal),
@@ -77,6 +83,7 @@ export async function syncFromXShopApi(store: XShopStore, signal?: AbortSignal, 
   signal?.throwIfAborted();
   const receivedAt = started.toISOString();
   let changed = 0;
+  if(run){run.added=0;run.modified=0;}
   for (const order of rawOrders) {
     if (await store.upsertOrder(order, 'api', receivedAt, refunds.get(order.id) ?? [], false) === 'stored') changed++;
   }
@@ -134,6 +141,7 @@ export async function refreshGiveawayNotes(store: XShopStore, orderIds?: number[
     }
   });
   // Never log note text (it can name people).
+  const run=runContext.getStore(); if(run)run.notesFailed=failed;
   if (failed) console.warn(`XShop giveaway notes: ${failed} of ${ids.length} orders could not be read; stored notes kept`);
   return changed;
 }

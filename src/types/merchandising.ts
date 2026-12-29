@@ -1,4 +1,7 @@
+import type {ShopAccount, ShopBuyer, ShopPurchase, ShopAttributes} from './shopDetails';
 export interface MerchOrder {
+  buyer?: ShopBuyer;
+  purchase?: ShopPurchase;
   id: string;
   orderNumber: string;
   createdAt: string;
@@ -48,6 +51,7 @@ export interface MerchPendingOrder {
 }
 
 export interface MerchLineItem {
+  attributes?: ShopAttributes;
   title: string;
   quantity: number;
   price: number;
@@ -80,6 +84,8 @@ export interface MerchProduct {
 }
 
 export interface MerchCustomer {
+  accounts?: ShopAccount[];
+  phone?: string; birthdate?: string; city?: string; province?: string;
   id: string;
   email: string;
   firstName: string;
@@ -112,7 +118,14 @@ export type MerchRefreshErrorCode = 'timeout' | 'connection' | 'access' | 'block
   | 'response' | 'pagination' | 'credentials';
 
 export type MerchHistoryFailureCode = MerchRefreshErrorCode | 'persistence' | 'unknown';
+export interface XShopRun {
+  mode:'incremental'|'full'|'shared'|'rebuild';
+  http: Record<string,Record<string,number>>;
+  received?:number; added?:number; modified?:number; products?:number; customers?:number; notesFailed?:number;
+  warehouse:boolean|null;
+}
 export interface MerchRefreshAttempt {
+  run?: XShopRun;
   id: string;
   startedAt: string;
   finishedAt: string | null;

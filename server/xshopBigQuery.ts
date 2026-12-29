@@ -1,3 +1,4 @@
+import {runContext} from './xshopRun';
 import { createHmac } from 'node:crypto';
 import type { MerchandisingData, MerchOrder, MerchPendingOrder } from '../src/types/merchandising';
 import { getBigQueryClient } from '../src/services/bigQueryService';
@@ -468,8 +469,10 @@ export async function syncXShopBigQuery(store: XShopStore, snapshot: Merchandisi
       await markSharedSync(snapshot.syncedAt);
       await store.setState('shared_synced_through', snapshot.syncedAt);
     }
+    const run=runContext.getStore(); if(run)run.warehouse=true;
     console.log(`XShop BigQuery: ${Object.entries(written).map(([kind, count]) => `${count} ${kind}`).join(', ')} written; customer totals refreshed; monthly feed rebuilt from the order lines (${rows.length} rows, ${periods[0]} to ${periods.at(-1)})`);
   } catch (error) {
+    const run=runContext.getStore(); if(run)run.warehouse=false;
     console.error('XShop BigQuery sync failed; shared sync time not advanced.');
   }
 }

@@ -1,3 +1,4 @@
+import {MerchRefreshHistory} from './MerchRefreshHistory';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { formatMerchDate } from '../utils/merchandisingDate';
@@ -18,7 +19,7 @@ const IMPORT_CHUNK = 500;
 const euro = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(value);
 
 /** Merchandising page: how XShop data reaches the portal (webhooks, history import) and a monthly control. */
-export function XShopDataStatus({ shared = false }: { shared?: boolean }) {
+export function XShopDataStatus({ shared = false,counts }: { shared?: boolean; counts?:{orders:number;products:number;accounts:number} }) {
   const { language } = useLanguage();
   const it = language === 'it';
   const [open, setOpen] = useState(false);
@@ -91,11 +92,13 @@ export function XShopDataStatus({ shared = false }: { shared?: boolean }) {
     className="rounded-xl border border-gray-200 bg-white p-3 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
     <summary className="cursor-pointer font-semibold text-gray-700 dark:text-gray-200">{it ? 'Stato dati XShop' : 'XShop data status'}</summary>
     {open && <div className="mt-3 space-y-3" aria-live="polite">
+      {counts && <div className="font-medium">{it?'Ordini':'Orders'}: {counts.orders} · {it?'Account registrati':'Registered accounts'}: {counts.accounts} · {it?'Prodotti':'Products'}: {counts.products}</div>}
+      <MerchRefreshHistory />
       {error && <p role="alert" className="text-amber-700 dark:text-amber-300">{error}</p>}
       {!status && !error && <p>{it ? 'Caricamento…' : 'Loading…'}</p>}
       {status && <>
-        {shared && <p>{it ? 'Vendite da BigQuery. I dati di ricezione qui sotto riguardano solo il database locale del sito.'
-          : 'Sales come from BigQuery. The receiving statistics below describe only the site’s local database.'}</p>}
+        {shared && <p>{it ? 'Vendite e acquirenti da BigQuery. I dati di ricezione qui sotto riguardano solo il database locale del sito.'
+          : 'Sales and buyers come from BigQuery. The receiving statistics below describe only the site’s local database.'}</p>}
         {!status.webhookConfigured && <p role="alert" className="text-amber-700 dark:text-amber-300">{it
           ? 'Webhook non configurato: manca il segreto condiviso, ogni consegna viene rifiutata.'
           : 'Webhook not configured: the shared secret is missing, every delivery is refused.'}</p>}

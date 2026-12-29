@@ -1,3 +1,4 @@
+import {cleanRun} from './xshopRun';
 import type { MerchRefreshAttempt, MerchHistoryFailureCode } from '../src/types/merchandising';
 
 export const XSHOP_HISTORY_LIMIT = 50;
@@ -24,7 +25,9 @@ export function sanitizeXShopHistory(value: unknown): MerchRefreshAttempt[] {
       || (row.finishedAt && Date.parse(row.finishedAt) < Date.parse(row.startedAt))) {
       throw new Error('Invalid XShop history');
     }
+    const run=cleanRun(row.run);
     return {
+      ...(run?{run}:{}),
       // Timestamp fallback reads the initial schema without dropping saved attempts.
       id: typeof row.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id)
         ? row.id : new Date(row.startedAt).toISOString(),

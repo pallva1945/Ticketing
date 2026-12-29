@@ -1,3 +1,4 @@
+import {runContext} from './xshopRun';
 import type { MerchandisingData, MerchSnapshotStatus, MerchRefreshErrorCode, MerchRefreshAttempt, MerchRefreshHistory } from '../src/types/merchandising';
 import { XShopReadError, withXShopDeadline } from './xshopRead';
 import { randomUUID } from 'node:crypto';
@@ -168,7 +169,7 @@ export function createXShopSnapshotCache(
       // Only the distributed lease owner records an actual provider attempt.
       // Followers and fresh-cache no-ops must not create fabricated history.
       attempt = {
-        id: owner, startedAt: new Date(now()).toISOString(), finishedAt: null,
+        run:{mode:'rebuild',http:{},warehouse:null}, id: owner, startedAt: new Date(now()).toISOString(), finishedAt: null,
         outcome: 'unfinished', failureCode: null,
         lastSuccessfulSnapshotAt: cache?.lastUpdated ?? null,
         recognizedOrderCount: cache?.orders.length ?? null,
@@ -185,7 +186,7 @@ export function createXShopSnapshotCache(
       try {
         await persistHistory();
         controller.signal.throwIfAborted();
-        const snapshot = await fetchSnapshot(controller.signal);
+        const snapshot = await runContext.run(attempt.run!,()=>fetchSnapshot(controller.signal));
         controller.signal.throwIfAborted();
         validateXShopSnapshot(snapshot);
         clearInterval(timer);
@@ -218,7 +219,10 @@ export function createXShopSnapshotCache(
         attempt.outcome = 'success';
         attempt.lastSuccessfulSnapshotAt = snapshot.lastUpdated;
         attempt.recognizedOrderCount = snapshot.orders.length;
-        if (afterCommit) await afterCommit(snapshot).catch(() => {});
+        if (afterCommit) {
+          const run=attempt.run!;
+          await runContext.run(run,()=>afterCommit(snapshot)).catch(()=>{run.warehouse=false});
+        }
         return snapshot;
       } finally {
         clearInterval(timer);

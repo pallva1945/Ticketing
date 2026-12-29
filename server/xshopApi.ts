@@ -1,11 +1,14 @@
+import {recordResponse,runContext} from './xshopRun';
 import type { MerchandisingData } from '../src/types/merchandising';
 import { createXShopSnapshotCache } from './xshopSnapshotCache';
 import { pool } from './db';
 import { createXShopStore, STORE_COMPLETE_KEY, API_SYNCED_THROUGH_KEY } from './xshopStore';
-import { readSharedXShop } from './xshopShared';
+import { withSharedBuyers } from './xshopBuyerFeed';
+import { readSharedSales } from './xshopShared';
 import { buildSnapshotFromStore, syncFromXShopApi } from './xshopSync';
 import { syncXShopBigQuery } from './xshopBigQuery';
-import { xshopSnapshotStore } from './xshopSnapshotStore';
+import {mergeXShopHistory} from './xshopRefreshHistory';
+import { xshopSnapshotStore, writerRunHistory } from './xshopSnapshotStore';
 import { XShopReadError, withXShopRetries, xshopRetryDelay, xshopHttpError } from './xshopRead';
 
 import { MERCH_STORE, fbRoot, type XShopConfig } from './xshopConfig';
@@ -27,6 +30,7 @@ export async function fetchXShopAPI(resource: string, params: Record<string, str
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
       headers: { Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}`, Accept: 'application/json' },
     });
+    recordResponse(resource, response);
     const httpError = xshopHttpError(response.status, response.headers.get('content-type'));
     // Never forward raw provider errors, credentials, headers or payment metadata to the browser/logs.
     if (httpError) throw new XShopReadError(httpError, xshopRetryDelay(response.headers.get('retry-after')));
@@ -64,6 +68,7 @@ export async function fetchXShopOrderNotes(orderId: number, signal?: AbortSignal
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
       headers: { Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}`, Accept: 'application/json' },
     });
+    recordResponse('notes', response);
     const httpError = xshopHttpError(response.status, response.headers.get('content-type'));
     if (httpError) throw new XShopReadError(httpError, xshopRetryDelay(response.headers.get('retry-after')));
     if (!response.headers.get('content-type')?.includes('application/json')) throw new XShopReadError('response');
@@ -125,6 +130,7 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
   const useApi = apiRefreshRequested;
   apiRefreshRequested = false;
   if (sharedMerchReader) {
+    const run=runContext.getStore(); if(run)run.mode='shared';
     // Never poll the blocked shop from this deployment. Local webhooks/imports
     // remain writers, but a warehouse snapshot must never be written back.
     const local = await buildSnapshotFromStore(xshopStore);
@@ -133,7 +139,7 @@ async function fetchSnapshot(signal?: AbortSignal): Promise<MerchandisingData> {
     signal?.throwIfAborted();
     if (dirty.some(rows => rows.length)) await syncXShopBigQuery(xshopStore, local);
     signal?.throwIfAborted();
-    return readSharedXShop(local);
+    return readSharedSales(local);
   }
   if (!await xshopStore.getState(STORE_COMPLETE_KEY)) await syncFromXShopApi(xshopStore, signal, true);
   else if (useApi) await syncFromXShopApi(xshopStore, signal);
@@ -158,13 +164,20 @@ export async function loadXShopData(forceRefresh = false, waitForRefresh = false
   // Keep it available until the first shared read succeeds, without bypassing error backoff.
   if (sharedMerchReader && !data.sharedFeed && !data.snapshotStatus?.refreshing
     && !data.snapshotStatus?.refreshError && !forceRefresh) {
-    return snapshotCache.load(true, true);
+    return withSharedBuyers(await snapshotCache.load(true, true));
   }
-  return data;
+  return withSharedBuyers(data);
 }
 export const clearXShopCache = snapshotCache.clear;
 export const getXShopCacheStatus = snapshotCache.status;
-export const getXShopRefreshHistory = snapshotCache.history;
+export async function getXShopRefreshHistory(){
+  const local=await snapshotCache.history();
+  if(!sharedMerchReader)return local;
+  try{
+    const attempts=mergeXShopHistory(await writerRunHistory(),local.attempts).reverse();
+    return {...local,attempts};
+  }catch{return {...local,persistenceUnavailable:true}}
+}
 
 /**
  * Rebuild after webhooks or an import (debounced; no provider call). Waits for the store to hold a

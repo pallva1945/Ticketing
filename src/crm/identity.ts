@@ -83,6 +83,12 @@ export function resolveIdentities(contacts: CRMContact[]): ResolvedIdentity[] {
     if (first === undefined) anchors.set(key, i); else union(first, i);
   };
 
+  // A repeated card with several holders is not a unique identity. Never join on a tier.
+  const holders = new Map<string,Set<string>>();
+  for(const c of contacts) if(c.source==='membership' && c.role==='member') for(const id of c.cardIds||[]){
+    if(!holders.has(id))holders.set(id,new Set());
+    holders.get(id)!.add(c.ref);
+  }
   contacts.forEach((c, i) => {
     const email = normalizeEmail(c.email), name = fullNameKey(c), dob = c.dob || '';
     if (c.isCompany) {
@@ -91,6 +97,11 @@ export function resolveIdentities(contacts: CRMContact[]): ResolvedIdentity[] {
     }
     const shared = !!email && isShared(c, email);
     if (email && !shared) link(i, `e:${email}`);
+    if (!shared) {
+      if(c.warehouseContactId)link(i,`crm:${c.warehouseContactId}`);
+      for(const id of c.shopCustomerIds||[]) if(id && id!=='0')link(i,`xshop:${id}`);
+      for(const id of c.cardIds||[]) if(holders.get(id)?.size===1)link(i,`member:${id}`);
+    }
     if (name && dob) link(i, `nd:${name}|${dob}`);
     if (shared) {
       flagsOf[i].add('shared_email');

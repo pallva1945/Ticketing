@@ -211,3 +211,46 @@ test('history permissions match merchandising; unauthenticated requests cannot r
   assert.doesNotMatch(routes, /loadXShopData\(/);
   assert.match(fs.readFileSync('server/replit_integrations/object_storage/routes.ts', 'utf8'), /includes\('server-snapshots'\)/);
 });
+
+test('a confirmed incremental zero, a block and a failed warehouse write stay distinct after restart',async()=>{
+  const {recordResponse,runContext}=await import('../server/xshopRun.ts');
+  for(const scenario of ['zero','blocked','upload']){
+    const store=memoryStore();
+    const cache=createXShopSnapshotCache(async()=>{
+      const run=runContext.getStore();run.mode='incremental';
+      const block=scenario==='blocked';
+      recordResponse('orders',new Response(null,{status:block?202:200,headers:{'content-type':block?'text/html':'application/json'}}));
+      if(block)throw new XShopReadError('blocked');
+      Object.assign(run,{received:0,added:0,modified:0,products:3,customers:4});
+      recordResponse('products/123/variations',new Response(null,{headers:{'content-type':'application/json'}}));
+      return {...old,lastUpdated:new Date().toISOString()};
+    },store,Date.now,100,undefined,undefined,async()=>{runContext.getStore().warehouse=scenario!=='upload'});
+    await cache.load(true,true);
+    const history=await createXShopSnapshotCache(async()=>old,store).history();
+    const a=history.attempts[0];
+    assert.equal(a.run.mode,'incremental');assert.ok(a.finishedAt);
+    if(scenario==='blocked'){
+      assert.equal(a.run.received,undefined);assert.equal(a.run.http.orders['202 HTML'],1);assert.equal(a.failureCode,'blocked');assert.equal(a.run.warehouse,null);
+    }else{
+      assert.equal(a.run.received,0);assert.equal(a.run.http.orders['200 JSON'],1);assert.equal(a.run.http.variations['200 JSON'],1);assert.equal(a.run.warehouse,scenario==='zero');
+    }
+  }
+});
+
+test('only committed new and changed orders count; an identical replay does not',async()=>{
+  const {createXShopStore}=await import('../server/xshopStore.ts');
+  const {runContext}=await import('../server/xshopRun.ts');
+  let current;
+  const pool={connect:async()=>({release(){},query:async(sql,args)=>{
+    if(sql.includes('FOR UPDATE'))return {rows:current?[current]:[]};
+    if(sql.includes('INSERT INTO'))current={modified_at:args[1],payload:JSON.parse(args[3]),refund_details:JSON.parse(args[4]),refund_first_seen:JSON.parse(args[5]),deleted:false};
+    return {rows:[]};
+  }})};
+  const store=createXShopStore(pool,'xshop_',true);
+  const run={mode:'incremental',http:{},warehouse:null,added:0,modified:0};
+  await runContext.run(run,async()=>{
+    const at='2026-12-01T12:00:00Z';
+    for(const status of ['processing','processing','completed'])await store.upsertOrder({id:5,status,date_modified_gmt:at},'api',at,[]);
+  });
+  assert.equal(run.added,1);assert.equal(run.modified,1);
+});

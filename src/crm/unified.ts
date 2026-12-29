@@ -434,10 +434,11 @@ export function buildProfile(db: UnifiedDB, id: string) {
   const timeline = p.txs.map(i => db.transactions[i])
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
     .map(t => ({ source: t.source, kind: t.kind, date: t.date, season: t.season, description: t.description, category: t.category,
-      quantity: t.quantity, passValue:t.passValue, amountNet: cents(t.amountNet), items: t.items, status: t.status }));
+      quantity: t.quantity, passValue:t.passValue, amountNet: cents(t.amountNet), shop:t.shop, items: t.items, status: t.status }));
   return {
     person: toRow(p, ''),
     details: {
+      shopAccounts: cs.flatMap(c=>c.shopAccounts||[]),
       addresses: uniq(cs.map(c=>c.address||'')),
       names: uniq(cs.map(c => [c.firstName, c.lastName].filter(Boolean).join(' '))),
       emails: uniq(cs.map(c => normalizeEmail(c.email))), phones: uniq(cs.map(c => c.phone)),

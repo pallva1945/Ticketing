@@ -1,3 +1,4 @@
+import {AccountDetails,Attributes,PurchaseDetails,ShopHistory} from '../ShopDetails';
 import { SponsorBadges } from './sourceUi';
 import React, { useEffect, useState } from 'react';
 import { X, Loader2, Mail, Phone, MapPin, Cake, AlertTriangle } from 'lucide-react';
@@ -11,7 +12,8 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLabel: (id: string) => string }> = ({ id, onClose, sourceLabel }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const it=language==='it';
   const [profile, setProfile] = useState<CRMProfile | null>(null);
   const [error, setError] = useState('');
   const [shown, setShown] = useState(50);
@@ -75,6 +77,8 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
               {profile.details.names.length > 1 && <p className="text-xs text-gray-500 dark:text-gray-400">{t('Also recorded as')}: {profile.details.names.filter(n => n.toLowerCase() !== p.name.toLowerCase()).join(', ')}</p>}
             </section>
 
+            {profile.details.shopAccounts?.map(account=><AccountDetails key={account.customerId} account={account} it={it}/>)}
+            <ShopHistory visits={profile.timeline} it={it}/>
             <section>
               <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-2">{t('By source')}</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -104,7 +108,11 @@ export const PersonDrawer: React.FC<{ id: string; onClose: () => void; sourceLab
                         <span className="text-gray-500 dark:text-gray-400 whitespace-nowrap">{formatDay(e.date)}</span>
                       </div>
                       <p className="text-xs text-gray-600 dark:text-gray-300 break-words">{e.description}{e.quantity > 1 ? ` × ${e.quantity}` : ''}{e.passValue!=null ? ` · ${t('Pass value')}: ${formatEuroCents(e.passValue)}` : e.amountNet ? ` · ${formatEuroCents(e.amountNet)}` : ''}</p>
-                      {e.items && e.items.length > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{e.items.join(', ')}</p>}
+                      {e.shop && <details className="text-xs text-gray-600 dark:text-gray-300 mt-1"><summary className="cursor-pointer font-medium break-words">{e.items?.join(', ') || (it?'Dettagli acquisto':'Purchase details')}</summary>
+                        <PurchaseDetails purchase={e.shop.purchase} it={it}/>
+                        {e.shop.products.map((item,index)=><div className="mt-2 break-words" key={index}>{item.quantity} × {item.title}<Attributes attributes={item.attributes} it={it}/></div>)}
+                      </details>}
+                      {!e.shop && e.items && e.items.length > 0 && <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{e.items.join(', ')}</p>}
                     </div>
                   </li>
                 ))}

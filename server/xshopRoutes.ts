@@ -126,6 +126,7 @@ export function registerXShopRoutes(app: express.Application) {
     }
   });
   app.get('/api/merch/data', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     const user = authenticateUser(req);
     if (!user) {
       res.status(401).json({ success: false, message: 'Not authenticated' });
