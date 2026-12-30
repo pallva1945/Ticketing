@@ -29,7 +29,7 @@ export function VenueActivity({cardClass,isDark}:{cardClass:string;isDark:boolea
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
   },[]);
-  const {months,types,venues,total} = useMemo(()=>summarizeEvents(snapshot?.events ?? []),[snapshot]);
+  const {months,types,venues,total,usage} = useMemo(()=>summarizeEvents(snapshot?.events ?? []),[snapshot]);
   const unavailable = it ? 'Dati eventi non disponibili.' : 'Event data unavailable.';
   if (!snapshot) return <p role="status" className={cardClass}>{error ? unavailable : t('Loading...')}</p>;
   const events = snapshot.events;
@@ -68,6 +68,21 @@ export function VenueActivity({cardClass,isDark}:{cardClass:string;isDark:boolea
             <span>{venue}</span><strong>{eur(events.reduce((s,e)=>s+(e.venue===venue?e.revenue??0:0),0))}</strong>
           </div>)}
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">{it?'Dati operativi, incluse stime e voci da verificare.':'Operational figures, including estimates and entries to verify.'}</p>
+        </div>
+        <div className={`${cardClass} lg:col-span-2`}>
+          <h3 className={title}>{it?'Utilizzo Arena · Stagione 26/27':'Arena usage · Season 26/27'}</h3>
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              [it?'Giorni di attività':'Activity days',usage.activityDays],
+              [it?'Giorni di partita':'Game days',usage.gameDays],
+              [it?'Altri eventi e affitti':'Other event & rental days',usage.otherDays],
+              [it?'Picco mensile':'Monthly peak',usage.peakDays ? `${usage.peakMonths.map(key=>new Date(key+'-01T12:00Z').toLocaleDateString(language,{month:'short'})).join(', ')} · ${usage.peakDays.toLocaleString(language)} ${days}` : '—'],
+            ].map(([label,value],index)=><div key={label} className="border-l-2 border-blue-400 pl-3">
+              <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
+              <dd className={`mt-1 text-xl font-bold tabular-nums ${index===0?'text-blue-600 dark:text-blue-400':''}`}>{value.toLocaleString(language)}</dd>
+            </div>)}
+          </dl>
+          <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">{it?'Le attività nella stessa data si sommano.':'Activities on the same date count separately.'}</p>
         </div>
         <div className={cardClass}>
           <h3 className={title}>{t('Monthly Arena Usage')} · {days}</h3>

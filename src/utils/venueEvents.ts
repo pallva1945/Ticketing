@@ -30,5 +30,12 @@ export function summarizeEvents(events: VenueEvent[]) {
     return {key, rows, used, available:Math.max(0,length.getUTCDate()-used), total,
       eventRevenue:rows.reduce((sum,e)=>sum+(e.revenue??0),0)};
   });
-  return {venues,types,months,total:months.reduce((sum,m)=>sum+m.total,0)};
+  const activityDays = months.reduce((sum,m)=>sum+m.used,0);
+  const gameDays = bookings.reduce((sum,e)=>sum+(/^game$/i.test(e.type) ? e.days ?? 0 : 0),0);
+  const peakDays = Math.max(0,...months.map(m=>m.used));
+  const usage = {
+    activityDays, gameDays, otherDays:activityDays-gameDays,
+    peakDays, peakMonths:months.filter(m=>peakDays>0 && m.used===peakDays).map(m=>m.key),
+  };
+  return {venues,types,months,usage,total:months.reduce((sum,m)=>sum+m.total,0)};
 }

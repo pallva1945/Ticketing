@@ -36,6 +36,7 @@ test('Only Arena activities count, never grants or recurring offsite rentals',()
     {...base,type:'Birthday',date:'2026-12-11',days:.8},
   ]);
   assert.equal(s.total,100);
+  assert.deepEqual(s.usage,{activityDays:5.8,gameDays:1,otherDays:4.8,peakDays:3.8,peakMonths:["2026-12"]});
   assert.deepEqual(s.months.map(m=>[m.used,m.available,m.eventRevenue]),[[2,28,20],[3.8,27.2,40]]);
   assert.deepEqual(s.types.map(t=>t.name),['Game','Event','Rental','Birthday']);
 });
