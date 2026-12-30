@@ -49,6 +49,7 @@ import { loadXShopData, clearXShopCache, getXShopCacheStatus, xshopStore, schedu
 import { refreshGiveawayNotes } from "./xshopSync.js";
 import { registerFBStore } from "./xshopFB.js";
 import { registerXShopWebhook } from "./xshopWebhook.js";
+import {customizeBoard} from './boardCustomizer.js';
 import aiRoutes from "./aiRoutes.js";
 import crypto from "crypto";
 import { isRowFixedCapacity } from "../src/utils/crmCapacity";
@@ -122,6 +123,19 @@ const membershipFeed = registerMembershipRoutes(app);
 registerBookkeepingRoutes(app);
 registerFinanceReportRoutes(app);
 registerXeroRoutes(app);
+app.post('/api/ai/board-layout',async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const session=authenticateUser(req);
+  if(!session?.email)return res.sendStatus(401);
+  try{
+    const user=await getUserByEmail(session.email);
+    if(!user||user.status!=='active'||(user.expires_at&&new Date(user.expires_at)<new Date()))return res.sendStatus(403);
+    if(user.role!=='admin'&&user.access_level!=='full'&&!(await getUserPermissions(user.id)).includes('home'))return res.sendStatus(403);
+    // Layout only. No report data or Finance permission is returned by this endpoint.
+    const result=await customizeBoard(req.body,user.id);
+    res.status(result.status).json(result.data??{error:'board_layout_unavailable'});
+  }catch{res.sendStatus(502);}
+});
 app.use('/api/ai', aiRoutes);
 
 const ADMIN_EMAIL = 'luisscola@pallacanestrovarese.it';

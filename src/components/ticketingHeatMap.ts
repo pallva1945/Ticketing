@@ -1,12 +1,12 @@
 import type { TicketingReport } from '../utils/ticketingBoardReport';
-import { heatCloud } from './ticketingHeatCloud';
+import { heatCloud, advancePalette } from './ticketingHeatCloud';
 import { fixtureKey } from '../config/arenaSeats';
 import { card, e2, esc, footer, header, it, n0, p1 } from './boardReportKit';
 
 type Geometry = [number, number, string, string, string, string];
 interface Seat {
   label: string; zone: string; fascia: string; available: number; filled: number; revenue: number; paid: boolean;
-  tickets: number; ga: number;
+  tickets: number; ga: number; advanceDays:number; advanceTickets:number;
 }
 interface Point extends Seat { x: number; y: number }
 export interface HeatMap { points: Point[]; crest: string }
@@ -17,7 +17,7 @@ export function joinSeats(geometry: Geometry[], seats: Seat[], crest: string): H
     const label = (/^SKYBOX|^DIVANETTI/.test(sector) ? 'Settore ' : '') + sector +
       (row ? ` Fila ${row}` : '') + ` Posto ${number}`;
     const seat = registry.get(label);
-    if (!seat || !seat.fascia || ![seat.revenue,seat.tickets,seat.ga].every(Number.isFinite)) throw new Error('Invalid seat data');
+    if (!seat || !seat.fascia || ![seat.revenue,seat.tickets,seat.ga,seat.advanceDays,seat.advanceTickets].every(Number.isFinite)) throw new Error('Invalid seat data');
     registry.delete(label);
     return { ...seat, x, y };
   });
@@ -25,7 +25,7 @@ export function joinSeats(geometry: Geometry[], seats: Seat[], crest: string): H
   return { points, crest };
 }
 
-export async function loadHeatMap(report: TicketingReport) {
+export async function loadHeatMap(report: {heatGames:{day:string;opponent:string}[]}) {
   const keys = report.heatGames.map(g => fixtureKey(g.opponent, g.day));
   const [geometry, sales, logo] = await Promise.all([
     fetch('/seatmap/seats.json'),
@@ -72,27 +72,27 @@ function court(id: string, crest: string) {
 
 const revenueScale = ['#EDEDED','#F6CB64','#E28732','#AC4368','#451D65'];
 const singleColors = ['#E30613','#7FB0DC','#EDEDED'];
-function arena(data: HeatMap, games: number, revenue: boolean, cap: number) {
-  const cloud = games > 1 ? heatCloud(data.points,revenue,cap) : null;
-  const palette = revenueScale;
+function arena(data: HeatMap, games: number, revenue: boolean, cap: number, advance=false) {
+  const cloud = games > 1 ? heatCloud(data.points,revenue,cap,advance) : null;
+  const palette = advance ? advancePalette : revenueScale;
   const rgb = palette.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
   function shade(t: number) {
     const v = Math.max(0,Math.min(1,t))*4, i = Math.min(3,Math.floor(v));
     if (Number.isInteger(v)) return palette[v];
     return `rgb(${rgb[i].map((a,k)=>Math.round(a+(rgb[i+1][k]-a)*(v-i))).join(',')})`;
   }
-  const single = games === 1 && !revenue;
-  const id = revenue ? 'income' : 'occupancy';
-  const color = (s: Point) => revenue ? shade(cap ? Math.sqrt(s.revenue/cap) : 0) :
+  const single = games === 1 && !revenue && !advance;
+  const id = advance?'advance':revenue ? 'income' : 'occupancy';
+  const color = (s: Point) => advance ? (s.advanceTickets?shade(s.advanceDays/s.advanceTickets/cap):'#ededed') : revenue ? shade(cap ? Math.sqrt(s.revenue/cap) : 0) :
     singleColors[!s.filled ? 2 : s.paid ? 0 : 1];
   const dots = data.points.filter(s => !cloud || !s.available).map(s => `<circle cx="${s.x}" cy="${s.y}" r="13" ${s.available ?
     `fill="${color(s)}"` : 'fill="none" stroke="#818995" stroke-width="4"'}/>`).join('');
   const key = single ? ['Venduto','Omaggio','Vuoto'].map((label,i) =>
     `<span><i class="sq" style="border-radius:50%;background:${singleColors[i]}"></i>${label}</span>`).join('') :
-    `<span>${revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${cloud?.gradient ?? palette.join(',')})"></i>
-     <span>${revenue ? e2(cap)+' e oltre' : games+' gare'}</span>`;
-  return `<section style="min-width:0"><h3>${revenue?'Ricavo per posto':'Occupazione'}<small>${cloud?'Media locale · ':''}${revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="1810 820 5230 4760" style="display:block;width:100%;height:84mm;background:white" role="img" aria-label="${revenue?'Ricavo per posto':'Occupazione'}">
+    `<span>${advance?'0 gg':revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${cloud?.gradient ?? palette.join(',')})"></i>
+     <span>${advance?cap+' gg e oltre':revenue ? e2(cap)+' e oltre' : games+' gare'}</span>`;
+  return `<section style="min-width:0"><h3>${advance?'Anticipo di acquisto':revenue?'Ricavo per posto':'Occupazione'}<small>${advance?'TIX paganti · giorni medi':cloud?'Media locale · ':''}${advance?'':revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="1810 820 5230 4760" style="display:block;width:100%;height:56mm;background:white" role="img" aria-label="${advance?'Anticipo di acquisto':revenue?'Ricavo per posto':'Occupazione'}">
       ${court(id,data.crest)}${cloud?.layer ?? ''}${dots}</svg><div class="legend" style="align-items:center;gap:8px">${key}</div></section>`;
 }
 
@@ -121,13 +121,17 @@ function breakdown(seats: Point[], games: number, by: 'zone'|'fascia') {
     <tbody>${rows.map(r=>row(r)).join('')}${row({name:'Totale',...totals(seats)},true)}</tbody></table></section>`;
 }
 
-export function heatPage(r: TicketingReport, data: HeatMap) {
+export function heatPage(r: Pick<TicketingReport,"scope"|"title"|"subtitle"|"generatedOn"> & {heatGames:{day:string;opponent:string}[]}, data: HeatMap) {
   const games = r.heatGames.length;
   const period = r.scope.kind === 'ytd' ? 'YTD' : r.title.replace(/^Ticketing Report · /,'');
   const seats = data.points.filter(s=>s.available);
   const {slots,occupancy,revpas} = totals(seats);
   const ordered = seats.map(s=>s.revenue).sort((a,b)=>a-b);
   const cap = ordered[Math.ceil(.97*ordered.length)-1] ?? 0;
+  const timed = seats.filter(s=>s.advanceTickets>0);
+  const leads = timed.map(s=>s.advanceDays/s.advanceTickets).sort((a,b)=>a-b);
+  const maxDays = Math.max(1, Math.ceil(leads[Math.ceil(.97*leads.length)-1]??0));
+  const volume = timed.reduce((n,s)=>n+s.advanceTickets,0);
   const count = games===1 ? '1 gara' : `${games} gare`;
   return `<article class="page heat">${header("Heat map dell'arena",`${period} · ${r.subtitle} · ${count}`)}
     <div class="cards" style="grid-template-columns:repeat(4,1fr);gap:2mm">
@@ -136,7 +140,8 @@ export function heatPage(r: TicketingReport, data: HeatMap) {
       ${card('Posti mai utilizzati',n0(seats.filter(s=>!s.filled).length),null,'','Nel periodo')}
       ${card('Ricavo per posto vendibile',e2(revpas),null,'','Media per gara')}
     </div>
-    <div class="row2">${arena(data,games,false,cap)}${arena(data,games,true,cap)}</div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3mm">${arena(data,games,false,cap)}${arena(data,games,true,cap)}${volume?arena(data,games,false,maxDays,true):'<section><h3>Anticipo di acquisto</h3>Nessuna data valida per biglietti singoli paganti.</section>'}</div>
+    ${volume?`<p class="fine"><b>Anticipo medio: ${it(timed.reduce((n,s)=>n+s.advanceDays,0)/volume,1)} giorni · ${n0(volume)} biglietti.</b> Solo TIX paganti con data valida. 0 = giorno della gara. Grigio o bianco = nessun dato.</p>`:''}
     <div style="text-align:center;color:#555"><i class="sq" style="border:1px solid #818995;border-radius:50%"></i>Tribuna stampa, non in vendita</div>
     ${breakdown(seats,games,'zone')}${breakdown(seats,games,'fascia')}
     <p class="fine">GA = biglietti Giveaway, escluso Protocol. GA % = GA / biglietti emessi. Solo biglietti associati a posti vendibili.</p>

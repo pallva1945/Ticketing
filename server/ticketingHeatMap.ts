@@ -5,7 +5,7 @@ import { romeDay } from '../src/utils/fixtureEligibility';
 import { seatCapacity } from './seatCapacity';
 
 interface RegistryRow { seat_label: string; zone: string; fascia: string }
-interface Sale { gm: string; day: string; label: string; revenue: number; paid: boolean; tickets: number; ga: number }
+interface Sale { gm: string; day: string; label: string; revenue: number; paid: boolean; tickets: number; ga: number; advanceDays: number; advanceTickets: number }
 
 // Keys come from the selected home fixtures, not opponent names alone (repeat opponents).
 export async function ticketingHeatMap(keys: string[]) {
@@ -21,13 +21,21 @@ export async function ticketingHeatMap(keys: string[]) {
       WITH tickets AS (
         SELECT TRIM(gm) AS gm,
           CAST(PARSE_DATE('%d/%m/%Y', SPLIT(TRIM(Gm_Date_time),' ')[OFFSET(0)]) AS STRING) AS day,
-          TRIM(seat_old) AS label, comercial_value, quantity, sell
+          TRIM(seat_old) AS label, comercial_value, quantity, sell,
+          SAFE.PARSE_DATE('%d/%m/%Y', SPLIT(TRIM(buy_date),' ')[OFFSET(0)]) AS purchased
         FROM \`ticketing-migration.ticketing_migration.CRM_2526\`
         WHERE season='26-27' AND gm IS NOT NULL AND seat_old IS NOT NULL
       )
+      , timed AS (
+        SELECT *, IF(UPPER(TRIM(sell))='TIX' AND comercial_value>0 AND quantity>0 AND purchased<=DATE(day),
+          DATE_DIFF(DATE(day), purchased, DAY), NULL) AS leadDays
+        FROM tickets WHERE CONCAT(day,'|',LOWER(gm)) IN UNNEST(@keys)
+      )
       SELECT gm,day,label,SUM(comercial_value) AS revenue,LOGICAL_OR(comercial_value>0) AS paid,
-        SUM(quantity) AS tickets, SUM(IF(UPPER(TRIM(sell))='GIVEAWAY', quantity, 0)) AS ga
-      FROM tickets WHERE CONCAT(day,'|',LOWER(gm)) IN UNNEST(@keys)
+        SUM(quantity) AS tickets, SUM(IF(UPPER(TRIM(sell))='GIVEAWAY', quantity, 0)) AS ga,
+        SUM(IFNULL(leadDays,0)*quantity) AS advanceDays,
+        SUM(IF(leadDays IS NULL,0,quantity)) AS advanceTickets
+      FROM timed
       GROUP BY gm,day,label` }),
   ]);
   const perGame = new Map<string, Map<string, Sale>>();
@@ -37,7 +45,7 @@ export async function ticketingHeatMap(keys: string[]) {
     perGame.get(key)!.set(row.label,row);
   }
   const seats = (registry as RegistryRow[]).map(({seat_label,zone,fascia}) => ({
-    label: seat_label, zone, fascia, available: 0, filled: 0, revenue: 0, paid: false, tickets: 0, ga: 0,
+    label: seat_label, zone, fascia, available: 0, filled: 0, revenue: 0, paid: false, tickets: 0, ga: 0, advanceDays: 0, advanceTickets: 0,
   }));
   for (const game of selected) {
     const blocked = new Set(game.blocked.map(b => b.seat_label));
@@ -55,6 +63,8 @@ export async function ticketingHeatMap(keys: string[]) {
       // Occupancy counts each seat once per game; ticket and GA volumes count issued tickets.
       seat.tickets += Number(ticket.tickets);
       seat.ga += Number(ticket.ga);
+      seat.advanceDays += Number(ticket.advanceDays);
+      seat.advanceTickets += Number(ticket.advanceTickets);
       seat.paid ||= ticket.paid;
     }
     if (available !== game.sellable || filled !== game.occupied)

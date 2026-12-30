@@ -1,3 +1,4 @@
+import type {BoardPlan,BoardSection} from '../utils/boardPlan';
 import type { BsResponse, CfResponse, PlResponse, PlRow } from './finance/financeApi';
 import type { BooksMonthSummary } from '../utils/monthlyBoardReport';
 import { monthLabelIt } from '../utils/ticketingBoardReport';
@@ -13,6 +14,8 @@ export type Section = { pages: string; count: number } | { error: string };
 export type FinanceSection = { pl: PlResponse; bs: BsResponse; cf: CfResponse } | { restricted: true } | { error: string };
 
 export interface MonthlyBoardInput {
+  plan?:BoardPlan;
+  ytd?: boolean;
   month: string; // YYYY-MM, a closed month of the books
   generatedOn: string; // YYYY-MM-DD
   books: BooksMonthSummary | null;
@@ -63,18 +66,26 @@ const unavailable = (title: string, subtitle: string, message: string, area: str
 
 // ---- Cover ---------------------------------------------------------------------------------
 
-function booksTable(b: BooksMonthSummary) {
+function booksTable(b: BooksMonthSummary, ytd=false, areas?:string[]) {
+  const selected=areas?areas.flatMap(label=>b.areas.filter(a=>a.label===label)):b.areas;
+  if(!selected.length)return '';
+  const subtotal={...b.total};
+  if(selected.length<b.areas.length){
+    subtotal.label='Totale selezione';
+    for(const key of ['monthGoal','monthEarned','ytdGoal','ytdEarned','seasonGoal'] as const)
+      subtotal[key]=selected.reduce((n,r)=>n+(r[key]??0),0);
+  }
   const row = (a: BooksMonthSummary['total'], strong = false) => `<tr class="${strong ? 'b' : ''}"><td>${esc(a.label)}</td>
-    <td class="pv">${e0(a.monthGoal)}</td><td class="cv">${a.monthEarned === null ? 'non chiuso' : e0(a.monthEarned)}</td><td>${a.monthEarned === null ? '' : delta(growth(a.monthEarned, a.monthGoal))}</td>
+    ${ytd?'':`<td class="pv">${e0(a.monthGoal)}</td><td class="cv">${a.monthEarned === null ? 'non chiuso' : e0(a.monthEarned)}</td><td>${a.monthEarned === null ? '' : delta(growth(a.monthEarned, a.monthGoal))}</td>`}
     <td class="pv band">${e0(a.ytdGoal)}</td><td class="cv band">${e0(a.ytdEarned)}</td><td class="band">${delta(growth(a.ytdEarned, a.ytdGoal))}</td>
     <td class="pv">${e0(a.seasonGoal)}</td><td>${p1(a.seasonGoal ? a.ytdEarned / a.seasonGoal : null)}</td></tr>`;
   return `<section class="box"><h3><span>Ricavi per area · libri contabili</span><small>obiettivo e incassato · mesi chiusi · ${esc(MONTH_CAP(b.month))}</small></h3>
-    <table class="t"><thead><tr><th>Area</th><th>Obiettivo mese</th><th>Incassato mese</th><th>Δ</th><th class="band">Obiettivo progressivo</th><th class="band">Incassato progressivo</th><th class="band">Δ</th><th>Obiettivo stagione</th><th>Raggiunto</th></tr></thead>
-    <tbody>${b.areas.map(a => row(a)).join('')}${row(b.total, true)}</tbody></table>
+    <table class="t"><thead><tr><th>Area</th>${ytd?'':'<th>Obiettivo mese</th><th>Incassato mese</th><th>Δ</th>'}<th class="band">Obiettivo progressivo</th><th class="band">Incassato progressivo</th><th class="band">Δ</th><th>Obiettivo stagione</th><th>Raggiunto</th></tr></thead>
+    <tbody>${selected.map(a => row(a)).join('')}${row(subtotal, true)}</tbody></table>
     <p class="muted">Progressivo = da luglio a ${esc(monthLabelIt(b.month))}. Δ verde quando l’incassato supera l’obiettivo, rosso quando è sotto. Il merchandising venduto in arena è incluso in GameDay.</p></section>`;
 }
 
-function financeTiles(f: FinanceSection, month: string) {
+function financeTiles(f: FinanceSection, month: string, cumulative=false) {
   if ('restricted' in f) return `<p class="muted">Conto economico, stato patrimoniale e rendiconto finanziario sono riservati agli utenti con accesso Finance.</p>`;
   if ('error' in f) return '';
   const i = f.pl.months.findIndex(m => m.month === month);
@@ -83,6 +94,11 @@ function financeTiles(f: FinanceSection, month: string) {
     f.pl.costs.reduce((s, c) => s + pick(c.subtotal).slice(from, to + 1).reduce<number>((t, v) => t + (v ?? 0), 0), 0);
   const ytd = (r: PlRow, kind: 'actual' | 'budget') => r[kind].slice(0, i + 1).reduce<number>((s, v) => s + (v ?? 0), 0);
   const tile = (v: string, label: string, sub: string) => `<div class="tile"><b>${v}</b><span>${label}<br>${sub}</span></div>`;
+  if(cumulative) return `<section class="box"><h3>Conto economico · YTD</h3><div class="tiles">
+    ${tile(amt(ytd(f.pl.revenue.subtotal,'actual')), 'Ricavi YTD', `budget ${amt(ytd(f.pl.revenue.subtotal,'budget'))}`)}
+    ${tile(amt(costs(r=>r.actual,i,0)), 'Costi YTD', `budget ${amt(costs(r=>r.budget,i,0))}`)}
+    ${tile(amt(ytd(f.pl.ebitda,'actual')), 'EBITDA YTD', `budget ${amt(ytd(f.pl.ebitda,'budget'))}`)}
+  </div></section>`;
   return `<section class="box"><h3><span>Conto economico in sintesi</span><small>libro di gestione · budget del mese e progressivo</small></h3><div class="tiles four" style="margin-top:0">
     ${tile(amt(f.pl.revenue.subtotal.actual[i]), `Ricavi ${esc(monthLabelIt(month))}`, `budget ${amt(f.pl.revenue.subtotal.budget[i])}`)}
     ${tile(amt(costs(r => r.actual, i)), 'Costi del mese', `budget ${amt(costs(r => r.budget, i))}`)}
@@ -93,13 +109,13 @@ function financeTiles(f: FinanceSection, month: string) {
 
 function cover(input: MonthlyBoardInput, toc: { title: string; note: string; page: number }[]) {
   const m = MONTH_CAP(input.month);
-  return `<article class="page cover">${header('Report mensile al Consiglio', `${m} · Stagione ${seasonOf(input.month)} · Pallacanestro Varese`)}
-    <p class="kicker">Contenuto</p>
+  return `<article class="page cover">${header(input.ytd?'Report YTD al Consiglio · da luglio':'Report mensile al Consiglio', `${m} · Stagione ${seasonOf(input.month)} · Pallacanestro Varese`)}
+    ${toc.length?'<p class="kicker">Contenuto</p>':''}
     <div class="toc">${toc.map(s => `<div><b>${esc(s.title)}</b><span>pagina ${s.page} · ${esc(s.note)}</span></div>`).join('')}</div>
-    ${input.books ? booksTable(input.books) : '<section class="box"><h3><span>Ricavi per area</span></h3><p class="muted">I libri contabili non sono leggibili: nessun obiettivo mostrato.</p></section>'}
-    ${financeTiles(input.finance, input.month)}
-    <p class="fine">Obiettivi e incassati dai libri contabili (mesi chiusi). Le sezioni GameDay e Merchandising riportano le gare e le vendite del mese confrontate con le stagioni precedenti.</p>
-    ${footer('Report mensile', input.generatedOn)}</article>`;
+    ${input.books ? booksTable(input.books,input.ytd,input.plan?.areas) : '<section class="box"><h3><span>Ricavi per area</span></h3><p class="muted">I libri contabili non sono leggibili: nessun obiettivo mostrato.</p></section>'}
+    ${input.plan&&!input.plan.financeSummary?'':financeTiles(input.finance, input.month,input.ytd)}
+    <p class="fine">Obiettivi e incassati dai libri contabili (mesi chiusi). I dati operativi, se inclusi, riportano le gare e le vendite ${input.ytd?'da luglio alla chiusura':'del mese'} confrontate con le stagioni precedenti.</p>
+    ${footer(input.ytd?'Report YTD':'Report mensile', input.generatedOn)}</article>`;
 }
 
 // ---- BOps ------------------------------------------------------------------------------------
@@ -193,14 +209,29 @@ export function monthlyBoardReportHtml(input: MonthlyBoardInput) {
   const mc = 'error' in input.merch ? unavailable('Merchandising', sub, input.merch.error, 'Merchandising', input.generatedOn) : input.merch.pages;
   const toc: { title: string; note: string; page: number }[] = [];
   let page = 2;
+  if(input.plan){
+    const f=input.finance;
+    const content:Record<BoardSection,()=>[string,string,number,string]>={
+      gameday:()=>['GameDay',input.ytd?'gare YTD':'gare del mese',pagesOf(input.gameDay),gd],
+      merch:()=>['Merchandising',input.ytd?'vendite YTD':'vendite del mese',pagesOf(input.merch),mc],
+      bops:()=>['BOps','advanced report',1,bopsPage(input)],
+      pl:()=>['Conto economico','P&L',1,'pl' in f?plPage(f.pl,input.month,input.generatedOn):financePages(input)],
+      balance:()=>['Stato patrimoniale','flussi di cassa',1,'bs' in f?bsCfPage(f.bs,f.cf,input.month,input.generatedOn):financePages(input)],
+    };
+    const pages=input.plan.sections.map(key=>{
+      const [title,note,count,html]=content[key]();
+      toc.push({title,note,page});page+=count;return html;
+    });
+    return reportDocument(`Pallacanestro_Varese_Custom_${input.ytd?'YTD_':''}${input.month}`,CSS+cover(input,toc)+pages.join(''));
+  }
   for (const [title, note, count] of [
-    ['GameDay', 'gare del mese', pagesOf(input.gameDay)],
-    ['Merchandising', 'vendite del mese', pagesOf(input.merch)],
+    ['GameDay', input.ytd?'gare YTD':'gare del mese', pagesOf(input.gameDay)],
+    ['Merchandising', input.ytd?'vendite YTD':'vendite del mese', pagesOf(input.merch)],
     ['BOps', 'advanced report', 1],
     ['Bilancio', 'conto economico, stato patrimoniale, flussi di cassa', financePageCount(input.finance)],
   ] as const) { toc.push({ title, note, page }); page += count; }
   const body = `${CSS}${cover(input, toc)}${gd}${mc}${bopsPage(input)}${financePages(input)}`;
-  return reportDocument(`Pallacanestro_Varese_Report_mensile_${input.month}`, body);
+  return reportDocument(`Pallacanestro_Varese_Report_${input.ytd?'YTD':'mensile'}_${input.month}`, body);
 }
 
 export function printMonthlyBoardReport(input: MonthlyBoardInput, opened?: Window | null): boolean {

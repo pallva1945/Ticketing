@@ -28,3 +28,27 @@ test('Sponsor compares contracts only for whole seasons; store compares same mon
  const store={'2025-08-01':{orders:2,net:50},'2026-08-01':{orders:3,net:75}};
  const r=prepareReport('merchandising',report,{...inputs,store},{...opts,month:'2026-08-01'});assert.equal(r.hasYoY,true);assert.match(reportCsv(r),/Scontrino medio/);
 });
+
+test('open periods: played game revenue, no closed-month goals or cost, no changes to YTD',()=>{
+ const season={...report,season:'26-27',name:'Ticketing',through:'2026-08-01'};
+ const game={season:'26-27',date:'01/09/2026',opponent:'Test',totalRevenue:200,attendance:10,occupied:10};
+ const input={...inputs,games:[game],gameDays:[{...game,tixRevenue:80,reported:{fbRevenue:true}}]};
+ const scope={...opts,month:'2026-09-01'};
+ const r=prepareReport('ticketing',season,input,scope);
+ assert.equal(r.actual,200);assert.equal(r.goal,null);assert.equal(r.hasCost,false);assert.equal(r.heatGames.length,1);
+ assert.match(reportCsv(r),/mese non chiuso/);assert.match(verticalHtml(r),/Dati operativi/);
+ assert.equal(prepareReport('ticketing',season,input,opts).actual,340);
+ assert.equal(prepareReport('gameday',{...season,name:'GameDay'},input,scope).actual,120);
+ assert.equal(prepareReport('gameday',{...season,name:'GameDay + Ticketing'},input,scope).actual,200);
+ input.gameDays[0].reported.fbRevenue=false;
+ assert.throws(()=>prepareReport('gameday',season,input,scope),/Incomplete/);
+ assert.throws(()=>prepareReport('bops',season,input,scope),/Incomplete/);
+});
+test('arena purchase lead time weights paid ticket quantities and distinguishes zero days from no data',async()=>{
+ const {heatPage}=await import('../src/components/ticketingHeatMap.ts');
+ const seat={x:2200,y:2100,zone:'Par E',fascia:'Standard',available:1,filled:1,paid:true,tickets:1,revenue:15,ga:0,advanceTickets:0,advanceDays:0};
+ const render=points=>heatPage({heatGames:[{}],title:'Game',subtitle:'Test',scope:{kind:'game'},generatedOn:'2026-12-30'},{points,crest:''});
+ const html=render([seat,{...seat,advanceTickets:1},{...seat,advanceTickets:2,advanceDays:12}]);
+ assert.equal((html.match(/<svg /g)||[]).length,3);assert.match(html,/Anticipo medio: 4,0 giorni · 3 biglietti/);
+ assert.match(render([seat]),/Nessuna data valida/);
+});

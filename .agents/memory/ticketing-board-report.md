@@ -29,3 +29,6 @@ The report reproduces the ticket office's board PDF (Ticketing Report + Fix Capa
 **Arena report preference:** use continuous heat fields for multiple games but retain individual seats for one game.
 **Why:** the user preferred the smoother regional comparison for print, where seats cannot be clicked, but wants the distinction between sold, complimentary and empty for one game.
 **How to apply:** keep this preference specific to the report, not the interactive arena.
+
+Board reports should keep a standard option alongside conversational customization. Keep the assistant layout-only; fill figures from the portal after validating the outline.
+**Why:** Luis wants flexible reports without giving AI access to private Finance rows. Board YTD aligns operational pages to the last close, unlike Ticketing/GameDay standalone monthly reporting, which can include open months.

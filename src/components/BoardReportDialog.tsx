@@ -24,7 +24,7 @@ type Kind = ReportScope['kind'];
 
 /** Asks YTD / month / game and which earlier games to leave out, then prints a two-page board report. */
 export default function BoardReportDialog({ played, season, all, asOf, corpVerticals, print, onClose }: Props) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const months = useMemo(() => [...new Set(played.map(g => g.day.slice(0, 7)))], [played]);
   const [kind, setKind] = useState<Kind>('ytd');
   const [month, setMonth] = useState(months[months.length - 1] ?? '');
@@ -92,7 +92,7 @@ export default function BoardReportDialog({ played, season, all, asOf, corpVerti
                   </select>
                 )}
                 <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  {t('Played games of')} {season ? seasonLabel(season) : ''} {t('only. Report in Italian, two A4 pages; choose "Save as PDF" in the print window.')}
+                  {t('Played games of')} {season ? seasonLabel(season) : ''} · {language==='it'?'Anche per i mesi non chiusi. Seleziona “Salva come PDF” nella finestra di stampa.':'Includes open months. Choose “Save as PDF” in the print window.'}
                 </p>
               </div>
 

@@ -1,3 +1,5 @@
+import {gameDayFigures} from './gameDayBoardReport';
+import {fixtureDay} from './fixtureEligibility';
 import type {GameData,GameDayData,SponsorData} from '../types';
 import type {CorpScreenRow} from './corpVerticals';
 import {periodOf} from './corpVerticals';
@@ -13,11 +15,32 @@ export type RevenueSource = {name:string; values:number[]};
 type Measure = {label:string; value:number; unit:'EUR'|'count'|'%'};
 export type Table = {title:string; columns:string[]; rows:(string|number|null)[][]};
 
+// Inputs already exclude today and future fixtures (Rome cutoff in App).
+export function openGameMonths(page:RevenuePage,report:SeasonReport,inputs:ReportInputs){
+  if(!report.through || (page!=='ticketing' && page!=='gameday'))return [];
+  const games=page==='ticketing'?inputs.games:inputs.gameDays;
+  const grouped=new Map<string,{period:string;actual:number;complete:boolean}>();
+  for(const g of games){
+    const period=periodOf(g.date);
+    if(!period || period<=report.through || g.season?.replace('/','-')!==report.season) continue;
+    const row=grouped.get(period)??{period,actual:0,complete:true};
+    const net='tixRevenue' in g && !report.name.includes(' + ');
+    if('tixRevenue' in g && (!gameDayFigures(g).complete || g.reported?.totalRevenue===false || (net && g.reported?.tixRevenue===false)))row.complete=false;
+    const amount=g.totalRevenue-(net?g.tixRevenue:0);
+    row.complete &&= Number.isFinite(amount);
+    row.actual+=amount;
+    grouped.set(period,row);
+  }
+  return [...grouped.values()].sort((a,b)=>a.period.localeCompare(b.period));
+}
+
 // Compare the same operational measure in both years, never prior-year sales to current books.
 export function prepareReport(page:RevenuePage,report:SeasonReport,inputs:ReportInputs,options:Options,lines:RevenueSource[]=[]) {
   const months=report.months.filter(m=>!options.month||m.period===options.month);
-  const actual=months.length?months.reduce((n,m)=>n+m.actual,0):report.actual;
-  const goal=months.length?months.reduce((n,m)=>n+m.goal,0):report.goal;
+  const open=options.month && !months.length?openGameMonths(page,report,inputs).find(m=>m.period===options.month):undefined;
+  if(options.month && !months.length && !open?.complete)throw new Error('Incomplete reporting period');
+  const actual=open?open.actual:months.length?months.reduce((n,m)=>n+m.actual,0):report.actual;
+  const goal=open?null:months.length?months.reduce((n,m)=>n+m.goal,0):report.goal;
   const costs=months.map(m=>{
     const rows=inputs.books.filter(r=>r.period===m.period && r.closed_month && report.rows.some(l=>l.name===r.vertical));
     return rows.length===report.rows.length && rows.every(r=>r.cost!=null)?rows.reduce((n,r)=>n+r.cost!,0):null;
@@ -25,7 +48,7 @@ export function prepareReport(page:RevenuePage,report:SeasonReport,inputs:Report
   const cost=months.length && costs.every(c=>c!==null)?costs.reduce<number>((n,c)=>n+c!,0):null;
   const single=/^\d\d-\d\d$/.test(report.season);
   const year=2000+Number(report.season.slice(0,2));
-  const periods=months.length?months.map(m=>m.period):single?Array.from({length:12},(_,i)=>new Date(Date.UTC(year,i+6,1)).toISOString().slice(0,10)):[];
+  const periods=open?[open.period]:months.length?months.map(m=>m.period):single?Array.from({length:12},(_,i)=>new Date(Date.UTC(year,i+6,1)).toISOString().slice(0,10)):[];
   const previous=periods.map(p=>`${Number(p.slice(0,4))-1}${p.slice(4)}`);
   const metrics:Measure[]=[];
   function metric(label:string,value:number,unit:Measure['unit']='EUR') {if(Number.isFinite(value))metrics.push({label,value,unit});}
@@ -93,8 +116,9 @@ export function prepareReport(page:RevenuePage,report:SeasonReport,inputs:Report
   if(options.monthly && !options.month && months.length) tables.push({title:'Dettaglio mensile',columns:['Mese','Ricavi (€)','Obiettivo (€)','Scostamento (€)',...(displayCost?['Costi (€)']:[])],rows:months.map((m,i)=>[m.period.slice(0,7),m.actual,m.goal,m.actual-m.goal,...(displayCost?[costs[i]]:[])])});
   if(options.yoy && comparisons.length) tables.push({title:page==='sponsorship'?'YoY · contratti stagionali, non ricavi maturati':'YoY · dati operativi dello stesso periodo',columns:['Indicatore',report.season,`${(year-1)%100}-${year%100}`,'Differenza','Var. %'],rows:comparisons});
   if(options.insights && metrics.length) tables.push({title:'Indicatori chiave',columns:['Indicatore','Valore'],rows:metrics.map(m=>[m.label+(m.unit==='count'?'':` (${m.unit})`),m.value])});
-  const period=months.length?options.month?options.month.slice(0,7):`YTD · ${months[0].period.slice(0,7)} – ${months[months.length-1].period.slice(0,7)}`:'Stagione';
-  return {title:report.name,season:report.season,period,actual,goal,gap:goal===null?null:actual-goal,tables,
+  const heatGames=page==='ticketing' && report.season==='26-27'?inputs.games.filter(g=>periods.includes(periodOf(g.date)??'') && g.season?.replace('/','-')===report.season).map(g=>({day:fixtureDay(g.date),opponent:g.opponent})):[];
+  const period=open?`${open.period.slice(0,7)} · Dati operativi · mese non chiuso`:months.length?options.month?options.month.slice(0,7):`YTD · ${months[0].period.slice(0,7)} – ${months[months.length-1].period.slice(0,7)}`:'Stagione';
+  return {heatGames,title:report.name,season:report.season,period,actual,goal,gap:goal===null?null:actual-goal,tables,
     forecast:options.month?null:report.projected,target:options.month?null:report.target,
     note:!options.insights&&!options.yoy?null:page==='merchandising'?'Dati operativi: intero negozio, incluse vendite in arena. I ricavi contabili escludono la quota GameDay.':page==='ticketing'||page==='gameday'?'Dati operativi: partite disputate, tutte le competizioni.':null,
     hasCost:cost!==null,hasYoY:comparisons.length>0,hasMetrics:metrics.length>0};
