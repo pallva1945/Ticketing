@@ -1,3 +1,5 @@
+import { RevenueHeader } from '../src/components/RevenueHeader.tsx';
+import { booksReport } from '../src/utils/revenueCenter.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -94,7 +96,8 @@ for (const [leagues, tixTarget, gdTarget, games] of combinations) {
     assert.ok(Math.abs(context.totals.target - (tixTarget + gdTarget)) < 0.011);
     assert.ok(Math.abs(context.totals.forecastVsTarget.percent - 10) < 1e-4);
     assert.ok(Math.abs(context.ticketingAndGameDay.forecast.percent - 10) < 1e-4);
-    assert.match(html, /text-green-700[^>]*>\+10\.0%/);
+    assert.doesNotMatch(html, /Strategic Assessment/);
+    assert.match(cardOf(html, 'ticketing'), /text-green-600[^>]*>\+10\.0%/);
     assert.match(html, new RegExp(`1 of ${games} games played`));
     assert.equal(html.includes('Baseline: 15 LBA'), leagues.includes('All'));
   });
@@ -371,7 +374,11 @@ test('forecast colours: positive pace/forecast is never red (Ticketing above tar
   assert.ok(tix.ytdPacingPercent > 0 && tix.forecastVsTarget.percent > 0, 'live Ticketing is above its pace');
   assert.doesNotMatch(cardOf(html, 'ticketing'), /text-red-600/);
   const ytd = context.totals.ytdDifference;
-  assert.match(html, new RegExp(`YTD vs Expected: <span class="font-semibold ${ytd >= 0 ? 'text-green-700' : 'text-red-700'}`));
+  const report = booksReport('home', {status: 'ok', data: corpRoute});
+  const header = renderToStaticMarkup(React.createElement(RevenueHeader, {page:'home',label:'Executive Overview',season:'26-27',options:['26-27'],report}));
+  assert.ok(Math.abs(report.actual-report.goal-ytd)<0.01);
+  assert.match(header, new RegExp(`ml-auto text-sm ${ytd >= 0 ? 'text-emerald-600' : 'text-red-600'}`));
+
 });
 
 test('detail pacing widget: books rule with in-play target and a muted "If we qualify" line', async () => {

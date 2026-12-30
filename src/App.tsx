@@ -282,7 +282,6 @@ const RevenueHome = ({
     const hasLeagueFilter = activeFilters.leagues.length !== 1
         || activeFilters.leagues[0] !== getDefaultRevenueLeagues(seasonFilter)[0];
     const gamesCount = Math.max(gamesPlayed, 1);
-    const seasonProgressPct = TOTAL_GAMES_SEASON > 0 ? (gamesPlayed / TOTAL_GAMES_SEASON) * 100 : 0;
 
     // Annual sponsorship recognition retains its existing season denominator;
     // selecting one competition must not recognize an entire annual contract.
@@ -486,8 +485,6 @@ const RevenueHome = ({
     // Filter verticals with actual data for aggregates
     const verticalsWithData = verticalsWithPacing.filter(v => v.hasData);
 
-    // SORTED VERTICALS (Only those with data, highest YTD first)
-    const sortedVerticals = [...verticalsWithData].sort((a, b) => b.current - a.current);
     const worstPacingVertical = [...verticalsWithData].sort((a, b) => a.pacePct - b.pacePct)[0];
 
     // AGGREGATES (Only verticals with actual data)
@@ -495,11 +492,7 @@ const RevenueHome = ({
     const totalTarget = verticalsWithData.reduce((acc, v) => acc + v.target, 0);
     const totalRevenueProjected = verticalsWithData.reduce((acc, v) => acc + v.projectedFinish, 0);
     
-    // PACING LOGIC - weighted average accounted % across verticals
     const totalExpected = verticalsWithData.reduce((acc, v) => acc + v.expectedAtThisPoint, 0);
-    const weightedAccountedPct = totalTarget > 0
-        ? verticalsWithData.reduce((acc, v) => acc + (v.paceMarkerPct * (v.target / totalTarget)), 0)
-        : seasonProgressPct;
     const ytdDifference = totalRevenueYTD - totalExpected;
     // Known annual/monthly forecasts remain available even before the first game.
     const seasonForecast = compareRevenueForecast(totalRevenueProjected, totalTarget,
@@ -602,134 +595,6 @@ const RevenueHome = ({
                 </div>
             )}
 
-            <details className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
-                <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Strategic Assessment')} · {t('Details')}</summary>
-                <p className="my-2 rounded-lg bg-slate-900 text-white p-4">
-                            {seasonForecast.available ? (
-                                <>
-                                    {t('Projected Revenue')}: <strong>{formatCompact(totalRevenueProjected)}</strong>
-                                    {' '}({projectionDiff >= 0 ? '+' : ''}{formatCompact(projectionDiff)} {t('vs season target')}).
-                                    <span className="text-slate-300"> {t('YTD vs Expected')}: <span className={ytdDifference >= 0 ? 'text-green-400' : 'text-red-400'}>{ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}</span>.</span>
-                                    {ifQualifyTotal > 0 && <span data-testid="if-qualify-total" className="block text-sm text-slate-400">{formatQualify(ifQualifyTotal)}</span>}
-                                </>
-                            ) : t('No revenue projection available.')}
-                </p>
-            {/* MAIN PACE WIDGET (Stacked Bar) */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 border border-gray-200 dark:border-gray-700 shadow-sm relative overflow-hidden">
-                <div className="flex flex-wrap justify-between items-end gap-3 mb-4">
-                    <div>
-                        <h2 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">{t('Revenue Verticals')}</h2>
-                        <div className="flex items-baseline gap-3">
-                            <span className="text-4xl font-extrabold text-gray-900 dark:text-white">{formatCompact(totalRevenueYTD)}</span>
-                            <span className="text-lg text-gray-400 dark:text-gray-500 font-medium">/ {formatCompact(totalTarget)}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{verticalsWithData.some(v => v.inPlay) ? t('Revenue YTD / Target in play') : t('Revenue YTD / Season Target')}</p>
-                        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                            {t('YTD vs Expected')}: <span className={`font-semibold ${ytdDifference >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>{ytdDifference >= 0 ? '+' : ''}{formatCompact(ytdDifference)}</span>
-                        </p>
-                        {throughCaption && <p className="text-[10px] text-gray-400 dark:text-gray-500">{throughCaption}</p>}
-                    </div>
-                    <div className={`ml-auto text-right px-4 py-2 rounded-lg ${!seasonForecast.available ? 'bg-gray-50 dark:bg-gray-800' : seasonForecast.onTarget ? 'bg-green-50 dark:bg-green-900/30' : 'bg-red-50 dark:bg-red-900/30'}`}>
-                        <p className="text-xs font-bold uppercase text-gray-500 dark:text-gray-400">
-                            {t('Forecast vs Target')}
-                        </p>
-                        <p className={`text-2xl font-bold ${!seasonForecast.available ? 'text-gray-400' : seasonForecast.onTarget ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
-                            {seasonForecast.percent === null ? '—' : `${seasonForecast.percent >= 0 ? '+' : ''}${seasonForecast.percent.toFixed(1)}%`}
-                        </p>
-                        <div className="mt-1 mb-2">
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400">{t('Projected Revenue')}</p>
-                            <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                                {seasonForecast.available ? formatCompact(totalRevenueProjected) : '—'}
-                            </p>
-                        </div>
-                        <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
-                            {seasonForecast.available ? `${projectionDiff >= 0 ? '+' : ''}${formatCompact(projectionDiff)} ${t('vs season target')}` : t('No revenue projection available.')}
-                        </p>
-                        {ifQualifyTotal > 0 && <p className="text-[10px] text-gray-400 dark:text-gray-500">{formatQualify(ifQualifyTotal)}</p>}
-                    </div>
-                </div>
-
-                {/* Stacked Progress Bar */}
-                <div className="relative h-8 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden mb-3 flex border border-gray-200 dark:border-gray-700">
-                    {/* Weighted Accounted Marker */}
-                    <div 
-                        className="absolute top-0 bottom-0 border-r-2 border-dashed border-gray-800 z-20 opacity-60"
-                        style={{ width: `${weightedAccountedPct}%` }}
-                    >
-                        <div className="bg-gray-800 text-white text-[9px] font-bold px-1.5 py-0.5 rounded absolute -bottom-5 right-0 transform translate-x-1/2 whitespace-nowrap">
-                            {weightedAccountedPct.toFixed(0)}% {t('Accounted')}
-                        </div>
-                    </div>
-
-                    {/* Stacked Segments (YTD) */}
-                    {sortedVerticals.map((v) => {
-                        const widthPct = totalTarget > 0 ? (v.current / totalTarget) * 100 : 0;
-                        if (widthPct <= 0) return null;
-                        return (
-                            <div 
-                                key={v.id}
-                                className={`h-full ${v.barClass} first:rounded-l-full relative group transition-all duration-300 hover:brightness-110 cursor-help`}
-                                style={{ width: `${widthPct}%` }}
-                            >
-                                {/* Enhanced Tooltip */}
-                                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 bg-slate-900 text-white text-xs rounded-lg shadow-xl opacity-0 group-hover:opacity-100 transition-all duration-200 z-50 min-w-[180px] pointer-events-none">
-                                    <div className="p-3 border-b border-slate-700 font-bold bg-slate-950 rounded-t-lg flex justify-between items-center">
-                                        <span>{t(v.name)}</span>
-                                        <span className={`text-xs px-1.5 py-0.5 rounded ${v.isVariable ? 'bg-purple-600' : v.isProrated ? 'bg-cyan-600' : 'bg-blue-600'}`}>
-                                            {v.isVariable ? t('Variable') : v.isProrated ? t('Prorated') : t('Fixed')}
-                                        </span>
-                                    </div>
-                                    <div className="p-3 space-y-2">
-                                        {v.isProrated && 'signedValue' in v && (
-                                            <div className="flex justify-between">
-                                                <span className="text-slate-400">{t('Signed (Full Year)')}:</span>
-                                                <span className="font-mono text-cyan-400">{formatCompact(v.signedValue as number)}</span>
-                                            </div>
-                                        )}
-                                        <div className="flex justify-between">
-                                            <span className="text-slate-400">{v.isProrated ? t('Recognized YTD') : t('YTD Collected')}:</span>
-                                            <span className="font-mono font-bold">{formatCompact(v.current)}</span>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span className="text-slate-400">{v.inPlay && v.ifQualify > 0 ? t('Target (in play)') : t('Season Target')}:</span>
-                                            <span className="font-mono text-slate-300">{formatCompact(v.target)}</span>
-                                        </div>
-                                        <div className="flex justify-between">
-                                            <span className="text-slate-400">{t('Achievement')}:</span>
-                                            <span className="font-mono text-blue-400">{v.target > 0 ? `${((v.current / v.target) * 100).toFixed(1)}%` : '—'}</span>
-                                        </div>
-                                        <div className="flex justify-between border-t border-slate-700 pt-2 mt-1">
-                                            <span className="text-slate-400">{t('Pace vs Time')}:</span>
-                                            <span className={`font-mono font-bold ${v.pacePct >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                                {v.pacePct >= 0 ? '+' : ''}{v.pacePct.toFixed(1)}%
-                                            </span>
-                                        </div>
-                                        {(v.isVariable || v.isProrated) && (
-                                            <div className="flex justify-between">
-                                                <span className="text-slate-400">{v.isProrated ? t('Full Year') : t('Projected')}:</span>
-                                                <span className="font-mono text-purple-400">{v.forecast.available ? formatCompact(v.projectedFinish) : '—'}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="absolute top-full left-1/2 -translate-x-1/2 w-0 h-0 border-x-8 border-x-transparent border-t-8 border-t-slate-900"></div>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-                
-                {/* Legend */}
-                <div className="flex flex-wrap gap-3 justify-center mt-5">
-                    {sortedVerticals.map((v) => (
-                        <div key={v.id} className="flex items-center gap-1.5">
-                            <div className={`w-2.5 h-2.5 rounded-full ${v.barClass}`}></div>
-                            <span className="text-[10px] font-medium text-gray-600 dark:text-gray-400">{t(v.name)}</span>
-                        </div>
-                    ))}
-                </div>
-            </div>
-
-            </details>
             {/* 7 VERTICAL SCORE CARDS */}
             <div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">{t('Revenue Verticals')}</h3>
