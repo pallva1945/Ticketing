@@ -73,11 +73,14 @@ export function RevenueReports({page,season,report,board,close,configure}:{
   const action='w-full flex flex-wrap items-center gap-2 p-2 rounded-lg text-xs font-semibold';
   return <section className="p-4 md:px-2 lg:px-4 space-y-2 border-t border-gray-100 dark:border-gray-800 text-gray-600 dark:text-gray-300">
     <h2 className="text-xs font-semibold uppercase tracking-wider">Report{it?'':'s'}</h2>
-    <button onClick={()=>{close();configure();}} disabled={!report} className={`${action} bg-red-600 hover:bg-red-700 text-white disabled:opacity-50`}>
-      <Download size={16}/>{t('Download report')}
-    </button>
-    {page==='home' && board && <button onClick={()=>{close();board();}} className={`${action} border dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800`}>
-      <FileText size={16}/>{it?'Report per il CdA':'Board report'}
-    </button>}
+    {page==='home' && board ? (
+      <button onClick={()=>{close();board();}} className={`${action} bg-red-600 hover:bg-red-700 text-white`}>
+        <FileText size={16}/>{it?'Report per il CdA':'Board report'}
+      </button>
+    ) : (
+      <button onClick={()=>{close();configure();}} disabled={!report} className={`${action} bg-red-600 hover:bg-red-700 text-white disabled:opacity-50`}>
+        <Download size={16}/>{t('Download report')}
+      </button>
+    )}
   </section>;
 }
