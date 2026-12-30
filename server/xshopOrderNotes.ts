@@ -1,8 +1,9 @@
+import {approval} from './xshopGiveawayApproval';
 /**
  * Giveaway details from XShop's private order notes. Since the move from Shopify the "AUT/DET" tags
  * are gone: staff now write them as order notes ("AUT: MZ", "MOT: SPONSOR (OJM)", "DET …", "DIP: …").
  * Order notes are not part of the order payload or its webhooks, so they are read from the API
- * (`orders/{id}/notes`) for giveaway orders (total 0) — or taken from the payload when XShop adds
+ * (`orders/{id}/notes`) for orders with gifts, including zero-price lines in paid orders — or taken from the payload when XShop adds
  * them there (`order_notes` / `notes`). Only staff-written notes are kept: no author, no system lines.
  */
 type Row = Record<string, any>;
@@ -38,36 +39,16 @@ export function payloadNotes(payload: Row): XShopOrderNote[] | null {
   return Array.isArray(raw) ? staffNotes(raw) : null;
 }
 
-const KEY = /^(aut|det|mot|dip)\b\.?\s*[:\-–]?\s*/i;
-const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
-
-/**
- * "AUT …" = who authorised the giveaway; "MOT …" / "DET …" = why (or what it is). A single note may
- * hold both ("Aut Marco Det sponsor dinner"). Other staff notes are the reason when no MOT/DET exists.
- */
+// No DET, department or arbitrary note can stand in for the required MOT tag.
 export function parseGiveawayNotes(notes: XShopOrderNote[]): GiveawayNotes {
-  const authorized: string[] = [], reasons: string[] = [], other: string[] = [];
-  for (const { text } of notes) {
-    const match = text.match(KEY);
-    if (!match) { other.push(text); continue; }
-    // Split a note holding several keys: "AUT MZ DET cena sponsor" → AUT "MZ", DET "cena sponsor".
-    const parts = text.split(/\s+(?=(?:aut|det|mot)\b\.?\s*[:\-–]?\s)/i);
-    for (const part of parts) {
-      const key = part.match(KEY);
-      const value = key ? part.slice(key[0].length).trim() : part.trim();
-      if (!value) continue;
-      const kind = key?.[1].toLowerCase();
-      if (kind === 'aut') authorized.push(value);
-      else if (kind === 'det' || kind === 'mot') reasons.push(value);
-      else other.push(kind === 'dip' ? `DIP: ${value}` : value);
-    }
-  }
-  const reason = unique(reasons.length ? reasons : other).join(' · ');
-  return { authorizedBy: unique(authorized).join(' · ') || null, reason: reason || null };
+  const { authorized_by_raw, reason } = approval(notes);
+  return { authorizedBy: authorized_by_raw, reason };
 }
 
-/** Giveaway orders whose notes are worth reading: total 0 and written in XShop (imported Shopify orders have only the import note). */
+/** Include free items on paid orders, imports and fully discounted baskets with paid shipping. */
 export function wantsGiveawayNotes(payload: Row): boolean {
-  return Number(payload?.total) === 0 && String(payload?.created_via ?? '') !== 'shopify-import'
-    && Array.isArray(payload?.line_items) && payload.line_items.length > 0;
+  const items=payload?.line_items;
+  if(!Array.isArray(items)||!items.length)return false;
+  return Number(payload.total)===0 || items.some(item=>item.gift===true || Number(item.total)===0)
+    || (payload.coupon_lines||[]).some((c:Row)=>c.discount_type==='percent' && Number(c.nominal_amount??c.amount)===100);
 }

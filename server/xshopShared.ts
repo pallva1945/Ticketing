@@ -60,10 +60,9 @@ export function sharedSnapshot(sales: Row[], products: Row[], syncedAt: string, 
     if (!row.counted) return [];
     const order = mapXShopOrder(raw, JSON.parse(row.details));
     if (row.net == null || Math.abs(order.totalPrice - order.totalTax - row.net) > 0.005) throw new Error('Shared XShop order does not reconcile');
-    // Only staff annotations are local; never restore a buyer from the local database.
+    // Only legacy tags are local. Giveaway approvals come from the protected BigQuery report.
     const prev = known.get(order.id);
-    if (prev) Object.assign(order, {
-      tags: prev.tags, giveawayAuthorizedBy: prev.giveawayAuthorizedBy, giveawayReason: prev.giveawayReason });
+    if (prev) order.tags = prev.tags;
     return [order];
   });
   if (!orders.length || !latestOrderAt) throw new Error('Empty shared XShop snapshot');

@@ -1,5 +1,6 @@
 import {AccountDetails,Attributes,PurchaseDetails} from './ShopDetails';
-import { SalesCosts, GiftCosts } from './merchCosts/SalesCosts';
+import { GiveawayReview } from './GiveawayReview';
+import { SalesCosts } from './merchCosts/SalesCosts';
 import { StockCosts } from './merchCosts/StockCosts';
 import { stockTotals, type CostData } from '../utils/merchCosts';
 import { MerchBooksRevenue } from './MerchBooksRevenue';
@@ -15,7 +16,7 @@ type SortDirection = 'asc' | 'desc' | null;
 type SortConfig<T extends string> = { key: T; direction: SortDirection };
 import { GameDayData } from '../types';
 import { processGameDayData } from '../utils/dataProcessor';
-import { getMerchSeason, isMerchSale, isMerchGiveaway, merchLineNetRevenue } from '../types/merchandising';
+import { getMerchSeason, isMerchSale, merchLineNetRevenue } from '../types/merchandising';
 import type { MerchOrder, MerchProduct, MerchCustomer, MerchandisingData, MerchFamily } from '../types/merchandising';
 import { formatMerchDate } from '../utils/merchandisingDate';
 import { XShopDataStatus } from './XShopDataStatus';
@@ -227,9 +228,8 @@ export const MerchandisingView: React.FC<{
   }, [data]);
 
   // Season, month and VB filters only: the goal banner reads these, never the game-day view.
-  const scopeOrders = useMemo(() => {
-    if (!data) return [];
-    let orders = data.orders.filter(order => getSeasonFromDate(order.processedAt) === selectedSeason);
+  const inPeriod = useCallback((all: MerchOrder[]) => {
+    let orders = all.filter(order => getSeasonFromDate(order.processedAt) === selectedSeason);
     
     if (selectedMonth) {
       orders = orders.filter(order => {
@@ -244,7 +244,8 @@ export const MerchandisingView: React.FC<{
     }
     
     return orders;
-  }, [data, selectedSeason, selectedMonth, excludeVB]);
+  }, [selectedSeason, selectedMonth, excludeVB]);
+  const scopeOrders = useMemo(()=>inPeriod(data?.orders || []),[inPeriod,data]);
   const homeGames = useMemo(() => homeGamesBySeason(gameDayData, selectedSeason), [gameDayData, selectedSeason]);
   const baseFilteredOrders = useMemo(() => filterMerchGameDayView(scopeOrders, gameDayView, homeGames),
     [scopeOrders, gameDayView, homeGames]);
@@ -380,43 +381,6 @@ export const MerchandisingView: React.FC<{
     if (!data) return null;
     
     const salesOrders = filteredOrders.filter(isMerchSale);
-    const giveawayOrders = filteredOrders.filter(isMerchGiveaway);
-    const parseTag = (tags: string, prefix: string): string | null => {
-      if (!tags) return null;
-      const regex = new RegExp(prefix + ':\\s*([^,]+)', 'i');
-      const match = tags.match(regex);
-      return match ? match[1].trim() : null;
-    };
-    const giveawayByClient: Record<string, { recipient: string; items: { title: string; quantity: number; cost: number; date: string; orderId: string; orderNumber: string; authorizedBy: string | null; detail: string | null }[]; totalCost: number; totalItems: number; authorizedBy: string | null; detail: string | null }> = {};
-    giveawayOrders.forEach(order => {
-      const recipient = order.customerName.startsWith('PV') ? order.customerName.slice(2).trim() : (order.customerName || 'N/A');
-      // XShop: staff order notes ("AUT …", "MOT …"/"DET …"); Shopify history: order tags.
-      const authorizedBy = order.giveawayAuthorizedBy || parseTag(order.tags || '', 'AUT');
-      const detail = order.giveawayReason || parseTag(order.tags || '', 'DET');
-      if (!giveawayByClient[recipient]) {
-        giveawayByClient[recipient] = { recipient, items: [], totalCost: 0, totalItems: 0, authorizedBy: null, detail: null };
-      }
-      if (authorizedBy && !giveawayByClient[recipient].authorizedBy) giveawayByClient[recipient].authorizedBy = authorizedBy;
-      if (detail && !giveawayByClient[recipient].detail) giveawayByClient[recipient].detail = detail;
-      order.lineItems.forEach(item => {
-        const product = data.products.find(p => p.id === item.productId);
-        const unitCost = product?.variants?.[0]?.price || item.price || 0;
-        const cost = unitCost * item.quantity;
-        giveawayByClient[recipient].items.push({
-          title: item.title,
-          quantity: item.quantity,
-          cost,
-          date: order.processedAt,
-          orderId: order.id,
-          orderNumber: order.orderNumber,
-          authorizedBy,
-          detail
-        });
-        giveawayByClient[recipient].totalCost += cost;
-        giveawayByClient[recipient].totalItems += item.quantity;
-      });
-    });
-    const giveawayClients = Object.values(giveawayByClient).sort((a, b) => b.totalCost - a.totalCost);
     const grossRevenueWithTax = salesOrders.reduce((sum, o) => sum + o.totalPrice, 0);
     const totalIVA = salesOrders.reduce((sum, o) => sum + (o.totalTax || 0), 0);
     const grossRevenue = grossRevenueWithTax - totalIVA;
@@ -511,7 +475,6 @@ export const MerchandisingView: React.FC<{
       monthlyData: allMonths,
       topCustomers,
       goalProgress,
-      giveawayClients,
       gameDayTable: gameDayView === 'gameday' ? buildGameDayMerchTable(filteredOrders, homeGames, data.products) : [],
     };
   }, [data, filteredOrders, baseFilteredOrders, scopedProducts, scopedCustomers, selectedFamily, excludeVB, selectedSeason, aggregateGameDayDeduction, totalGameDayMerch, gameDayMerchByMonth, adjustedSeasonGoal, dateLocale, gameDayView, homeGames]);
@@ -1852,96 +1815,8 @@ export const MerchandisingView: React.FC<{
         </div>
       )}
 
-      {activeTab === 'giveaways' && stats && (
-        <div className="space-y-6">
-          {mappedSeason && (costData ? <GiftCosts lines={salesLines} it={language==='it'}/> : costNotice)}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Total Giveaways')}</p>
-              <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{stats.giveawayClients.length}</p>
-              <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('recipients')}</p>
-            </div>
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Items Given')}</p>
-              <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{stats.giveawayClients.reduce((sum, c) => sum + c.totalItems, 0)}</p>
-              <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('units')}</p>
-            </div>
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Opportunity Cost')}</p>
-              <p className="text-xl font-bold text-orange-600">{formatCurrency(stats.giveawayClients.reduce((sum, c) => sum + c.totalCost, 0))}</p>
-              <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('retail value')}</p>
-            </div>
-            <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-4 shadow-sm">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('Avg per Recipient')}</p>
-              <p className="text-xl font-bold text-gray-800 dark:text-gray-100">{stats.giveawayClients.length > 0 ? formatCurrency(stats.giveawayClients.reduce((sum, c) => sum + c.totalCost, 0) / stats.giveawayClients.length) : '€0'}</p>
-              <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('opportunity cost')}</p>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Giveaways by Department')}</h3>
-            </div>
-            <div className="divide-y divide-gray-100 dark:divide-gray-800">
-              {stats.giveawayClients.map((client) => (
-                <details key={client.recipient} className="group">
-                  <summary className="flex items-center justify-between px-5 py-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-orange-100 dark:bg-orange-900/20 rounded-full flex items-center justify-center">
-                        <Gift size={14} className="text-orange-600" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{client.recipient}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{client.totalItems} {t('items')}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <p className="text-sm font-semibold text-orange-600">{formatCurrency(client.totalCost)}</p>
-                      <ChevronDown size={14} className="text-gray-400 group-open:rotate-180 transition-transform" />
-                    </div>
-                  </summary>
-                  <div className="px-5 pb-3">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-gray-100 dark:border-gray-800">
-                          <th className="text-left px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Product')}</th>
-                          <th className="text-right px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Qty')}</th>
-                          <th className="text-right px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Opportunity Cost')}</th>
-                          <th className="text-left px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Authorized By')}</th>
-                          <th className="text-left px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Detail')}</th>
-                          <th className="text-right px-2 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">{t('Date')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {client.items.map((item, i) => (
-                          <tr key={i} className="border-b border-gray-50 dark:border-gray-800/50 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors" onClick={() => setSelectedOrderId(item.orderId)}>
-                            <td className="px-2 py-2 text-gray-800 dark:text-gray-100">
-                              <div className="flex items-center gap-2">
-                                <span>{item.title}</span>
-                                <Eye size={12} className="text-gray-400 flex-shrink-0" />
-                              </div>
-                            </td>
-                            <td className="px-2 py-2 text-right text-gray-800 dark:text-gray-100">{item.quantity}</td>
-                            <td className="px-2 py-2 text-right text-orange-600">{formatCurrency(item.cost)}</td>
-                            <td className="px-2 py-2 text-left text-gray-700 dark:text-gray-300 text-xs">{item.authorizedBy || '—'}</td>
-                            <td className="px-2 py-2 text-left text-gray-700 dark:text-gray-300 text-xs break-words max-w-xs">{item.detail || '—'}</td>
-                            <td className="px-2 py-2 text-right text-gray-500 dark:text-gray-400 text-xs">{formatDate(item.date)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </details>
-              ))}
-              {stats.giveawayClients.length === 0 && (
-                <div className="px-5 py-8 text-center text-gray-500 dark:text-gray-400 text-sm">
-                  {t('No giveaways found for this season')}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {activeTab === 'giveaways' && stats && <GiveawayReview
+        orderIds={new Set(filterMerchGameDayView(inPeriod(rawData?.orders || []),gameDayView,homeGames).map(o=>o.id))} family={selectedFamily} it={language==='it'} sync={sync}/>}
 
       {selectedCategory && data && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setSelectedCategory(null)}>

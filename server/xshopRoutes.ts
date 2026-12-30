@@ -1,3 +1,4 @@
+import { readGiveaways } from './xshopGiveawayWarehouse';
 import { costsCache } from './xshopCosts';
 import type express from 'express';
 import { authenticateUser } from './adminRoutes';
@@ -15,6 +16,16 @@ export function hasMerchandisingAccess(user: { role?: string; accessLevel?: stri
 }
 
 export function registerXShopRoutes(app: express.Application) {
+  app.get('/api/merch/giveaways', async (req,res) => {
+    res.setHeader('Cache-Control','private, no-store');
+    const user=authenticateUser(req);
+    if (!user || !hasMerchandisingAccess(user)) {
+      res.status(user ? 403 : 401).json({success:false});
+      return;
+    }
+    try { res.json({lines:await readGiveaways()}); }
+    catch { res.status(503).json({success:false}); }
+  });
   app.get('/api/merch/refresh-history', async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const user = authenticateUser(req);

@@ -355,6 +355,18 @@ export function createXShopStore(pool: pg.Pool, prefix = 'xshop_', provisioned =
         ON CONFLICT (order_id) DO UPDATE SET notes = EXCLUDED.notes, fetched_at = now()`, [orderId, JSON.stringify(notes)]);
       return 'stored';
     },
+    async noteSnapshots() {
+      await init();
+      const {rows}=await pool.query<{order_id:string,notes:import('./xshopOrderNotes').XShopOrderNote[],fetched_at:Date}>(
+        `SELECT order_id::text,notes,fetched_at FROM ${t.notes}`);
+      return rows;
+    },
+    async pendingNoteOrders() {
+      await init();
+      const {rows}=await pool.query(`SELECT o.order_id,o.payload,o.refund_details FROM ${t.orders} o
+        LEFT JOIN ${t.notes} n USING(order_id) WHERE NOT o.deleted AND (n.fetched_at IS NULL OR o.updated_at>n.fetched_at)`);
+      return rows;
+    },
     async loadOrderNotes(): Promise<Map<number, any[]>> {
       await init();
       const { rows } = await pool.query(`SELECT order_id, notes FROM ${t.notes}`);

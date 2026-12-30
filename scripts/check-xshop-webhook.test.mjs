@@ -231,7 +231,7 @@ test('rate limit and size limit on the route', async () => {
   assert.equal(response.status, 413);
 });
 
-test('giveaway details come from staff order notes (AUT = who authorised, MOT/DET = why)', async () => {
+test('giveaway details come from staff order notes (AUT = who authorised, only MOT = why)', async () => {
   const { parseGiveawayNotes, staffNotes, wantsGiveawayNotes } = await import('../server/xshopOrderNotes.ts');
   const notes = staffNotes([
     { id: 1, date_created_gmt: '2026-12-03T20:00:00', author: 'Staff', customer_note: false, note: 'AUT: MZ' },
@@ -243,9 +243,9 @@ test('giveaway details come from staff order notes (AUT = who authorised, MOT/DE
   assert.deepEqual(notes.map(n => n.text), ['AUT: MZ', 'MOT: SP, ASSESSORE']);
   assert.deepEqual(parseGiveawayNotes(notes), { authorizedBy: 'MZ', reason: 'SP, ASSESSORE' });
   const one = staffNotes([{ id: 1, note: 'Aut Marco Rossi det cena sponsor', customer_note: false }]);
-  assert.deepEqual(parseGiveawayNotes(one), { authorizedBy: 'Marco Rossi', reason: 'cena sponsor' });
-  assert.deepEqual(parseGiveawayNotes(staffNotes([{ id: 1, note: 'Birthday VS BC Roma' }])), { authorizedBy: null, reason: 'Birthday VS BC Roma' });
+  assert.deepEqual(parseGiveawayNotes(one), { authorizedBy: 'Marco Rossi', reason: null });
+  assert.deepEqual(parseGiveawayNotes(staffNotes([{ id: 1, note: 'Birthday VS BC Roma' }])), { authorizedBy: null, reason: null });
   assert.equal(wantsGiveawayNotes({ total: '0.00', created_via: 'admin', line_items: [{}] }), true);
-  assert.equal(wantsGiveawayNotes({ total: '0.00', created_via: 'shopify-import', line_items: [{}] }), false);
+  assert.equal(wantsGiveawayNotes({ total: '0.00', created_via: 'shopify-import', line_items: [{}] }), true);
   assert.equal(wantsGiveawayNotes({ total: '10.00', created_via: 'admin', line_items: [{}] }), false);
 });
