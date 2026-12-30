@@ -13,11 +13,11 @@ export function summarizeEvents(events: VenueEvent[]) {
   }));
   const occupied = new Map<string,number>();
   for (const e of bookings) {
-    // Count a calendar day only once, even when games and events overlap.
+    // Sum activity-days independently, splitting multi-day events at month boundaries.
     const start = Date.parse(e.date);
     for (let left = Math.min(366,e.days ?? 0), day = start; left > 0; left--, day += 86400000) {
       const key = new Date(day).toISOString().slice(0,10);
-      occupied.set(key, Math.min(1,(occupied.get(key) ?? 0) + left));
+      occupied.set(key, (occupied.get(key) ?? 0) + Math.min(1,left));
     }
   }
   const monthKeys = [...new Set([...events.map(e=>e.date),...occupied.keys()].map(d=>d.slice(0,7)))].sort();
@@ -27,7 +27,7 @@ export function summarizeEvents(events: VenueEvent[]) {
     const length = new Date(Date.parse(`${key}-01`) + 31*86400000);
     length.setUTCDate(0);
     const total = events.reduce((sum,e)=>sum+(e.date.startsWith(key)?e.revenue??0:0),0);
-    return {key, rows, used, available:length.getUTCDate()-used, total,
+    return {key, rows, used, available:Math.max(0,length.getUTCDate()-used), total,
       eventRevenue:rows.reduce((sum,e)=>sum+(e.revenue??0),0)};
   });
   return {venues,types,months,total:months.reduce((sum,m)=>sum+m.total,0)};

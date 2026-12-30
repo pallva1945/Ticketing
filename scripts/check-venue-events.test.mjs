@@ -36,6 +36,15 @@ test('Only Arena activities count, never grants or recurring offsite rentals',()
     {...base,type:'Birthday',date:'2026-12-11',days:.8},
   ]);
   assert.equal(s.total,100);
-  assert.deepEqual(s.months.map(m=>[m.used,m.available,m.eventRevenue]),[[1,29,20],[3.8,27.2,40]]);
+  assert.deepEqual(s.months.map(m=>[m.used,m.available,m.eventRevenue]),[[2,28,20],[3.8,27.2,40]]);
   assert.deepEqual(s.types.map(t=>t.name),['Game','Event','Rental','Birthday']);
+});
+
+test('December counts four games plus all three ATLAS days despite the shared date', () => {
+  const games = [9,13,22,27].map(day => ({venue:'Arena', type:'Game', name:'PV',
+    date:`2026-12-${String(day).padStart(2,'0')}`, days:1, revenue:null}));
+  const {months:[dec]} = summarizeEvents([...games,
+    {venue:'Arena',type:'Event',name:'ATLAS',date:'2026-12-13',days:3,revenue:100}]);
+  assert.equal(dec.used,7);
+  assert.equal(dec.available,24);
 });
