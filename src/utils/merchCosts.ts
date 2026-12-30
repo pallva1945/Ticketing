@@ -9,7 +9,7 @@ export type CostLine = {
   units: number;
   net: number;
   cost: number | null;
-  source: Source;
+  source: Source | 'reference';
   gift: boolean;
   unsplit: boolean;
 };
@@ -44,6 +44,7 @@ export function summarize(lines: CostLine[], key: (r: CostLine) => string = () =
       giftKnown: 0,
       giftRecorded: 0,
       giftEstimated: 0,
+      giftReference: 0,
       unresolved: 0,
     };
   }
@@ -55,13 +56,14 @@ export function summarize(lines: CostLine[], key: (r: CostLine) => string = () =
       row.gifts += r.units;
       if (r.cost != null) {
         row.giftKnown += r.units;
-        row[r.source === 'recorded' ? 'giftRecorded' : 'giftEstimated'] += cents(r.cost);
+        row[r.source === 'recorded' ? 'giftRecorded' : r.source === 'reference' ? 'giftReference' : 'giftEstimated'] += cents(r.cost);
       }
       continue;
     }
     if (r.unsplit || !r.units) row.unresolved += cents(r.net);
     row.units += r.units;
     row.net += cents(r.net);
+    if (r.source === 'reference') throw Error('Reference costs are only valid for gifts');
     row[r.source] += cents(r.net);
     if (r.cost != null) row[r.source === 'recorded' ? 'actualCost' : 'estimateCost'] += cents(r.cost);
   }

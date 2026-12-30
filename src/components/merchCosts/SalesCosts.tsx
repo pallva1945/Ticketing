@@ -40,6 +40,7 @@ function Breakdown({
     Total: l('Total', 'Totale'),
   };
   const source = {
+    reference: l('Estimated by reference', 'Stimato per riferimento'),
     recorded: l('Recorded', 'Registrato'),
     estimated: l('Estimated', 'Stimato'),
     missing: l('Missing', 'Mancante'),
@@ -146,7 +147,7 @@ function Breakdown({
                   {!products && (
                     <td>
                       {r.gifts
-                        ? `${r.gifts} / ${eur(r.giftKnown ? r.giftRecorded + r.giftEstimated : null)}${r.giftEstimated ? ' *' : ''}${r.giftKnown < r.gifts ? ' †' : ''}`
+                        ? `${r.gifts} / ${eur(r.giftKnown ? r.giftRecorded + r.giftEstimated + r.giftReference : null)}${r.giftEstimated || r.giftReference ? ' *' : ''}${r.giftKnown < r.gifts ? ' †' : ''}`
                         : '—'}
                     </td>
                   )}
@@ -255,8 +256,8 @@ export function SalesCosts({ lines, it }: { lines: CostLine[]; it: boolean }) {
         </p>
         <div className="text-sm border-l-2 border-gray-300 pl-3">
           {l('Gifts excluded', 'Omaggi esclusi')}: {s.gifts} ·{' '}
-          {eur(s.giftKnown ? s.giftRecorded + s.giftEstimated : null)} ({l('recorded', 'registrato')}{' '}
-          {eur(s.giftRecorded || null)} / {l('estimated', 'stimato')} {eur(s.giftEstimated || null)}) · †{' '}
+          {eur(s.giftKnown ? s.giftRecorded + s.giftEstimated + s.giftReference : null)} ({l('recorded', 'registrato')}{' '}
+          {eur(s.giftRecorded || null)} / {l('catalogue', 'catalogo')} {eur(s.giftEstimated)} / {l('estimated by reference', 'stimato per riferimento')} {eur(s.giftReference)}) · †{' '}
           {s.gifts - s.giftKnown} {l('units without cost', 'unità senza costo')}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -308,7 +309,7 @@ export function GiftCosts({ lines, it }: { lines: CostLine[]; it: boolean }) {
           'Gift cost · includes free items in paid orders',
           'Costo omaggi · inclusi articoli gratuiti negli ordini pagati',
         )}{' '}
-        · {s.gifts} {l('units', 'unità')} · {eur(s.giftKnown ? s.giftRecorded + s.giftEstimated : null)} ·{' '}
+        · {s.gifts} {l('units', 'unità')} · {eur(s.giftKnown ? s.giftRecorded + s.giftEstimated + s.giftReference : null)} ·{' '}
         {s.gifts - s.giftKnown} {l('without cost', 'senza costo')}
       </summary>
       <div className="overflow-auto max-h-80 mt-3">
@@ -319,6 +320,7 @@ export function GiftCosts({ lines, it }: { lines: CostLine[]; it: boolean }) {
               <th>{l('Units', 'Unità')}</th>
               <th>{l('Recorded', 'Registrato')}</th>
               <th>{l('Estimated (current cost)', 'Stimato (costo attuale)')}</th>
+              <th>{l('Estimated by reference', 'Stimato per riferimento')}</th>
               <th>{l('Units without cost', 'Unità senza costo')}</th>
             </tr>
           </thead>
@@ -329,6 +331,7 @@ export function GiftCosts({ lines, it }: { lines: CostLine[]; it: boolean }) {
                 <td>{r.gifts}</td>
                 <td>{eur(r.giftRecorded || null)}</td>
                 <td>{eur(r.giftEstimated || null)}</td>
+                <td>{eur(r.giftReference || null)}</td>
                 <td>{r.gifts - r.giftKnown}</td>
               </tr>
             ))}

@@ -104,3 +104,41 @@ test('shared projection is restricted to giveaway fields and reconciles costs', 
       giftTotals(rows).cents,
     );
 });
+
+test('reference costs reach every breakdown; cards carry nominal value only', () => {
+  const rows = ['recorded', 'estimated', 'reference'].map((source, i) => ({
+    id:'1', number:'1', day:'2026-12-01', department:'Marketing', status:'approved',
+    fetched:true, units:1, cost:i+1, product:'Test', kind:'merchandise', source,
+  }));
+  rows.push({...rows[0], kind:'gift_card',id:'2',number:'2',status:'missing',cost:null,nominal:100});
+  const total=giftTotals(rows);
+  assert.deepEqual(total.bySource,{recorded:100,estimated:200,reference:300});
+  assert.equal(total.missing,0);
+  assert.equal(total.units,3);
+  for (const key of ['reason','approver','department','id']) {
+    const groups=groupGifts(rows,key);
+    assert.equal(groups.length,1);
+    assert.equal(groups[0].cents,600);
+  }
+  const html=renderToStaticMarkup(React.createElement(GiveawayReport,{lines:rows,it:true}));
+  assert.match(html,/Gift card regalata/);
+  assert.match(html,/Stimato per riferimento/);
+  assert.match(html,/Addebito al reparto/);
+  assert.equal(html.split('#2').length,2);
+});
+
+test('shared rules preserve every sale, recorded and catalogue cost, exclude exceptions and never duplicate lines',async()=>{
+  const {getBigQueryClient}=await import('../src/services/bigQueryService.ts');
+  const [[r]]=await getBigQueryClient().query({location:'EU',query:`
+    SELECT COUNT(*)-COUNT(DISTINCT FORMAT('%s:%d',order_id,seq)) duplicates,
+      COUNTIF(a.source IS NULL OR b.source IS NULL OR a.net_revenue IS DISTINCT FROM b.net_revenue
+        OR a.units IS DISTINCT FROM b.units OR ((NOT a.gift OR a.cost IS NOT NULL) AND
+         (a.cost IS DISTINCT FROM b.cost OR a.source IS DISTINCT FROM b.source))) changed,
+      COUNTIF(b.source='reference' AND (a.cost IS NOT NULL OR NOT b.gift OR b.cost IS NULL)) bad,
+      COUNTIF(order_id='9057' AND b.kind='test') test_rows,
+      COUNTIF(order_id='3723' AND b.kind='internal' AND b.units=115) transfers,
+      COUNTIF(order_id='9278' AND b.kind='gift_card' AND b.nominal=100 AND NOT b.gift) cards,
+      COUNTIF(STARTS_WITH(LOWER(b.product_name),'pre-game warm up silver') AND b.gift) experiences
+    FROM ticketing_migration.xshop_line_costs_v1 a FULL JOIN ticketing_migration.xshop_line_costs_v2 b USING(order_id,seq)`});
+  assert.deepEqual(r,{duplicates:0,changed:0,bad:0,test_rows:1,transfers:1,cards:1,experiences:0});
+});

@@ -118,10 +118,10 @@ const [free] = await getBigQueryClient().query({
   query: `
  SELECT o.order_number AS number, CAST(DATE(t.event_rome) AS STRING) AS day, l.channel,
    TRIM(SPLIT(l.product_name, ':')[SAFE_OFFSET(0)]) AS product,
-   TRIM(SPLIT(c.variant, ':')[SAFE_OFFSET(0)]) AS variant, l.units,
+   TRIM(SPLIT(c.variant, ':')[SAFE_OFFSET(0)]) AS variant, l.units, l.department,
    CAST(SAFE_DIVIDE(l.cost,l.units) AS FLOAT64) AS unit_cost, l.source,
    o.total=0 AS zero_order, l.order_id AS id, l.seq
- FROM ticketing_migration.xshop_line_costs_v1 l
+ FROM ticketing_migration.xshop_line_costs_v2 l
  JOIN ticketing_migration.xshop_orders o USING(order_id)
  JOIN ticketing_migration.xshop_order_lines t USING(order_id,seq)
  LEFT JOIN ticketing_migration.xshop_catalogue_costs_v1 c ON c.product_id=l.product_id AND c.id=l.variation_id
@@ -138,7 +138,7 @@ const channels = {
   online: 'Online',
   other: 'Altro',
 };
-const sources = { recorded: 'Registrato', estimated: 'Stimato (catalogo)', missing: 'Mancante' };
+const sources = { recorded: 'Registrato', estimated: 'Stimato (catalogo)', reference: 'Stimato per riferimento', missing: 'Mancante' };
 const Omaggi = [
   [
     'Numero ordine',
@@ -175,7 +175,7 @@ for (const r of free) {
     r.units,
     r.unit_cost,
     sources[r.source],
-    '',
+    r.department || '',
     '',
   ]);
 }

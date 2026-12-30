@@ -46,7 +46,7 @@ for title, widths, writable in [
                 cell.number_format = '#,##0.00##' if title=='Omaggi' else '#,##0.00'
     sheet.auto_filter.ref = sheet.dimensions
     if title=='Omaggi':
-        validation=DataValidation(type='list',formula1='"Marketing,Board,Team Ops,Sponsor,altro"',allow_blank=True)
+        validation=DataValidation(type='list',formula1='"Marketing,Board,Team Ops,Sponsor,Sponsorship,altro,Ticketing,Merchandising,Commerciale,Media,Corporate"',allow_blank=True)
         validation.showErrorMessage=True
         validation.error='Selezionare un reparto dalla lista.'
         sheet.add_data_validation(validation)
@@ -59,6 +59,6 @@ assert check.sheetnames==['Verifiche','Omaggi']
 for sheet in check:
     assert sheet.max_row==len(tables[sheet.title]) and sheet.max_column==10
     assert not any(c.data_type=='f' for row in sheet for c in row)
-    assert all(row[8].value is None for row in list(sheet.rows)[1:])
+    if sheet.title=='Verifiche': assert all(row[8].value is None for row in list(sheet.rows)[1:])
 assert all(row[9].value is None for row in list(check['Omaggi'].rows)[1:])
 sys.stdout.buffer.write(output.getvalue())

@@ -1,4 +1,3 @@
-import { experienceShirtSQL } from './xshopBirthday';
 import { resolvedFamily } from '../src/utils/merchandisingFamilies';
 import type { GiftLine } from '../src/utils/giveaways';
 
@@ -63,22 +62,17 @@ export async function readGiveaways(): Promise<GiftLine[]> {
   const [rows] = await getBigQueryClient().query({
     location: 'EU',
     query: `
-    WITH eligible AS (
-      SELECT l.*, (${experienceShirtSQL}) AS bundled
-      FROM \`${dataset}.xshop_line_costs_v1\` l WHERE units>0 AND NOT unsplit
-    )
     SELECT l.order_id AS id, COALESCE(o.order_number,l.order_id) AS number,
       CAST(DATE(COALESCE(o.paid_rome,o.created_rome)) AS STRING) AS day,
       SPLIT(COALESCE(l.catalogue_name,l.product_name),':')[SAFE_OFFSET(0)] AS product,
+      l.department, l.reference_note AS referenceNote, l.kind, CAST(l.nominal AS FLOAT64) AS nominal,
       l.product_family AS family, l.units, CAST(l.cost AS FLOAT64) AS cost, l.source,
       REGEXP_REPLACE(REGEXP_REPLACE(n.reason, r'(?i)https?://[^ ]+|[^ ]+@[^ ]+|[+0-9][0-9 .-]{6,}', '[…]'),
         CONCAT(r'(?i)\\b(',REGEXP_REPLACE(CONCAT(COALESCE(NULLIF(o.customer_first_name,''),'NOFIRSTNAMEMATCH'),'|',COALESCE(NULLIF(o.customer_last_name,''),'NOLASTNAMEMATCH')),r"[^\\p{L} '|-]",''),r')\\b'), '[…]') AS reason,
       CASE WHEN REGEXP_CONTAINS(n.authorized_by_raw,r"^[\\p{L} .'-]{1,80}$") THEN COALESCE(n.authorized_by_name,n.authorized_by_raw) END AS approver,
       COALESCE(n.status,'missing') AS status, n.fetched_at IS NOT NULL AS fetched
-    FROM eligible l JOIN \`${dataset}.xshop_orders\` o USING(order_id) LEFT JOIN ${table} n USING(order_id)
-    WHERE NOT bundled AND (gift OR o.total=0 OR EXISTS (
-      SELECT 1 FROM UNNEST(JSON_QUERY_ARRAY(o.coupon_lines)) c WHERE JSON_VALUE(c,'$.discount_type')='percent'
-        AND SAFE_CAST(JSON_VALUE(c,'$.nominal_amount') AS NUMERIC)=100 AND l.net_revenue=0))
+    FROM \`${dataset}.xshop_line_costs_v2\` l JOIN \`${dataset}.xshop_orders\` o USING(order_id) LEFT JOIN ${table} n USING(order_id)
+    WHERE l.kind IN ('merchandise','gift_card') AND l.units>0
     ORDER BY day DESC,l.order_id DESC,seq`,
   });
   return (rows as GiftLine[]).map((r) => ({ ...r, family: resolvedFamily(r.family, r.product) }));

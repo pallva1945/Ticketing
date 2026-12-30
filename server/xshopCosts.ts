@@ -1,4 +1,3 @@
-import { experienceShirtSQL } from './xshopBirthday';
 import { createReadCache } from './sectionDataStatus';
 import { getBigQueryClient } from '../src/services/bigQueryService';
 import { treatmentOf } from '../src/utils/xshopTreatments';
@@ -6,7 +5,7 @@ import { resolvedFamily } from '../src/utils/merchandisingFamilies';
 import type { CostData, CostLine, StockItem } from '../src/utils/merchCosts';
 import { readXShopProductMap } from './xshopProductMap';
 
-// The two XShop views are defined in scripts/xshop-cost-views.sql. Never send
+// See scripts/xshop-cost-views.sql and scripts/xshop-giveaway-costs.sql. Never send
 // order payloads or Finance ledger data to the merchandising client.
 const inventorySql = `SELECT name, id, sku, variant, product_family AS family, units,
  CAST(price AS FLOAT64) price, CAST(cost AS FLOAT64) cost
@@ -14,8 +13,8 @@ const inventorySql = `SELECT name, id, sku, variant, product_family AS family, u
 const salesSql = `SELECT order_id AS orderId, FORMAT_DATE('%Y-%m',period) AS month,
  product_id AS product, product_name AS name, catalogue_name AS title, product_family AS family,
  channel, units, CAST(net_revenue AS FLOAT64) net, CAST(cost AS FLOAT64) cost, source, gift, unsplit
- FROM \`ticketing-migration.ticketing_migration.xshop_line_costs_v1\` l
- WHERE NOT (${experienceShirtSQL}) AND period BETWEEN '2026-07-01' AND LEAST(CURRENT_DATE('Europe/Rome'), DATE '2027-06-30') ORDER BY period,order_id,seq`;
+ FROM \`ticketing-migration.ticketing_migration.xshop_line_costs_v2\` l
+ WHERE kind IN ('sale','merchandise') AND period BETWEEN '2026-07-01' AND LEAST(CURRENT_DATE('Europe/Rome'), DATE '2027-06-30') ORDER BY period,order_id,seq`;
 
 export async function fetchXShopCosts(): Promise<CostData> {
   const read = async (query: string) => (await getBigQueryClient().query({ query, location: 'EU' }))[0];
