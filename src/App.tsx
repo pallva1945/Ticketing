@@ -3299,28 +3299,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 {/* EXISTING TICKETING LOGIC */}
                 {activeTab === 'dashboard' && (
                     <div className="pt-6">
-                    {/* DIRECTOR'S NOTE */}
-                    {!isLoadingData && (
-                        <details className="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
-                         <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {t('Data Filters')}</summary>
-                         <PacingWidget
-                                    currentRevenue={closedFigures.ticketingViewRevenue} 
-                                    gamesPlayed={paceGames(closedFigures.ticketingViewGames)} 
-                                    cutoffLabel={cutoffLabel}
-                                    liveFigure={closedCutoff && viewData.length > closedFigures.ticketingViewGames
-                                        ? { revenue: stats.totalRevenue, games: viewData.length, openMonth } : null}
-                                    seasonTarget={ticketingSeasonPlan.target}
-                                    totalGamesInSeason={ticketingSeasonPlan.games}
-                                    goalUnavailable={ticketingSeasonPlan.goalUnavailable}
-                                    goalLoading={corpVerticals.status === 'loading'}
-                                    booksPace={ticketingBooksPace}
-                                    goalAppliesToTotalView={ticketingGoalTotalViewOnly}
-                                    phaseGoals={closedCutoff && corpVerticals.status === 'ok'
-                                        ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.ticketing} tone="dark" /> : null}
-                                />
-                     </details>
-                )}
-
                     {/* Filter Bar */}
                     <FilterBar />
                     <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
