@@ -39,6 +39,7 @@ const getDealQuality = (delta: number, commercialValue: number) => {
 };
 
 interface SponsorshipDashboardProps {
+  season?: string;
   data: SponsorData[];
   onUploadCsv: (content: string) => void;
   dataSource: 'local' | 'cloud';
@@ -96,18 +97,18 @@ const formatCompactCurrency = (value: number) => {
 };
 
 export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({ 
-  data, 
+  data, season,
   onUploadCsv
 }) => {
   const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [selectedSeason, setSelectedSeason] = useState<string>('26/27');
+  const selectedSeason = season ?? '26/27';
   const corpVerticals = useCorpVerticals();
   const booksSeason = isSeason2627(selectedSeason);
   const sponsorshipBooks = booksSeason ? corpVertical(corpVerticals, 'Sponsorship') : null;
   // 2026/27: the goal comes only from the management books; null = unavailable.
   const seasonTarget = getSponsorshipSeasonTarget(selectedSeason, sponsorshipBooks?.goal_full_year ?? null);
-  const [showSeasonDropdown, setShowSeasonDropdown] = useState(false);
+
   const [excludeCorpTix, setExcludeCorpTix] = useState(true);
   const [excludeGameDay, setExcludeGameDay] = useState(true);
   const [excludeVB, setExcludeVB] = useState(true);
@@ -130,10 +131,6 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
     setSearchQuery('');
     setFilterRecType(null);
   };
-
-  const seasons = useMemo(() => {
-    return Array.from(new Set(['26/27', ...data.map(d => d.season)])).filter(Boolean).sort().reverse();
-  }, [data]);
 
   // Combine sponsors with their _CM variants
   const combinedData = useMemo(() => {
@@ -564,30 +561,7 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
             <option value="gameday">{t('GameDay')}</option>
           </select>
 
-          <div className="relative">
-            <button 
-              onClick={() => setShowSeasonDropdown(!showSeasonDropdown)}
-              className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-            >
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{t('Season')}: {selectedSeason}</span>
-              <ChevronDown size={16} className="text-gray-500 dark:text-gray-400" />
-            </button>
-            {showSeasonDropdown && (
-              <div className="absolute right-0 mt-1 w-40 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-20">
-                {seasons.map(s => (
-                  <button
-                    key={s}
-                    onClick={() => { setSelectedSeason(s); setShowSeasonDropdown(false); }}
-                    className={`w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800 first:rounded-t-lg last:rounded-b-lg ${
-                      selectedSeason === s ? 'bg-red-50 dark:bg-red-900/30 text-red-700 font-medium' : 'text-gray-700 dark:text-gray-200'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+
         </div>
       </div>
 
@@ -661,6 +635,7 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
         </div>
       )}
 
+      <details className="rounded-xl border dark:border-gray-700 p-3"><summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Season Target (Sponsorship + CSR)')} · {t('Details')}</summary>
       {/* Season Target Pacing Widget */}
       {(() => {
         const goalLoading = booksSeason && corpVerticals.status === 'loading';
@@ -764,6 +739,7 @@ export const SponsorshipDashboard: React.FC<SponsorshipDashboardProps> = ({
         );
       })()}
 
+      </details>
       {/* Sponsor Tiers & Deal Quality Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Sponsor Tiers */}

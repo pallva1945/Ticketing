@@ -16,11 +16,11 @@ test('dates consistently use Europe/Rome at day boundaries', () => {
   assert.equal(formatMerchDate('2026-10-04T22:30:00Z', 'en'), '05 Oct 2026');
 });
 
-test('XShop snapshot status appears only in sidebar Data Management, never above the analytics header', () => {
+test('XShop details and sync history stay out of revenue screens', () => {
   const app = fs.readFileSync('src/App.tsx', 'utf8');
   const view = fs.readFileSync('src/components/MerchandisingView.tsx', 'utf8');
-  assert.equal((app.match(/<MerchSnapshotNotice/g) || []).length, 1);
-  assert.match(app, /Data Management[\s\S]{0,500}<MerchSnapshotNotice compact/);
+  assert.doesNotMatch(app, /MerchSnapshotNotice|MerchRefreshHistory/);
+  assert.doesNotMatch(view, /XShopDataStatus|Last successful XShop sync|Latest order/);
   assert.doesNotMatch(view, /<MerchSnapshotNotice|toLocaleDateString\('it-IT'/);
   assert.match(view, /formatMerchDate\(dateStr, language\)/);
 });

@@ -19,7 +19,6 @@ import { processGameDayData } from '../utils/dataProcessor';
 import { getMerchSeason, isMerchSale, merchLineNetRevenue } from '../types/merchandising';
 import type { MerchOrder, MerchProduct, MerchCustomer, MerchandisingData, MerchFamily } from '../types/merchandising';
 import { formatMerchDate } from '../utils/merchandisingDate';
-import { XShopDataStatus } from './XShopDataStatus';
 import { readMerchandisingResponse } from '../utils/merchandisingResponse';
 import { buildMerchCustomers, merchCustomerKey, normalizeMerchEmail } from '../utils/merchandisingCustomers';
 import { MERCH_FAMILIES, buildMerchFamilyRevenue, productFamily, scopeMerchOrders } from '../utils/merchandisingFamilies';
@@ -51,8 +50,9 @@ const getPaymentMethod = (order: MerchOrder): string => {
 };
 
 export const MerchandisingView: React.FC<{
+  season?: string;
   onSnapshotChange?: (snapshot: MerchandisingData | null, error: string | null) => void;
-}> = ({ onSnapshotChange }) => {
+}> = ({ season, onSnapshotChange }) => {
   const { t, language } = useLanguage();
   const dateLocale = language === 'it' ? 'it-IT' : 'en-GB';
   const formatDate = useCallback((dateStr: string) => formatMerchDate(dateStr, language), [language]);
@@ -64,7 +64,8 @@ export const MerchandisingView: React.FC<{
   const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'inventory' | 'giveaways'>('overview');
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
   
-  const [selectedSeason, setSelectedSeason] = useState<string>('26/27');
+  const selectedSeason = season ?? '26/27';
+  useEffect(() => setSelectedMonth(null), [selectedSeason]);
   // Luis's product split from BigQuery: in 2026/27 only `merchandise` products count as Merchandising.
   const [productMap, setProductMap] = useState<XShopProductMap | null>(null);
   const [productMapError, setProductMapError] = useState(false);
@@ -217,15 +218,6 @@ export const MerchandisingView: React.FC<{
     window.addEventListener('merchandising-refresh', handleMerchRefresh);
     return () => window.removeEventListener('merchandising-refresh', handleMerchRefresh);
   }, [!!data]);
-
-  const availableSeasons = useMemo(() => {
-    if (!data) return ['26/27'];
-    const seasons = new Set<string>(['26/27']);
-    data.orders.forEach(order => {
-      seasons.add(getSeasonFromDate(order.processedAt));
-    });
-    return Array.from(seasons).sort().reverse();
-  }, [data]);
 
   // Season, month and VB filters only: the goal banner reads these, never the game-day view.
   const inPeriod = useCallback((all: MerchOrder[]) => {
@@ -851,22 +843,10 @@ export const MerchandisingView: React.FC<{
     <div className="space-y-6 pt-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-            <ShoppingBag size={28} className="text-orange-600" />
-            {t('Merchandising Analytics')}
-          </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {stats.totalOrders.toLocaleString()} {t('orders')} | {formatCurrency(stats.totalRevenue)} {t('revenue')}
-            <span className="ml-2">• XShop</span>
             {selectedMonth && <span className="ml-2 text-orange-600">• {t('Filtered')}: {selectedMonthLabel}</span>}
           </p>
-          <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-gray-500 dark:text-gray-400">
-            {data.sharedFeed && <span>BigQuery</span>}
-            <span>{language === 'it' ? 'Ultimo ordine' : 'Latest order'}: {formatMerchDate(data.latestOrderAt ?? '', language, true)}</span>
-            <span className={!data.syncedAt || Date.now() - Date.parse(data.syncedAt) > 86400000 ? 'font-medium text-amber-700 dark:text-amber-300' : ''}>
-              {language === 'it' ? 'Ultima sincronizzazione XShop' : 'Last successful XShop sync'}: {formatMerchDate(data.syncedAt ?? '', language, true)} (Europe/Rome)
-            </span>
-          </div>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {!arenaInGameDay && <button
@@ -913,15 +893,7 @@ export const MerchandisingView: React.FC<{
             <option value="all">{t('All Product Families')}</option>
             {MERCH_FAMILIES.map(family => <option key={family} value={family}>{t(family)}</option>)}
           </select>
-          <select
-            value={selectedSeason}
-            onChange={(e) => { setSelectedSeason(e.target.value); setSelectedMonth(null); }}
-            className="px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg text-sm bg-white dark:bg-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500"
-          >
-            {availableSeasons.map(season => (
-              <option key={season} value={season}>{t('Season')} {season}</option>
-            ))}
-          </select>
+
         </div>
       </div>
 
@@ -953,7 +925,6 @@ export const MerchandisingView: React.FC<{
         <span className="text-xs text-gray-600 dark:text-gray-400">{t('Figures use matching items only. Shipping, fees and the aggregate GameDay deduction are excluded.')}</span>
       </div>}
 
-      <XShopDataStatus shared={data.sharedFeed} counts={{orders:rawData!.sourceOrderCount,products:rawData!.products.length,accounts:rawData!.customers.reduce((n,c)=>n+(c.accounts?.length??0),0)}} />
 
       <div className="flex items-center gap-2 flex-wrap">
         {(['overview', 'products', 'orders', 'inventory', 'giveaways'] as const).map(tab => (
@@ -1040,6 +1011,7 @@ export const MerchandisingView: React.FC<{
               store={closedMerch.store} other={closedMerch.other} total={closedMerch.forBooks}
               earned={merchBooks.earned_to_date} goal={merchBooks.goal_full_year}/>}
 
+          {selectedFamily === 'all' && <details className="rounded-xl border dark:border-gray-700 p-3"><summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {gameDayView === 'all' ? 'Merchandising + arena' : gameDayView === 'gameday' ? t('Game days only') : t('Excluding game days')}</summary>
           {selectedFamily === 'all' && <div data-testid="merch-goal-banner" className="bg-gradient-to-r from-orange-500 to-red-600 rounded-xl px-5 py-3 shadow-lg text-white">
             <div className="flex flex-col lg:flex-row lg:items-center gap-x-5 gap-y-2">
               <div className="flex items-center gap-2 shrink-0">
@@ -1101,6 +1073,7 @@ export const MerchandisingView: React.FC<{
                 </p>}
             </div>
           </div>}
+          </details>}
           {mappedSeason && (costData ? <SalesCosts lines={salesLines} it={language==='it'}/> : costNotice)}
           {gameDayView === 'gameday' && <div data-testid="merch-gameday-table" className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Sales by home game')}</h3>

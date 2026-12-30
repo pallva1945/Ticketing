@@ -25,3 +25,8 @@ Approved comparison definitions:
 **Why:** The user approved these definitions specifically to make unequal match selections comparable and to distinguish calendar progress from opponent mix.
 
 **How to apply:** Keep selected fixture counts and identities visible, preserve scheduled historical fixtures with missing financial data rather than shifting week positions, and exclude future matches from played-YTD references. Display-season filters must not alter the reference or cutoff. Screen and PDF must use the same cohorts and metric definitions.
+Keep Revenue Center headers aligned across every section, including Executive Overview. Season Pacing and AI Advisor must share alignment, styling, logic and terminology; season selection, downloads and Data Management belong everywhere.
+**Why:** Luis explicitly requested consistency across all sections, not separate layouts per business area.
+**How to apply:** Adapt section-specific metrics and advisor topics, not the shared layout or metric names.
+Revenue Center sidebar: Tools and Reports together at the top, Data Management at the bottom left. Keep XShop status and technical details out of the interface.
+**Why:** Luis specifically corrected the placement; the data controls belonged at the bottom, not directly below reports.

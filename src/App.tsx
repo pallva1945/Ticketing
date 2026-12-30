@@ -1,3 +1,6 @@
+import { RevenueHeader, RevenueReports } from './components/RevenueHeader';
+import { booksReport, pastReport, type RevenuePage } from './utils/revenueCenter';
+import { getMerchSeason, isMerchSale } from './types/merchandising';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { LayoutDashboard, MessageSquare, Upload, Filter, X, Loader2, ArrowLeftRight, UserX, Cloud, Database, Settings, ExternalLink, ShieldAlert, Calendar, Briefcase, Ticket, ShoppingBag, Landmark, Flag, Activity, GraduationCap, Construction, PieChart, TrendingUp, ArrowRight, Menu, Clock, ToggleLeft, ToggleRight, Bell, Users, FileText, ChevronDown, Target, Shield, RefreshCw, Sun, Moon, LogOut, CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
 import { useTheme } from './contexts/ThemeContext';
@@ -30,8 +33,6 @@ import { getTicketingSeasonPlan } from './utils/ticketingTargets';
 import { getGameDaySeasonPlan, getGameDayRevenueForecast } from './utils/gameDayTargets';
 import { getSponsorshipSeasonTarget } from './utils/sponsorshipTargets';
 import type { MerchSnapshotStatus, MerchandisingData } from './types/merchandising';
-import { MerchSnapshotNotice } from './components/MerchSnapshotNotice';
-import { MerchRefreshHistory } from './components/MerchRefreshHistory';
 import { crmGameDate, getCRMSeason } from './utils/crmGames';
 import { MobileTicker, TickerItem } from './components/MobileTicker';
 import { BoardReportModal } from './components/BoardReportModal';
@@ -386,6 +387,7 @@ const RevenueHome = ({
     ];
     // With the books available, these cards show "Earned (books)" and pace it against goal_to_date.
     const verticalPerformance = baseVerticals.map(v => {
+        if (!useBooks && ['sg','bops','venue_ops','merchandising'].includes(v.id)) v = {...v, current:0, hasData:false};
         const goalUnavailable = v.target === null;
         const book = booksOk && v.booksName ? books(v.booksName) : null;
         if (!book) return { ...v, target: v.target ?? 0, fullYearGoal: v.target ?? 0, ifQualify: 0, goalUnavailable, books: null, inPlay: null };
@@ -571,28 +573,10 @@ const RevenueHome = ({
             {/* Top Bar: Title & Season Selector */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('Executive Overview')}</h1>
                     <p className="text-gray-500 dark:text-gray-400 text-sm">{t('Season')} {seasonFilter} • {gamesPlayed} {t('of')} {TOTAL_GAMES_SEASON} {t('games played')}{throughCaption && <span className="text-xs"> · {throughCaption}</span>}</p>
                     {isSeason26_27(seasonFilter) && activeFilters.leagues.includes('All') && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('Baseline: 15 LBA + 3 guaranteed BCL + 1 friendly')}</p>}
                 </div>
                 
-                <div className="flex items-center gap-3">
-                    <div className="relative">
-                        <select 
-                            value={seasonFilter}
-                            onChange={(e) => onSeasonChange(e.target.value)}
-                            className="appearance-none bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 py-2 pl-4 pr-10 rounded-lg text-sm font-bold focus:outline-none focus:ring-2 focus:ring-red-500 shadow-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                        >
-                            <option value="26-27">{t('Season')} 26-27</option>
-                            <option value="25-26">{t('Season')} 25-26</option>
-                            <option value="24-25">{t('Season')} 24-25</option>
-                            <option value="23-24">{t('Season')} 23-24</option>
-                        </select>
-                        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500 dark:text-gray-400">
-                            <ChevronDown size={16} />
-                        </div>
-                    </div>
-                </div>
             </div>
 
             {/* Active Filters Indicator */}
@@ -617,17 +601,9 @@ const RevenueHome = ({
                 </div>
             )}
 
-            {/* AI Executive Summary */}
-            <div className="hidden md:block relative bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 text-white shadow-xl overflow-hidden border border-slate-700">
-                <div className="absolute top-4 right-4 opacity-30">
-                    <AIAvatar size="sm" />
-                </div>
-                <div className="relative z-10">
-                    <div className="mb-4">
-                        <h3 className="font-bold text-sm mb-2 flex items-center gap-2 text-slate-300 uppercase tracking-wide">
-                            <MessageSquare size={16} /> {t('Strategic Assessment')}
-                        </h3>
-                        <p className="text-white/90 text-lg font-medium leading-relaxed">
+            <details className="rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+                <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Strategic Assessment')} · {t('Details')}</summary>
+                <p className="my-2 rounded-lg bg-slate-900 text-white p-4">
                             {seasonForecast.available ? (
                                 <>
                                     {t('Projected Revenue')}: <strong>{formatCompact(totalRevenueProjected)}</strong>
@@ -636,30 +612,12 @@ const RevenueHome = ({
                                     {ifQualifyTotal > 0 && <span data-testid="if-qualify-total" className="block text-sm text-slate-400">{formatQualify(ifQualifyTotal)}</span>}
                                 </>
                             ) : t('No revenue projection available.')}
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        <button onClick={() => onAiClick("Give me a full executive summary of our revenue performance. Where are we strong and where do we need to focus?")} className="bg-white/10 backdrop-blur-md text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-white/20 transition-colors border border-white/20">
-                            {t('Executive Summary')}
-                        </button>
-                        <button onClick={() => onAiClick("Which revenue vertical is most at risk of missing target? What specific actions should we take this week?")} className="bg-white/10 backdrop-blur-md text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-white/20 transition-colors border border-white/20">
-                            {t('Risk Assessment')}
-                        </button>
-                        <button onClick={() => onAiClick("What are the top 3 revenue opportunities we should prioritize right now to close the gap to target?")} className="bg-white/10 backdrop-blur-md text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-white/20 transition-colors border border-white/20">
-                            {t('Top Opportunities')}
-                        </button>
-                        <button onClick={() => onAiClick("Compare our year-over-year performance. Are we ahead or behind last season and why?")} className="bg-white/10 backdrop-blur-md text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-white/20 transition-colors border border-white/20">
-                            {t('YoY Comparison')}
-                        </button>
-                    </div>
-                </div>
-            </div>
-
+                </p>
             {/* MAIN PACE WIDGET (Stacked Bar) */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 border border-gray-200 dark:border-gray-700 shadow-sm relative overflow-hidden">
                 <div className="flex flex-wrap justify-between items-end gap-3 mb-4">
                     <div>
-                        <h2 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">{t('Season Pacing')}</h2>
+                        <h2 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">{t('Revenue Verticals')}</h2>
                         <div className="flex items-baseline gap-3">
                             <span className="text-4xl font-extrabold text-gray-900 dark:text-white">{formatCompact(totalRevenueYTD)}</span>
                             <span className="text-lg text-gray-400 dark:text-gray-500 font-medium">/ {formatCompact(totalTarget)}</span>
@@ -770,6 +728,7 @@ const RevenueHome = ({
                 </div>
             </div>
 
+            </details>
             {/* 7 VERTICAL SCORE CARDS */}
             <div>
                 <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-3">{t('Revenue Verticals')}</h3>
@@ -1300,7 +1259,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   // Navigation State - Defaults to HOME
   const [activeModule, setActiveModule] = useState<RevenueModule>(() => {
     const saved = localStorage.getItem('activeModule');
-    return (saved as RevenueModule) || 'home';
+    return saved && ['home','ticketing','gameday','sponsorship','merchandising','venue_ops','bops','sg'].includes(saved)
+      && (isAdmin || accessLevel==='full' || permissions.includes(saved)) ? saved as RevenueModule : 'home';
   });
   
   useEffect(() => {
@@ -1342,7 +1302,17 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [merchShippingByMonth, setMerchShippingByMonth] = useState<Record<string, number> | null>(null);
   const [merchSnapshot, setMerchSnapshot] = useState<{ lastUpdated: string; snapshotStatus: MerchSnapshotStatus } | null>(null);
   const [merchError, setMerchError] = useState<string | null>(null);
+  const [merchHistory,setMerchHistory] = useState<Record<string,number>>({});
   const handleMerchSnapshot = React.useCallback((snapshot: MerchandisingData | null, error: string | null) => {
+    if (snapshot) {
+      const sums:Record<string,number>={};
+      for (const order of snapshot.orders) {
+        if (!isMerchSale(order) || !Number.isFinite(Date.parse(order.processedAt))) continue;
+        const key = getMerchSeason(order.processedAt).replace('/','-');
+        sums[key]=(sums[key]??0)+order.totalPrice-(order.totalTax||0);
+      }
+      setMerchHistory(sums);
+    }
     if (snapshot?.snapshotStatus) {
       setMerchSnapshot({ lastUpdated: snapshot.lastUpdated, snapshotStatus: snapshot.snapshotStatus });
     }
@@ -1467,15 +1437,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       if (entry && (Date.now() - entry.timestamp) < (key === 'gameday-pos' ? 600000 : CACHE_MAX_AGE)) {
         return entry.data;
       }
-    } catch (e) { /* ignore */ }
-    return null;
-  };
-
-  const getLocalCacheAge = (): number | null => {
-    try {
-      const cache = JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY) || '{}');
-      const timestamps = Object.values(cache).map((e: any) => e.timestamp).filter(Boolean);
-      if (timestamps.length > 0) return Math.min(...timestamps);
     } catch (e) { /* ignore */ }
     return null;
   };
@@ -3023,7 +2984,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         </div>
         </div>
         <div className={`grid grid-cols-2 ${activeModule === 'ticketing' ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-4`}>
-        <div><MultiSelect label={t('Season')} options={seasons} selected={selectedSeasons} onChange={changeSelectedSeasons} /></div>
+        <div><MultiSelect label={language==='it'?'Più stagioni':'Multi-season'} options={seasons} selected={selectedSeasons} onChange={changeSelectedSeasons} /></div>
         <div><MultiSelect label={t('League')} options={leagues} selected={selectedLeagues} onChange={setSelectedLeagues} /></div>
         <div><MultiSelect label={t('Tier')} options={tiers} selected={selectedTiers} onChange={setSelectedTiers} /></div>
         <div><MultiSelect label={t('Opponent')} options={opponents} selected={selectedOpponents} onChange={setSelectedOpponents} /></div>
@@ -3037,6 +2998,65 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         </div>
     </div>
   );
+
+  const page:RevenuePage = activeModule==='crm'?'ticketing':activeModule;
+  const ledgerOnly = ['sg','venue_ops','bops'].includes(page);
+  const gamesPage = page==='ticketing'||page==='gameday';
+  const currentSeason = gamesPage && (selectedSeasons.length>1||selectedSeasons.includes('All'))
+    ? selectedSeasons.join(' + ') : selectedSeasons.find(s=>s!=='All')??'26-27';
+  const seasonChoices = Array.from(new Set(['26-27','25-26','24-25','23-24',...allSeasons,
+    ...gameDayData.map(g=>g.season),...sponsorData.map(s=>s.season?.replace('/','-')),
+    ...Object.keys(merchHistory)].filter(s=>/^\d\d-\d\d$/.test(s)))).sort().reverse();
+  if(!seasonChoices.includes(currentSeason)) seasonChoices.unshift(currentSeason);
+  const switchSeason=(season:string)=>{
+    clearFilters();changeSelectedSeasons([season]);setExecutiveAIContext('');
+  };
+  useEffect(()=>{
+    if(!gamesPage && (selectedSeasons.length!==1||selectedSeasons.includes('All'))) changeSelectedSeasons([currentSeason]);
+  },[page]);
+  const board=currentSeason!=='26-27'?undefined:page==='home'?()=>setShowMonthlyReport(true):page==='ticketing'?()=>setShowTicketingReport(true):
+    page==='gameday'?()=>setShowGameDayReport(true):page==='merchandising'?()=>setShowMerchReport(true):undefined;
+  const report=(()=>{
+    if(currentSeason==='26-27') return booksReport(page,corpVerticals,gameDayIncludeTicketing);
+    if(ledgerOnly) return null;
+    const historical=(name:string,actual:number,target:number|null)=>pastReport(currentSeason,name,[{name,actual,target,goal:target,projected:null}]);
+    if(page==='sponsorship') return sponsorshipStats.sponsorCount?historical('Sponsorship + CSR',sponsorshipStats.pureSponsorship,getSponsorshipSeasonTarget(currentSeason)):null;
+    if(page==='merchandising') return merchHistory[currentSeason]===undefined?null:historical('Merchandising',Math.max(0,merchHistory[currentSeason]-gameDayMerchRevenue),HISTORICAL_TARGET_MERCH);
+    if(page==='home') {
+      if(!executiveAIContext) return null;
+      const overview=JSON.parse(executiveAIContext);
+      if(overview.seasons?.[0]!==currentSeason) return null;
+      return pastReport(currentSeason,'Executive Overview',overview.streams.filter((v:{hasData:boolean})=>v.hasData).map((v:{id:string;actual:number;target:number;expectedToDate:number;projectedFinish:number})=>({
+        name:ALL_MODULES.find(m=>m.id===v.id)?.label??v.id,actual:v.actual,target:v.target,goal:v.expectedToDate,projected:v.projectedFinish,
+      })));
+    }
+    const plan=page==='ticketing'?ticketingSeasonPlan:gameDaySeasonPlan;
+    const played=page==='ticketing'?closedFigures.ticketingViewGames:closedFigures.gameDayGames;
+    if(!played) return null;
+    const actual=page==='ticketing'?closedFigures.ticketingViewRevenue:closedFigures.gameDayForPacing;
+    const target=plan.goalUnavailable || (page==='ticketing'&&ticketingGoalTotalViewOnly)?null:plan.target;
+    const goal=target && plan.games?target*played/plan.games:null;
+    return pastReport(currentSeason,page==='ticketing'?'Ticketing':'GameDay',[{name:page,actual,target,goal,
+      projected:goal===null?null:page==='ticketing'?actual*plan.games/played:gameDaySeasonPlan.projectedRevenue}]);
+  })();
+  const [reloadVersion,setReloadVersion]=useState(0);
+  const [refreshing,setRefreshing]=useState(false);
+  const sourceLabel=page==='venue_ops'?'BigQuery · Google Sheets':page==='merchandising'||page==='home'||ledgerOnly?'BigQuery':
+    dataSources[page]==='cloud'?'Firebase':dataSources[page]==='local'?'CSV':'BigQuery';
+  const lastSync=page==='sponsorship'?sponsorLastUpdated:lastUploadTimes[page];
+  async function refreshPage(){
+    setRefreshing(true);
+    try {
+      if(ledgerOnly){await refreshCorpVerticals();setReloadVersion(v=>v+1);}
+      else if(page==='merchandising'){
+        window.dispatchEvent(new CustomEvent('merchandising-refresh'));
+        await refreshCorpVerticals();
+      } else {
+        await syncAllFromBigQuery();
+        if(page==='home') {setReloadVersion(v=>v+1);await loadMerchRevenue();}
+      }
+    } finally {setRefreshing(false);}
+  }
 
   const tickerItems: TickerItem[] = useMemo(() => [
     { label: "TICKET", value: `€${(stats.totalRevenue/1000).toFixed(0)}k`, icon: Ticket, color: "text-red-400" },
@@ -3104,14 +3124,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
              </div>
           </div>
           <div className="hidden md:flex items-center gap-3">
-             <button 
-                onClick={() => setShowAIAdvisor(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-lg text-sm font-bold hover:from-indigo-500 hover:to-purple-500 transition-all shadow-lg hover:shadow-xl"
-             >
-                <MessageSquare size={16} />
-                {t('AI Advisor')}
-             </button>
-             <div className="h-6 w-px bg-gray-200 dark:bg-gray-700"></div>
              <button
                 onClick={toggleLanguage}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-bold transition-all border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 bg-white dark:bg-gray-900"
@@ -3187,7 +3199,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       <aside className={`bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 w-64 md:w-24 lg:w-64 flex-shrink-0 flex flex-col fixed left-0 top-16 bottom-0 z-40 overflow-y-auto transform transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
         
         {/* Module Specific Tools */}
-        <div className="p-4 flex-1">
+        <div className="p-4 md:px-2 lg:px-4">
             <div className="md:hidden mb-6 space-y-2 border-b border-gray-100 dark:border-gray-700 pb-4">
                 <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-2 mb-2">{t('Modules')}</p>
                 {MODULES.map((module) => (
@@ -3206,18 +3218,19 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 ))}
             </div>
 
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-300">{language==='it'?'Strumenti':'Tools'}</h2>
+            <button onClick={()=>{setShowAIAdvisor(true);setIsMobileMenuOpen(false);}} className="w-full flex flex-wrap gap-2 items-center rounded-lg p-2 mb-2 text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800">
+              <MessageSquare size={16}/>{t('AI Advisor')}
+            </button>
                     {activeModule === 'ticketing' && (
                         <div className="animate-in slide-in-from-left-2 duration-300 space-y-1">
-                            <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3 px-2">{t('Ticketing Tools')}</p>
                             <button onClick={() => { setActiveTab('dashboard'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'dashboard' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                                 <LayoutDashboard size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Overview')}</span>
                             </button>
                             <button onClick={() => { setActiveTab('comparison'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${activeTab === 'comparison' ? 'bg-red-50 text-red-700 font-bold border border-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800' : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                                 <ArrowLeftRight size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Comparison')}</span>
                             </button>
-                    <button onClick={() => { setShowTicketingReport(true); setIsMobileMenuOpen(false); }} disabled={data.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
-                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
-                    </button>
+
 
                     {(activeTab === 'dashboard' || activeTab === 'comparison') && (
                         <div className="mt-4 bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
@@ -3253,7 +3266,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
             {activeModule === 'gameday' && (
                 <div className="animate-in slide-in-from-left-2 duration-300 space-y-1">
-                    <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3 px-2">{t('GameDay Tools')}</p>
                     <button onClick={() => { setGameDayTab('dashboard'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'dashboard' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <LayoutDashboard size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Dashboard')}</span>
                     </button>
@@ -3266,9 +3278,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     <button title="Hospitality" onClick={() => { setGameDayTab('hospitality'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${gameDayTab === 'hospitality' ? 'bg-indigo-50 text-indigo-700 font-bold border-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-400 dark:border-indigo-800' : 'text-gray-600 border-transparent hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800'}`}>
                         <ConciergeBell size={18} /> <span className="inline md:hidden lg:inline text-sm">Hospitality</span>
                     </button>
-                    <button onClick={() => { setShowGameDayReport(true); setIsMobileMenuOpen(false); }} disabled={gameDayData.length === 0} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent transition-all mb-4 text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50">
-                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
-                    </button>
+
 
                     <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
                         <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">{t('View Configuration')}</p>
@@ -3283,150 +3293,26 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 </div>
             )}
 
-            {activeModule === 'merchandising' && (
-                <div className="animate-in slide-in-from-left-2 duration-300 space-y-1">
-                    <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3 px-2">{t('Merchandising Tools')}</p>
-                    <button onClick={() => { setShowMerchReport(true); setIsMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-transparent transition-all mb-4 text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800">
-                        <FileText size={18} /> <span className="inline md:hidden lg:inline text-sm">{t('Download report')}</span>
-                    </button>
-                </div>
-            )}
-
-            {activeModule === 'home' && (
-                <div className="space-y-4 animate-in slide-in-from-left-2 duration-300">
-                    <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg text-center border border-gray-100 dark:border-gray-700">
-                        <PieChart size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{t('Global Overview Mode')}</p>
-                    </div>
-
-                    <button onClick={() => { setShowMonthlyReport(true); setIsMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-red-600 text-white font-medium shadow-sm hover:bg-red-700 transition-all">
-                        <FileText size={16} /> <span className="inline md:hidden lg:inline text-sm">{t('Monthly board report')}</span>
-                    </button>
-                    
-                </div>
-            )}
         </div>
 
-        {/* Data Source Controls - Context Aware */}
-        {activeModule !== 'venue_ops' && activeModule !== 'sg' && activeModule !== 'bops' && (
-        <div className="p-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50">
-           <div className="flex items-center gap-2 mb-4 text-xs font-semibold uppercase text-gray-400 dark:text-gray-500">
-              <Database size={14} />
-              <span>{t('Data Management')}</span>
-           </div>
-           {(activeModule === 'merchandising' || activeModule === 'home') && <div className="mb-3">
-             <MerchSnapshotNotice compact lastUpdated={merchSnapshot?.lastUpdated} status={merchSnapshot?.snapshotStatus} error={merchError} />
-             {(isAdmin || accessLevel === 'full' || permissions.includes('merchandising')) && <MerchRefreshHistory />}
-           </div>}
-           
-           <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
-           <input type="file" ref={crmFileInputRef} onChange={handleCRMFileUpload} accept=".csv" className="hidden" />
-           
-           {!isFirebaseConfigured ? (
-             <button onClick={() => setShowSetupModal(true)} className="w-full mb-3 flex items-center justify-center gap-2 py-2 px-4 text-xs font-medium text-white bg-red-600 hover:bg-red-700 border border-transparent rounded-lg transition-colors shadow-sm animate-pulse">
-                {t('Connect Database')}
-             </button>
-           ) : (
-             <div className="space-y-2 mb-4">
-                 {activeModule === 'merchandising' ? (
-                     <>
-                        <div className="text-[10px] text-gray-500 dark:text-gray-400 mb-1 px-1 flex items-center gap-1">
-                            {t('Current Source')}: 
-                            <strong className="flex items-center gap-1 text-orange-600 dark:text-orange-400">
-                                <ShoppingBag size={10} />
-                                XSHOP
-                            </strong>
-                        </div>
-                        <button
-                          disabled={merchSnapshot?.snapshotStatus?.refreshing}
-                          onClick={() => {
-                            const event = new CustomEvent('merchandising-refresh');
-                            window.dispatchEvent(event);
-                          }}
-                          className="w-full mt-2 flex items-center justify-center gap-2 py-2 px-4 text-xs font-medium text-orange-700 bg-white border border-orange-300 rounded-lg hover:bg-orange-50 transition-colors dark:text-orange-400 dark:bg-gray-800 dark:border-orange-700 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-wait"
-                        >
-                          <RefreshCw size={14} className={merchSnapshot?.snapshotStatus?.refreshing ? 'animate-spin' : ''} />
-                          {t('Refresh XShop Data')}
-                        </button>
-                     </>
-                 ) : activeModule !== 'home' ? (
-                     <>
-                        <div className="text-[10px] text-gray-500 dark:text-gray-400 mb-1 px-1 flex items-center gap-1">
-                            {t('Current Source')}: 
-                            <strong className={`flex items-center gap-1 text-blue-600 dark:text-blue-400`}>
-                                <Database size={10} />
-                                BIGQUERY
-                            </strong>
-                        </div>
-                        {(() => {
-                          const cacheAge = getLocalCacheAge();
-                          if (cacheAge) {
-                            const ageMs = Date.now() - cacheAge;
-                            const ageHrs = Math.floor(ageMs / (1000 * 60 * 60));
-                            const ageMins = Math.floor((ageMs % (1000 * 60 * 60)) / (1000 * 60));
-                            const ageStr = ageHrs > 0 ? `${ageHrs}h ${ageMins}m ago` : `${ageMins}m ago`;
-                            return (
-                              <div className="text-center py-2 px-3 text-[10px] text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-lg dark:text-emerald-400 dark:bg-emerald-900/30 dark:border-emerald-800">
-                                <Clock size={10} className="inline mr-1" />
-                                {t('Cached')} · {ageStr}
-                              </div>
-                            );
-                          }
-                          return (
-                            <div className="text-center py-2 px-3 text-[10px] text-blue-600 bg-blue-50 border border-blue-200 rounded-lg dark:text-blue-400 dark:bg-blue-900/30 dark:border-blue-800">
-                              {t('Auto-synced from BigQuery')}
-                            </div>
-                          );
-                        })()}
-                        <button
-                          onClick={syncAllFromBigQuery}
-                          disabled={isSyncingAll}
-                          className="w-full mt-2 flex items-center justify-center gap-2 py-2 px-4 text-xs font-medium text-blue-700 bg-white border border-blue-300 rounded-lg hover:bg-blue-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed dark:text-blue-400 dark:bg-gray-800 dark:border-blue-700 dark:hover:bg-gray-700"
-                        >
-                          <RefreshCw size={14} className={isSyncingAll ? 'animate-spin' : ''} />
-                          {isSyncingAll ? t('Syncing...') : t('Sync All Data')}
-                        </button>
-                     </>
-                 ) : (
-                     <div className="text-center p-2 bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-                         <p className="text-[10px] text-gray-400 dark:text-gray-500">{t('Select a specific vertical to manage its data.')}</p>
-                     </div>
-                 )}
-             </div>
-           )}
-           
-           {!isLoadingData && activeModule !== 'home' && activeModule !== 'merchandising' && (
-             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-3">
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold uppercase mb-1">{t('Data Source Info')}</p>
-                <div className="flex flex-col">
-                    {lastGame ? (
-                        <>
-                            <div className="flex items-center gap-1 text-blue-600 dark:text-blue-400 mb-0.5">
-                                <Calendar size={10} />
-                                <span className="text-[10px] font-bold uppercase">{t('Latest Game')}</span>
-                            </div>
-                            <span className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">{lastGame.opponent}</span>
-                            <span className="text-[10px] text-gray-500 dark:text-gray-400">{lastGame.season} • {lastGame.date}</span>
-                            {lastUploadTimes[activeModule === 'gameday' ? 'gameday' : 'ticketing'] && (
-                                <div className="mt-2 pt-2 border-t border-gray-100 dark:border-gray-700">
-                                    <div className="flex items-center gap-1 text-green-600 dark:text-green-400 mb-0.5">
-                                        <Clock size={10} />
-                                        <span className="text-[10px] font-bold uppercase">{t('Last Synced')}</span>
-                                    </div>
-                                    <span className="text-[10px] text-gray-500 dark:text-gray-400">
-                                        {new Date(lastUploadTimes[activeModule === 'gameday' ? 'gameday' : 'ticketing']!).toLocaleDateString()} at {new Date(lastUploadTimes[activeModule === 'gameday' ? 'gameday' : 'ticketing']!).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                                    </span>
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <span className="text-[10px] text-gray-400 dark:text-gray-500">{t('No data loaded')}</span>
-                    )}
-                </div>
-             </div>
-           )}
+        <RevenueReports page={page} season={currentSeason} report={report} board={board} close={()=>setIsMobileMenuOpen(false)}/>
+
+        <div className="mt-auto p-4 md:px-2 lg:px-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50 flex flex-col gap-3 text-xs text-gray-600 dark:text-gray-300 break-words">
+          <h2 className="flex flex-wrap gap-2 font-semibold uppercase tracking-wider"><Database size={14}/>{t('Data Management')}</h2>
+          <dl className="space-y-2 break-words">
+            <div><dt className="text-gray-500">{t('Current Source')}</dt><dd className="font-semibold">{sourceLabel}</dd></div>
+            <div><dt className="text-gray-500">{language==='it'?'Ultima lettura contabilità':'Books last read'}</dt><dd>{corpVerticals.status==='ok'?new Date(corpVerticals.data.updatedAt).toLocaleString(language,{timeZone:'Europe/Rome'}):'—'}</dd></div>
+            {lastSync && <div><dt>{t('Last Synced')}</dt><dd>{lastSync}</dd></div>}
+          </dl>
+          <button disabled={refreshing || isSyncingAll || (page==='merchandising' && merchSnapshot?.snapshotStatus?.refreshing)} onClick={refreshPage}
+            className="flex flex-wrap items-center justify-center gap-2 w-full bg-white dark:bg-gray-900 border dark:border-gray-700 rounded-lg p-2 font-semibold hover:border-red-500 disabled:opacity-50">
+            <RefreshCw size={14} className={refreshing || isSyncingAll?'animate-spin':''}/>{refreshing||isSyncingAll?t('Syncing...'):language==='it'?'Aggiorna dati':'Refresh data'}
+          </button>
+          {corpVerticals.status==='error' && <p role="alert">{t('Goal unavailable: the management books could not be read.')}</p>}
+          {!isFirebaseConfigured && !ledgerOnly && <button onClick={()=>setShowSetupModal(true)}>{t('Connect Database')}</button>}
+          <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
+          <input type="file" ref={crmFileInputRef} onChange={handleCRMFileUpload} accept=".csv" className="hidden" />
         </div>
-        )}
       </aside>
 
       {/* Overlay for mobile sidebar */}
@@ -3441,6 +3327,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
         
         <div className="p-6 max-w-7xl mx-auto min-h-[calc(100vh-64px)]">
           
+          <RevenueHeader page={page} label={MODULES.find(m=>m.id===page)?.label??''} season={currentSeason}
+            options={seasonChoices} change={switchSeason} report={report} ask={openAIWithPrompt}
+            loading={currentSeason==='26-27'?corpVerticals.status==='loading':isLoadingData}/>
           {/* --- CONTENT AREA SWITCHER --- */}
           {!isLoadingData && (() => {
             // Live data unavailable: the loaders fell back to Firebase ('cloud') or the bundled CSV ('local').
@@ -3455,10 +3344,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             ));
           })()}
           
-          {activeModule === 'home' ? (<>
+          {ledgerOnly && currentSeason!=='26-27' ? <p className="p-5 text-sm text-gray-500">{language==='it'?'I dati contabili di questa sezione sono disponibili solo per il 26/27.':'This section has books data for 26/27 only.'}</p> : activeModule === 'home' ? (<>
               <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
               {filteredGames.length === 0 && <p className="mb-4 rounded-xl border border-gray-200 p-4 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300">{t('No games played yet for these filters. Game-based averages and projections are unavailable.')}</p>}
-              <RevenueHome 
+              <RevenueHome key={reloadVersion}
                 modules={MODULES} 
                 ticketingRevenue={closedFigures.ticketingRevenue}
                 gameDayTicketing={closedFigures.gameDayTicketing}
@@ -3498,32 +3387,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                   <GameDayComparisonView data={gameDayData} ticketingData={data} includeTicketing={gameDayIncludeTicketing} isLoading={isLoadingData} />
                 ) : (<>
                 {!isLoadingData && (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-                        <div className="hidden md:block lg:col-span-2 relative bg-gradient-to-br from-indigo-800 to-slate-900 rounded-xl p-6 text-white shadow-lg overflow-hidden border border-indigo-700">
-                            <div className="relative z-10">
-                                <h3 className="font-bold text-sm mb-3 flex items-center gap-2 text-indigo-200 uppercase tracking-wide">
-                                  <MessageSquare size={16} /> {t('Ask AI Advisor')}
-                                </h3>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <button onClick={() => openAIWithPrompt("Which GameDay revenue streams are underperforming? Identify the biggest opportunities to increase spend per head.")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                    {t('Spend per head optimization opportunities')}
-                                  </button>
-                                  <button onClick={() => openAIWithPrompt("Analyze merchandising revenue by opponent. Which matchups drive the highest merch sales and why?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                    {t('Merch sales by opponent analysis')}
-                                  </button>
-                                  <button onClick={() => openAIWithPrompt("Compare F&B revenue across all games. Which games had low F&B performance and what factors might explain it?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                    {t('F&B performance breakdown')}
-                                  </button>
-                                  <button onClick={() => openAIWithPrompt("Are we on pace to hit the GameDay budget targets? What's the revenue gap and how can we close it?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                    {t('GameDay pacing and gap analysis')}
-                                  </button>
-                                </div>
-                            </div>
-                            <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-indigo-600/20 rounded-full blur-3xl"></div>
-                        </div>
-
-                        <div className="lg:col-span-1 h-full">
-                            <PacingWidget 
+                    <details className="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+                         <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {t('Data Filters')}</summary>
+                         <PacingWidget
                                 currentRevenue={closedFigures.gameDayForPacing} 
                                 gamesPlayed={paceGames(closedFigures.gameDayGames)} 
                                 cutoffLabel={cutoffLabel}
@@ -3538,8 +3404,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                 phaseGoals={closedCutoff && corpVerticals.status === 'ok'
                                     ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.gameday} tone="dark" /> : null}
                             />
-                        </div>
-                    </div>
+                     </details>
                 )}
                 
                 <FilterBar />
@@ -3558,33 +3423,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                     <div className="pt-6">
                     {/* DIRECTOR'S NOTE */}
                     {!isLoadingData && (
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-                            <div className="hidden md:block lg:col-span-2 relative bg-gradient-to-br from-red-700 to-slate-900 rounded-xl p-6 text-white shadow-lg overflow-hidden border border-red-900">
-                                <div className="relative z-10">
-                                    <h3 className="font-bold text-sm mb-3 flex items-center gap-2 text-red-200 uppercase tracking-wide">
-                                      <MessageSquare size={16} /> {t('Ask AI Advisor')}
-                                    </h3>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      <button onClick={() => openAIWithPrompt("Which zones have occupancy below 70%? What pricing or promo strategy should we use to fill them?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                        {t('Low occupancy zones strategy')}
-                                      </button>
-                                      <button onClick={() => openAIWithPrompt("Analyze our giveaway and protocol tickets. What's the opportunity cost and are we over-comping any zones?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                        {t('Giveaway opportunity cost analysis')}
-                                      </button>
-                                      <button onClick={() => openAIWithPrompt("Which premium zones (Parterre, Courtside) have yield upside? Should we raise prices for high-demand games?")} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                        {t('Premium zone yield opportunities')}
-                                      </button>
-                                      <button onClick={() => openAIWithPrompt(`Are we on pace to hit the €${ticketingSeasonPlan.target.toLocaleString('en-GB')} ticketing target across ${ticketingSeasonPlan.games} games for the selected seasons and competitions? Break down the gap by zone and sell type.`)} className="text-left bg-white/10 hover:bg-white/20 backdrop-blur px-4 py-3 rounded-lg text-sm transition-all border border-white/10 hover:border-white/30">
-                                        {t('Ticketing pacing by zone')}
-                                      </button>
-                                    </div>
-                                </div>
-                                <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-red-600/20 rounded-full blur-3xl"></div>
-                            </div>
-
-                            <div className="lg:col-span-1 h-full">
-                                {/* PACING WIDGET */}
-                                <PacingWidget 
+                        <details className="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
+                         <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {t('Data Filters')}</summary>
+                         <PacingWidget
                                     currentRevenue={closedFigures.ticketingViewRevenue} 
                                     gamesPlayed={paceGames(closedFigures.ticketingViewGames)} 
                                     cutoffLabel={cutoffLabel}
@@ -3599,9 +3440,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                                     phaseGoals={closedCutoff && corpVerticals.status === 'ok'
                                         ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.ticketing} tone="dark" /> : null}
                                 />
-                            </div>
-                        </div>
-                    )}
+                     </details>
+                )}
 
                     {/* Filter Bar */}
                     <FilterBar />
@@ -3880,7 +3720,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             </>
           ) : activeModule === 'sponsorship' ? (
               <div className="pt-6">
-                <SponsorshipDashboard 
+                <SponsorshipDashboard key={currentSeason} season={currentSeason.replace('-','/')}
                   data={sponsorData}
                   onUploadCsv={async (content: string) => {
                     const newData = processSponsorData(content);
@@ -3896,13 +3736,13 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 />
               </div>
           ) : activeModule === 'merchandising' ? (
-              <MerchandisingView onSnapshotChange={handleMerchSnapshot} />
+              <MerchandisingView season={currentSeason.replace('-','/')} onSnapshotChange={handleMerchSnapshot} />
           ) : activeModule === 'venue_ops' ? (
-              <VenueOpsDashboard />
+              <VenueOpsDashboard key={reloadVersion} />
           ) : activeModule === 'bops' ? (
-              <BOpsDashboard />
+              <BOpsDashboard key={reloadVersion} />
           ) : activeModule === 'sg' ? (
-              <VareseBasketballDashboard />
+              <VareseBasketballDashboard key={reloadVersion} />
           ) : (
               <PlaceholderView 
                 moduleName={MODULES.find(m => m.id === activeModule)?.label || 'Module'} 
@@ -3924,8 +3764,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                   <MessageSquare size={20} className="text-white" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-white">{t('AI Strategy Advisor')}</h2>
-                  <p className="text-xs text-white/70">{t('Powered by comprehensive business intelligence')}</p>
+                  <h2 className="text-lg font-bold text-white">{t('AI Advisor')}</h2>
+                  <p className="text-xs text-white/70">{MODULES.find(m=>m.id===page)?.label} · {currentSeason}</p>
                 </div>
               </div>
               <button 
@@ -3937,7 +3777,9 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
             </div>
             <div className="flex-1 overflow-hidden">
               <ChatInterface 
-                contextData={aiContext} 
+                contextData={JSON.stringify({seasonReport:report,section:page,season:currentSeason,
+                  detail:['ticketing','gameday','home'].includes(page)?aiContext:undefined,
+                  signedSponsorship:page==='sponsorship'?sponsorshipStats.pureSponsorship:undefined})}
                 initialPrompt={aiInitialPrompt}
                 onPromptConsumed={() => setAiInitialPrompt(undefined)}
                 userEmail={userEmail || undefined}

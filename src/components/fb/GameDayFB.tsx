@@ -128,10 +128,6 @@ export function FBAnalysis({ data }: { data: FBData }) {
         [l('Season total', 'Totale stagione'), current.sales, current.rent, current.share, current.revenue].map(v => <strong>{typeof v === 'string' ? v : money(v)}</strong>),
       ]}/>
     </Panel>
-    <div className={`${card} p-4 flex flex-wrap items-center gap-2 text-sm`}>
-      <strong>{l('XShop data status', 'Stato dati XShop')}</strong>
-      <span className={muted}>{data.fbConnected ? l('F&B store configured', 'Negozio F&B configurato') : l('F&B store not connected yet', 'Negozio F&B non ancora collegato')}</span>
-    </div>
     <XShop rows={data.xshop.filter(r => r.Season === season && r.Liga === league)}/>
   </>;
 }

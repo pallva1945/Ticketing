@@ -1,3 +1,4 @@
+import { loadFinanceLedger } from './financeLedgerStore';
 import { readOtherMerch } from './merchBooks';
 import { merchByPeriod } from '../src/utils/merchBooks';
 import { authenticateUser } from './adminRoutes';
@@ -35,7 +36,11 @@ export function registerCorpVerticalsRoutes(
   refresher?.onRefreshed(clear);
   app.get('/api/corp/verticals', async (req, res) => {
     try {
-      if (req.query.refresh === '1' || req.query.refresh === 'true') clear();
+      if (req.query.refresh === '1' || req.query.refresh === 'true') {
+        clear();
+        // Refresh the linked revenue breakdowns as well as the targets.
+        if (session(req)?.email) loadFinanceLedger.clear();
+      }
       const [{ data: rows, updatedAt }, phases, arenaRows] = await Promise.all([
         cache.load(),
         phaseCache.load().then(({ data }) => summarisePhaseGoals(data)).catch((error: any) => {

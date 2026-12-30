@@ -202,37 +202,8 @@ export const VenueOpsDashboard: React.FC = () => {
           {corpVerticals.status === 'loading' ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}
         </div>
       )}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{t('Venue Operations')}</h1>
-          <p className={`text-sm mt-1 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>{language==='it'?'Stagione':'Season'} 26/27</p>
-        </div>
-      </div>
       {financeError && <p role="alert" className="rounded-lg p-3 bg-amber-50 text-amber-900">{language==='it'?'Ricavi non disponibili.':'Revenue unavailable.'} {sheetData && (language==='it'?'Ultimi dati disponibili.':'Showing last available figures.')}</p>}
       {hasLiveData && <>
-          <div className="bg-gradient-to-r from-slate-800 to-slate-900 rounded-xl p-6 text-white">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{t('YTD Revenue')} · {language==='it'?'Contabilità':'Books'}</p>
-                <p className="text-3xl font-bold">{formatCurrency(ytd)}</p>
-                <p className="text-xs text-gray-400 mt-1">{t('Through')} {SEASON_MONTHS[lastActiveMonth] || '—'} · {lastActiveMonth + 1}/12 {t('months')}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{t('Season Budget')}</p>
-                <p className="text-3xl font-bold text-gray-300">{goalUnavailable ? '—' : formatCurrency(seasonBudget)}</p>
-                <div className="w-full bg-gray-700 h-2 rounded-full mt-3 overflow-hidden">
-                  <div className="h-full bg-green-500 rounded-full" style={{ width: `${Math.min(pctOfBudget, 100).toFixed(1)}%` }}></div>
-                </div>
-                <p className="text-[10px] text-gray-300 mt-1">{goalUnavailable?'—':`${pctOfBudget.toFixed(1)}%`} {t('of target')}</p>
-                {goalToDateLine}
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">{language==='it'?'Media mensile':'Monthly average'}</p>
-                <p className="text-3xl font-bold">{formatCurrency(ytd/periods.length)}</p>
-              </div>
-            </div>
-          </div>
-
           <div className={cardClass}>
             <h3 className={`text-sm font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>{t('Monthly Revenue Breakdown')} · {language==='it'?'Contabilità':'Books'}</h3>
             <div className="overflow-x-auto -mx-5 px-5">

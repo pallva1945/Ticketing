@@ -396,7 +396,7 @@ export const BOpsDashboard: React.FC = () => {
         </div>
       </div>
 
-      {pace && <BOpsPaceCard pace={pace} closedThrough={cutoff?.closedThrough ?? null} />}
+      {pace && <details><summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">BOps · {t('Details')}</summary><BOpsPaceCard pace={pace} closedThrough={cutoff?.closedThrough ?? null} /></details>}
 
       <div className={cardClass}>
         <h3 className={`text-sm font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>{t('Monthly Revenue Breakdown')}</h3>

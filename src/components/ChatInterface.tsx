@@ -109,11 +109,11 @@ export const AIAvatar: React.FC<{ size?: 'sm' | 'md' | 'lg' }> = ({ size = 'md' 
 };
 
 export const ChatInterface: React.FC<ChatInterfaceProps> = ({ contextData, initialPrompt, onPromptConsumed, userEmail }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'model',
-      text: t('Greetings. I am your AI Consultant. I have analyzed the current ticket sales and zone efficiency. How can we optimize yield for the next match?'),
+      text: language==='it' ? 'Cosa vuoi approfondire per questa stagione?' : 'What would you like to explore for this season?',
       timestamp: new Date()
     }
   ]);
@@ -218,7 +218,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ contextData, initi
         
         <div className="relative z-10">
           <h3 className="font-bold text-base tracking-wide flex items-center gap-2">
-            {t('AI Consultant')}
+            {t('AI Advisor')}
             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/20 border border-white/20 text-white uppercase tracking-wider">
               {t('Live')}
             </span>
@@ -249,7 +249,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ contextData, initi
               {msg.role === 'model' && (
                 <div className="flex items-center gap-2 mb-2 pb-2 border-b border-gray-50 dark:border-gray-800">
                    <Brain size={14} className="text-red-600" />
-                   <span className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">{t('Consultant')}</span>
+                   <span className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">{t('AI Advisor')}</span>
                 </div>
               )}
               {msg.role === 'user' && (
@@ -286,7 +286,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ contextData, initi
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={t('Ask for strategic advice, revenue projections, or ticket pricing adjustment...')}
+            placeholder={language==='it'?'Chiedi informazioni su ricavi, obiettivi o rischi…':'Ask about revenue, targets or risks…'}
             className="w-full resize-none rounded-xl border border-gray-200 dark:border-gray-700 pl-4 pr-12 py-3 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 text-sm min-h-[50px] max-h-[120px] bg-gray-50 dark:bg-gray-800 dark:text-white focus:bg-white dark:focus:bg-gray-900 transition-all"
             rows={1}
           />
