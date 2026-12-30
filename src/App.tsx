@@ -1,3 +1,4 @@
+import VerticalReportDialog from './components/VerticalReportDialog';
 import { RevenueHeader, RevenueReports } from './components/RevenueHeader';
 import { booksReport, pastReport, type RevenuePage } from './utils/revenueCenter';
 import { getMerchSeason, isMerchSale } from './types/merchandising';
@@ -1287,6 +1288,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   // Data State
   const [rawTicketing, setData] = useState<GameData[]>([]);
   const { data, failed: capacityFailed, loading: capacityLoading } = useSeatCapacity(rawTicketing);
+  const [configureReport,setConfigureReport]=useState(false);
   const [showTicketingReport, setShowTicketingReport] = useState(false);
   const [showGameDayReport, setShowGameDayReport] = useState(false);
   const [showMonthlyReport, setShowMonthlyReport] = useState(false);
@@ -1302,16 +1304,23 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   const [merchShippingByMonth, setMerchShippingByMonth] = useState<Record<string, number> | null>(null);
   const [merchSnapshot, setMerchSnapshot] = useState<{ lastUpdated: string; snapshotStatus: MerchSnapshotStatus } | null>(null);
   const [merchError, setMerchError] = useState<string | null>(null);
+  const [storeMonths,setStoreMonths]=useState<Record<string,{net:number;orders:number}>>({});
   const [merchHistory,setMerchHistory] = useState<Record<string,number>>({});
   const handleMerchSnapshot = React.useCallback((snapshot: MerchandisingData | null, error: string | null) => {
     if (snapshot) {
       const sums:Record<string,number>={};
+      const monthly:Record<string,{net:number;orders:number}>={};
       for (const order of snapshot.orders) {
         if (!isMerchSale(order) || !Number.isFinite(Date.parse(order.processedAt))) continue;
         const key = getMerchSeason(order.processedAt).replace('/','-');
         sums[key]=(sums[key]??0)+order.totalPrice-(order.totalTax||0);
+        const period=periodOf(order.processedAt);
+        if(period){
+          const month=monthly[period]??={net:0,orders:0};
+          month.orders++;month.net+=order.totalPrice-(order.totalTax||0);
+        }
       }
-      setMerchHistory(sums);
+      setMerchHistory(sums);setStoreMonths(monthly);
     }
     if (snapshot?.snapshotStatus) {
       setMerchSnapshot({ lastUpdated: snapshot.lastUpdated, snapshotStatus: snapshot.snapshotStatus });
@@ -3014,7 +3023,8 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
   useEffect(()=>{
     if(!gamesPage && (selectedSeasons.length!==1||selectedSeasons.includes('All'))) changeSelectedSeasons([currentSeason]);
   },[page]);
-  const board=currentSeason!=='26-27'?undefined:page==='home'?()=>setShowMonthlyReport(true):page==='ticketing'?()=>setShowTicketingReport(true):
+  const board=page==='home' && currentSeason==='26-27'?()=>setShowMonthlyReport(true):undefined;
+  const detailReport=currentSeason!=='26-27'?undefined:page==='ticketing'?()=>setShowTicketingReport(true):
     page==='gameday'?()=>setShowGameDayReport(true):page==='merchandising'?()=>setShowMerchReport(true):undefined;
   const report=(()=>{
     if(currentSeason==='26-27') return booksReport(page,corpVerticals,gameDayIncludeTicketing);
@@ -3189,7 +3199,10 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
       {showMerchReport && (
         <MerchReportDialog gameDays={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowMerchReport(false)} />
       )}
-      {showMonthlyReport && <MonthlyBoardReportDialog onClose={() => setShowMonthlyReport(false)} />}
+      {configureReport && report && <VerticalReportDialog page={page} report={report} close={()=>setConfigureReport(false)} detail={detailReport}
+        inputs={{games:playedTicketingData,gameDays:playedFixtures(gameDayData,performanceDay),sponsors:sponsorData,
+          store:storeMonths,books:corpVerticals.status==='ok'?corpVerticals.data.rows:[]}}/>}
+      {page==='home' && showMonthlyReport && <MonthlyBoardReportDialog onClose={() => setShowMonthlyReport(false)} />}
       {showGameDayReport && (
         <GameDayReportDialog games={gameDayData} asOf={performanceDay} corpVerticals={corpVerticals} onClose={() => setShowGameDayReport(false)} />
       )}
@@ -3295,7 +3308,7 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
 
         </div>
 
-        <RevenueReports page={page} season={currentSeason} report={report} board={board} close={()=>setIsMobileMenuOpen(false)}/>
+        <RevenueReports configure={()=>setConfigureReport(true)} page={page} season={currentSeason} report={report} board={board} close={()=>setIsMobileMenuOpen(false)}/>
 
         <div className="mt-auto p-4 md:px-2 lg:px-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50 flex flex-col gap-3 text-xs text-gray-600 dark:text-gray-300 break-words">
           <h2 className="flex flex-wrap gap-2 font-semibold uppercase tracking-wider"><Database size={14}/>{t('Data Management')}</h2>

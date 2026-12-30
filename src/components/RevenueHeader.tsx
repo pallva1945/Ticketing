@@ -2,7 +2,7 @@ import React from 'react';
 import {Download,FileText,MessageSquare,ArrowUpRight,Target} from 'lucide-react';
 import {useLanguage} from '../contexts/LanguageContext';
 import {formatCutoffMonth} from '../utils/corpVerticals';
-import {revenueCsv,type SeasonReport,type RevenuePage} from '../utils/revenueCenter';
+import {type SeasonReport,type RevenuePage} from '../utils/revenueCenter';
 
 const topics:Record<RevenuePage,[string,string]>={
   home:['the biggest drivers across verticals','le aree che incidono di più sul risultato'],
@@ -65,23 +65,18 @@ export function RevenueHeader({page,label,season,options,change,report,ask,loadi
   </section>;
 }
 
-export function RevenueReports({page,season,report,board,close}:{
-  page:RevenuePage; season:string; report:SeasonReport|null; board?:()=>void; close:()=>void;
+export function RevenueReports({page,season,report,board,close,configure}:{
+  page:RevenuePage; season:string; report:SeasonReport|null; board?:()=>void; close:()=>void; configure:()=>void;
 }){
   const {t,language}=useLanguage();
   const it=language==='it';
-  function download(){
-    if(!report) return;
-    const url=URL.createObjectURL(new Blob([revenueCsv(report,it)],{type:'text/csv;charset=utf-8'}));
-    const a=document.createElement('a');a.href=url;a.download=`${page}-${season}.csv`;a.click();close();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }
   const action='w-full flex flex-wrap items-center gap-2 p-2 rounded-lg text-xs font-semibold';
   return <section className="p-4 md:px-2 lg:px-4 space-y-2 border-t border-gray-100 dark:border-gray-800 text-gray-600 dark:text-gray-300">
     <h2 className="text-xs font-semibold uppercase tracking-wider">Report{it?'':'s'}</h2>
-    <button onClick={download} disabled={!report} className={`${action} bg-red-600 hover:bg-red-700 text-white disabled:opacity-50`}>
-      <Download size={16}/>{t('Download report')} · CSV
+    <button onClick={()=>{close();configure();}} disabled={!report} className={`${action} bg-red-600 hover:bg-red-700 text-white disabled:opacity-50`}>
+      <Download size={16}/>{t('Download report')}
     </button>
-    {board && <button onClick={()=>{close();board();}} className={`${action} border dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800`}>
+    {page==='home' && board && <button onClick={()=>{close();board();}} className={`${action} border dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800`}>
       <FileText size={16}/>{it?'Report per il CdA':'Board report'}
     </button>}
   </section>;

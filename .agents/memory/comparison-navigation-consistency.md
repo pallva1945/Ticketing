@@ -30,3 +30,5 @@ Keep Revenue Center headers aligned across every section, including Executive Ov
 **How to apply:** Adapt section-specific metrics and advisor topics, not the shared layout or metric names.
 Revenue Center sidebar: Tools and Reports together at the top, Data Management at the bottom left. Keep XShop status and technical details out of the interface.
 **Why:** Luis specifically corrected the placement; the data controls belonged at the bottom, not directly below reports.
+Board report is exclusive to Executive Overview in Revenue Center. Each vertical should ask for report contents before exporting its own data.
+**Why:** Luis distinguishes the consolidated board document from configurable, area-specific management reports.

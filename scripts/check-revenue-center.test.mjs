@@ -16,7 +16,7 @@ for (const page of ['home',...Object.keys(verticalNames)]) test(`${page} shares 
   const html=renderToStaticMarkup(React.createElement(RevenueHeader,{page,label:page,report,options:['26-27','25-26'],season:'26-27'}));
   assert.match(html,/Season Pacing/);assert.match(html,/AI Advisor/);assert.doesNotMatch(html,/Download report/);
   const sidebar=renderToStaticMarkup(React.createElement(RevenueReports,{page,season:'26-27',report,board:()=>{},close:()=>{}}));
-  assert.match(sidebar,/Download report/);assert.match(sidebar,/Board report/);
+  assert.match(sidebar,/Download report/);assert.equal(sidebar.includes('Board report'),page==='home');
   assert.match(html,/Season 25\/26/);assert.equal((html.match(/<button/g)||[]).length,4);
   const cards=[...html.matchAll(/<article class="([^"]+)"/g)];assert.equal(cards.length,2);assert.equal(cards[0][1],cards[1][1]);
   assert.equal(report.actual,page==='home'?840:120);assert.equal(report.months[0].actual,report.actual);
