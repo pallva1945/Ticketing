@@ -91,8 +91,10 @@ function arena(data: HeatMap, games: number, revenue: boolean, cap: number, adva
     `<span><i class="sq" style="border-radius:50%;background:${singleColors[i]}"></i>${label}</span>`).join('') :
     `<span>${advance?'0 gg':revenue?'€0':'0 gare'}</span><i style="flex:1;height:6px;background:linear-gradient(90deg,${cloud?.gradient ?? palette.join(',')})"></i>
      <span>${advance?cap+' gg e oltre':revenue ? e2(cap)+' e oltre' : games+' gare'}</span>`;
-  return `<section style="min-width:0"><h3>${advance?'Anticipo di acquisto':revenue?'Ricavo per posto':'Occupazione'}<small>${advance?'TIX paganti · giorni medi':cloud?'Media locale · ':''}${advance?'':revenue?'Scala √ · 97° percentile':single?'Gara singola':'Gare occupate'}</small></h3>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="1810 820 5230 4760" style="display:block;width:100%;height:56mm;background:white" role="img" aria-label="${advance?'Anticipo di acquisto':revenue?'Ricavo per posto':'Occupazione'}">
+  const title = advance ? 'Anticipo di acquisto' : revenue ? 'Ricavo per posto' : 'Occupazione';
+  const caption = advance ? 'TIX paganti · giorni medi' : revenue ? `${cloud?'Media locale · ':''}√ · P97` : single ? 'Gara singola' : 'Media locale · gare occupate';
+  return `<section style="min-width:0"><h3 style="white-space:nowrap;height:16px;line-height:11px;letter-spacing:.035em">${title}<small>${caption}</small></h3>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="1810 820 5230 4760" style="display:block;width:100%;height:56mm;background:white" role="img" aria-label="${title}">
       ${court(id,data.crest)}${cloud?.layer ?? ''}${dots}</svg><div class="legend" style="align-items:center;gap:8px">${key}</div></section>`;
 }
 
