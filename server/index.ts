@@ -14,6 +14,7 @@ import { initDatabase, upsertUser, getUserByEmail, getUserPermissions, createAcc
 import { getUncachableGoogleSheetClient } from "./googleSheets.js";
 import { registerAdminRoutes, authenticateUser } from "./adminRoutes.js";
 import { registerBopsCostRoutes } from "./bopsCostRoutes.js";
+import { venueSnapshot } from "./venueEvents.js";
 import { registerMembershipRoutes, hasMembershipAccess } from "./membershipRoutes.js";
 import { heatMapHandler } from "./ticketingHeatMap.js";
 import { seatMapHandler } from "./seatMapRoutes.js";
@@ -106,6 +107,17 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 registerObjectStorageRoutes(app);
 registerAdminRoutes(app);
 registerBopsCostRoutes(app);
+app.get('/api/venue/events', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const session = authenticateUser(req);
+  if (!session?.email) return res.sendStatus(401);
+  try {
+    const user = await getUserByEmail(session.email);
+    if (!user || user.status !== 'active' || (user.expires_at && new Date(user.expires_at) < new Date())) return res.sendStatus(403);
+    if (user.role !== 'admin' && user.access_level !== 'full' && !(await getUserPermissions(user.id)).includes('venue_ops')) return res.sendStatus(403);
+    res.json(await venueSnapshot());
+  } catch { res.sendStatus(503); }
+});
 const membershipFeed = registerMembershipRoutes(app);
 registerBookkeepingRoutes(app);
 registerFinanceReportRoutes(app);

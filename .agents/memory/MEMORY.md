@@ -38,3 +38,4 @@
 - [Unified CRM](crm-unified.md) — one customer DB across sources; spend counted once; visibility from existing permissions; test tokens need role claims.
 - [Close game → Slack report](close-game-slack.md) — no password, "Partite chiuse" tab via BigQuery temp table (no Sheets API); live game row, never stale.
 - [Arena orientation](arena-orientation.md) — physical room directions and the requirement to keep the map stationary during Premium clicks.
+- [Venue Operations exclusions](venue-operations.md) — yellow event rows are pending removal; the spreadsheet summary includes them.
