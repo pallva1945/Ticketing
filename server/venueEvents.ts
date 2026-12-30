@@ -1,3 +1,4 @@
+import { getBigQueryClient } from '../src/services/bigQueryService.js';
 import type { sheets_v4 } from 'googleapis';
 import { getUncachableGoogleSheetClient } from './googleSheets.js';
 import type { VenueEvent } from '../src/utils/venueEvents.js';
@@ -44,10 +45,21 @@ export async function readVenueEvents() {
   return parseEvents(data.sheets?.[0]?.data?.[0]?.rowData ?? []);
 }
 
+async function readArenaGames(): Promise<VenueEvent[]> {
+  const [rows] = await getBigQueryClient().query({location:'EU',query:`
+    SELECT DISTINCT CAST(Data AS STRING) AS day, Contro, Liga
+    FROM \`ticketing-migration.ticketing_migration.gameday_db\`
+    WHERE Data BETWEEN '2026-07-01' AND LEAST(CURRENT_DATE('Europe/Rome'), DATE '2027-06-30')
+      AND Game_ID IS NOT NULL AND TRIM(Contro) != ''`});
+  return rows.map(r => ({date:r.day, name:`PV – ${r.Contro} (${r.Liga})`, venue:'Arena',
+    type:'Game', days:1, revenue:null, status:'—'}));
+}
+
 let cached: {events:VenueEvent[], at:number} | undefined;
 let pending: Promise<{events:VenueEvent[], at:number}> | undefined;
 export function venueSnapshot() {
   if (cached && Date.now() - cached.at < 60_000) return cached;
-  return pending ??= readVenueEvents().then(events => cached = {events, at:Date.now()})
+  return pending ??= Promise.all([readVenueEvents(), readArenaGames()])
+    .then(([entries, games]) => cached = {events:[...entries,...games], at:Date.now()})
     .finally(() => { pending = undefined; });
 }

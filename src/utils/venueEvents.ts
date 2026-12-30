@@ -5,15 +5,30 @@ export interface VenueEvent {
 
 export function summarizeEvents(events: VenueEvent[]) {
   const venues = [...new Set(events.map(e => e.venue).filter(Boolean))].sort();
-  const types = [...new Set(events.map(e => e.type))].map(name => ({
-    name: name || '—', value: events.filter(e => e.type === name).length,
+  // The sheet also contains monthly accounting entries, not Arena bookings.
+  const bookings = events.filter(e => /^arena$/i.test(e.venue) &&
+    /^(game|event|birthday|rental)$/i.test(e.type) && !/\b(grant|monthly release)\b/i.test(e.name));
+  const types = [...new Set(bookings.map(e => e.type))].map(name => ({
+    name, value: bookings.filter(e => e.type === name).length,
   }));
-  const monthKeys = [...new Set(events.map(e => e.date.slice(0,7)))].sort();
-  const months = monthKeys.map(key => {
-    const rows = events.filter(e => e.date.startsWith(key));
-    // Report fractional days as entered in the activity month, not inferred calendar occupancy.
-    const usage = venues.map(venue => rows.reduce((sum,e) => sum + (e.venue === venue ? e.days ?? 0 : 0),0));
-    return { key, rows, usage, total: rows.reduce((sum,e) => sum + (e.revenue ?? 0),0) };
+  const occupied = new Map<string,number>();
+  for (const e of bookings) {
+    // Count a calendar day only once, even when games and events overlap.
+    const start = Date.parse(e.date);
+    for (let left = Math.min(366,e.days ?? 0), day = start; left > 0; left--, day += 86400000) {
+      const key = new Date(day).toISOString().slice(0,10);
+      occupied.set(key, Math.min(1,(occupied.get(key) ?? 0) + left));
+    }
+  }
+  const monthKeys = [...new Set([...events.map(e=>e.date),...occupied.keys()].map(d=>d.slice(0,7)))].sort();
+  const months = monthKeys.filter(key=>key<='2027-06').map(key => {
+    const rows = bookings.filter(e=>e.date.startsWith(key)).sort((a,b)=>a.date.localeCompare(b.date));
+    const used = [...occupied].reduce((n,[d,v])=>d.startsWith(key)?n+v:n,0);
+    const length = new Date(Date.parse(`${key}-01`) + 31*86400000);
+    length.setUTCDate(0);
+    const total = events.reduce((sum,e)=>sum+(e.date.startsWith(key)?e.revenue??0:0),0);
+    return {key, rows, used, available:length.getUTCDate()-used, total,
+      eventRevenue:rows.reduce((sum,e)=>sum+(e.revenue??0),0)};
   });
-  return { venues, types, months, total:months.reduce((sum,m) => sum+m.total,0) };
+  return {venues,types,months,total:months.reduce((sum,m)=>sum+m.total,0)};
 }

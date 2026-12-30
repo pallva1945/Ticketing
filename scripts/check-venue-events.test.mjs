@@ -21,6 +21,21 @@ test('Venue activity ignores yellow rows and other seasons before every aggregat
   const summary = summarizeEvents(events);
   assert.deepEqual(summary.venues,['Arena','Campus','Foresteria']);
   assert.equal(summary.total,180);
-  assert.deepEqual(summary.months.map(m=>[m.key,m.total,m.usage]),[['2026-11',160,[.8,30,0]],['2026-12',20,[0,0,0]]]);
-  assert.deepEqual(summary.types,[{name:'Rental',value:2},{name:'Event',value:1}]);
+  assert.deepEqual(summary.months.map(m=>[m.key,m.total,m.used]),[['2026-11',160,.8],['2026-12',20,0]]);
+  assert.deepEqual(summary.types,[{name:'Event',value:1}]);
+});
+
+test('Only Arena activities count, never grants or recurring offsite rentals',()=>{
+  const base={venue:'Arena',name:'A',date:'2026-11-30',days:1,revenue:20};
+  const s=summarizeEvents([
+    {...base,type:'Other',name:'Bulgheroni grant'},
+    {...base,type:'Event',venue:'Campus',days:30},
+    {...base,type:'Game',revenue:null},
+    {...base,type:'Event',days:3},
+    {...base,type:'Rental',date:'2026-12-09'},
+    {...base,type:'Birthday',date:'2026-12-11',days:.8},
+  ]);
+  assert.equal(s.total,100);
+  assert.deepEqual(s.months.map(m=>[m.used,m.available,m.eventRevenue]),[[1,29,20],[3.8,27.2,40]]);
+  assert.deepEqual(s.types.map(t=>t.name),['Game','Event','Rental','Birthday']);
 });
