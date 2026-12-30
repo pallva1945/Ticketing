@@ -16,8 +16,6 @@ import { SeatMap } from './components/SeatMap';
 import { ChatInterface, AIAvatar } from './components/ChatInterface';
 import { ComparisonView } from './components/ComparisonView';
 import { MultiSelect } from './components/MultiSelect';
-import { PacingWidget } from './components/PacingWidget';
-import { CorpPhaseGoals } from './components/CorpPhaseGoals';
 import { DistressedZones } from './components/DistressedZones';
 import { CompKillerWidget } from './components/CompKillerWidget';
 import { GameDayHospitality } from './components/hospitality/GameDayHospitality';
@@ -3264,27 +3262,6 @@ const App: React.FC<{ onBackToLanding?: () => void; onHome?: () => void }> = ({ 
                 {gameDayTab === 'hospitality' ? <GameDayHospitality /> : gameDayTab === 'fb' ? <GameDayFB /> : gameDayTab === 'comparison' ? (
                   <GameDayComparisonView data={gameDayData} ticketingData={data} includeTicketing={gameDayIncludeTicketing} isLoading={isLoadingData} />
                 ) : (<>
-                {!isLoadingData && (
-                    <details className="mb-4 rounded-xl border border-gray-200 dark:border-gray-700 p-3">
-                         <summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {t('Data Filters')}</summary>
-                         <PacingWidget
-                                currentRevenue={closedFigures.gameDayForPacing} 
-                                gamesPlayed={paceGames(closedFigures.gameDayGames)} 
-                                cutoffLabel={cutoffLabel}
-                                liveFigure={closedCutoff && filteredGameDayData.length > closedFigures.gameDayGames
-                                    ? { revenue: filteredGameDayRevForPacing, games: filteredGameDayData.length, openMonth } : null}
-                                seasonTarget={gameDaySeasonPlan.target}
-                                totalGamesInSeason={gameDaySeasonPlan.games}
-                                projectedRevenue={gameDaySeasonPlan.projectedRevenue}
-                                goalUnavailable={gameDaySeasonPlan.goalUnavailable}
-                                goalLoading={corpVerticals.status === 'loading'}
-                                booksPace={gameDayBooksPace}
-                                phaseGoals={closedCutoff && corpVerticals.status === 'ok'
-                                    ? <CorpPhaseGoals phases={corpVerticals.data.phases} share={PHASE_GOAL_SHARE.gameday} tone="dark" /> : null}
-                            />
-                     </details>
-                )}
-                
                 <FilterBar />
                 <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">{t('Performance uses played games only. Games become eligible the following day (Europe/Rome).')}</p>
                 <UpcomingGames ticketing={upcomingGames} gameDay={upcomingGameDayData} module="gameday" />

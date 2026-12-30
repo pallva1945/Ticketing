@@ -36,18 +36,10 @@ test('Executive actual sponsorship excludes corporate tickets, GameDay and VB', 
   assert.equal(aggregate(fn => fn(), sponsorData, ['25-26']).pureSponsorship, 1550000);
 });
 
-test('Sponsorship goal card uses the selected season and only Sponsorship plus CSR revenue', () => {
+test('Sponsorship keeps the season and CSR reconciliation without a second target panel', () => {
   const source = fs.readFileSync(new URL('../src/components/SponsorshipDashboard.tsx', import.meta.url), 'utf8');
-  assert.match(source, /const seasonTarget = getSponsorshipSeasonTarget\(selectedSeason, sponsorshipBooks\?\.goal_full_year \?\? null\)/);
+  assert.match(source, /const selectedSeason = season/);
   assert.match(source, /const pureSponsorship = totalSponsorRec \+ totalCSR/);
-  const card = source.slice(source.indexOf('{/* Season Target Pacing Widget */}'), source.indexOf('{/* Sponsor Tiers & Deal Quality Section */}'));
-  // 2026/27: the bar uses "Counts toward the sponsorship goal" = Sponsorship + CSR reconciliation.
-  assert.match(card, /const sold = booksSeason \? seasonFigures\.counts : stats\.pureSponsorship/);
-  assert.match(card, /sold \/ seasonTarget/);
-  assert.match(card, /Goal unavailable/);
-  assert.match(card, /formatCompactCurrency\(seasonTarget\)/);
-  assert.doesNotMatch(card, /stats\.(totalCommercial|adjustedCommercial|totalCorpTix|totalGameday|totalVB)/);
-  const figures = source.slice(source.indexOf('const seasonFigures = useMemo'), source.indexOf('const topSponsors = useMemo'));
-  assert.match(figures, /sum\(d => d\.sponsorReconciliation\) \+ sum\(d => d\.csrReconciliation\)/);
-  assert.match(figures, /contracts - counts - corpTickets - vb/);
+  assert.doesNotMatch(source, /Season Target Pacing Widget|<details/);
+  assert.match(source, /Sponsor Tiers/);
 });

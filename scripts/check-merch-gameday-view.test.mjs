@@ -47,33 +47,13 @@ const declaration = name => {
 };
 const VIEW_DEPENDENT = /gameDayView|baseFilteredOrders|filteredOrders|\bstats\b|setGameDayView/;
 
-test('banner: each game-day view has its own books goal; whole store = store + arena', () => {
+test('game-day filters leave books reconciliation independent, without a duplicate goal banner', () => {
   // Analytics-independent inputs stay free of the view-filtered collections.
-  for (const name of ['scopeOrders', 'goalScopeOrders', 'closedMerch', 'bannerLive', 'adjustedSeasonGoal', 'cutoff', 'merchBooks', 'baseSeasonGoal']) {
+  for (const name of ['scopeOrders', 'goalScopeOrders', 'closedMerch', 'adjustedSeasonGoal', 'cutoff', 'merchBooks', 'baseSeasonGoal']) {
     assert.doesNotMatch(declaration(name), VIEW_DEPENDENT, `${name} must not depend on the game-day view`);
   }
-  const inputs = view.slice(view.indexOf('// GOAL BANNER INPUTS'), view.indexOf('// END GOAL BANNER INPUTS'));
-  assert.ok(inputs.includes('bannerRevenue') && inputs.includes('bannerProgress') && inputs.includes('bannerGoal'));
-  // The toggle only picks which books figures feed the banner; never XShop-filtered orders.
-  assert.doesNotMatch(inputs, /baseFilteredOrders|filteredOrders|\bstats\b|setGameDayView/);
-  assert.match(inputs, /gameDayView === 'outside'\) return store/);
-  assert.match(inputs, /gameDayView === 'gameday'\) return arena/);
-  assert.match(inputs, /goal: add\(store\.goal, arena\.goal\), goalToDate: add\(store\.goalToDate, arena\.goalToDate\), earned: add\(store\.earned, arena\.earned\)/);
-  const bannerStart = view.indexOf("{selectedFamily === 'all' && <div data-testid=\"merch-goal-banner\"");
-  const banner = view.slice(bannerStart, view.indexOf("{gameDayView === 'gameday' && <div data-testid=\"merch-gameday-table\""));
-  assert.ok(banner.length > 0 && banner.length < 14000, 'banner block located');
-  // Pace mark at goal to date / season goal of the selected view; green at or beyond it, red behind.
-  assert.match(inputs, /position: Math\.min\(100, bannerBooksView\.goalToDate \/ bannerBooksView\.goal \* 100\)/);
-  assert.match(inputs, /ahead: bannerBooksView\.earned >= bannerBooksView\.goalToDate/);
-  for (const id of ['merch-pace-mark', 'merch-pace-label', 'merch-pace-status', 'merch-banner-details-toggle']) assert.ok(banner.includes(id), id);
-  // Secondary lines live inside the collapsed Details section; its state is not reset by the toggle.
-  const details = banner.slice(banner.indexOf('data-testid="merch-banner-details"'));
-  for (const id of ['merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-shipping', 'merch-arena-info']) assert.ok(details.includes(id), `${id} in Details`);
-  assert.match(view, /const \[bannerDetailsOpen, setBannerDetailsOpen\] = useState\(false\)/);
-  assert.doesNotMatch(view, /setGameDayView\([^)]*\);[^}]*setBannerDetailsOpen/);
-  for (const id of ['merch-goal', 'merch-current', 'merch-achieved', 'merch-remaining', 'merch-goal-to-date', 'merch-arena-info', 'merch-banner-view']) assert.ok(banner.includes(id), id);
-  assert.match(banner, /Sold at the arena on game days[\s\S]*counted in GameDay[\s\S]*Whole store/);
-  assert.doesNotMatch(banner, /baseFilteredOrders|filteredOrders|\bstats\b/, 'banner JSX reads books figures only');
+  assert.doesNotMatch(view, /merch-goal-banner|merch-banner-details|bannerDetailsOpen/);
+  assert.match(view, /<MerchBooksRevenue/);
   // The home card reads the books from /api/corp/verticals; nothing in the app shell knows the toggle.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /\bgameDayView\b|setGameDayView|merchandisingGameDay/);

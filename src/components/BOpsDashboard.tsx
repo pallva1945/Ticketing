@@ -6,8 +6,6 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Toolti
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
-import { BOpsPaceCard } from './BOpsPaceCard';
-import { bopsPace } from '../utils/bopsPace';
 
 const MODULE_KEY = 'bops';
 const SHEET_CONTROLS_ENABLED = false;
@@ -295,7 +293,6 @@ export const BOpsDashboard: React.FC = () => {
   );
 
   // Pace from the books: closed months only, goal to date over exactly the same months.
-  const pace = useMemo(() => bopsPace(booksRow, corpVerticals.status === 'ok' ? corpVerticals.data.rows : []), [booksRow, corpVerticals]);
 
 
   const cardClass = `rounded-xl border shadow-sm p-5 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-white border-gray-100'}`;
@@ -395,8 +392,6 @@ export const BOpsDashboard: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {pace && <details><summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">BOps · {t('Details')}</summary><BOpsPaceCard pace={pace} closedThrough={cutoff?.closedThrough ?? null} /></details>}
 
       <div className={cardClass}>
         <h3 className={`text-sm font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-800'}`}>{t('Monthly Revenue Breakdown')}</h3>

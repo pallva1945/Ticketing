@@ -424,7 +424,8 @@ test('Ticketing "GameDay Only" view is never compared with the whole Ticketing g
     gamesPlayed: 7, totalGamesInSeason: 19, projectedRevenue: 527581, goalAppliesToTotalView: true }));
   assert.match(html, /data-testid="goal-total-view" class="[^"]*text-slate-500[^"]*">Goal applies to Total view</);
   assert.doesNotMatch(html, /Forecast vs Target|vs season target|%|text-red/);
-  assert.match(source, /goalAppliesToTotalView=\{ticketingGoalTotalViewOnly\}/);
+  assert.doesNotMatch(source, /<PacingWidget|<summary[^>]*>.*Data Filters/);
+  assert.match(source, /ticketingGoalTotalViewOnly \? \{ target: null, pacing: null, projectedRevenue: null/);
   assert.match(source, /ticketingGoalTotalViewOnly = viewMode !== 'total' && selectedSeasons\.some\(season => isSeason2627\(season\)\)/);
 });
 
@@ -441,22 +442,15 @@ test('GameDay financial overview: target text from the books, no hardcoded 1.25M
   assert.ok(html.includes('>Net excl. Tix<') && !/Target/.test(html.match(/Net excl\. Tix[^<]*/)[0]));
 });
 
-test('Merchandising banner: closed revenue includes other books entries; store analytics remain separate', () => {
+test('Merchandising: closed revenue includes other books entries; store analytics remain separate', () => {
   const merch = fs.readFileSync(new URL('../src/components/MerchandisingView.tsx', import.meta.url), 'utf8');
-  assert.match(merch, /booksMerchFigure = closedMerch && merchBooks && !excludeVB \? merchBooks\.earned_to_date : null/);
-  assert.match(merch, /data-testid="merch-current" className="text-xl font-bold">\{bannerBooks === 'unavailable' \? '—' : formatCurrency\(bannerRevenue\)\}/);
-  assert.match(merch, /bannerRevenue \/ bannerGoal \* 100/);
-  assert.match(merch, /bannerGoal - bannerRevenue/);
-  // Each view has its own books goal: store (Merchandising), arena (GameDay component), whole = store + arena.
-  assert.match(merch, /const store = \{ goal: merchBooks\.goal_full_year, goalToDate: merchBooks\.goal_to_date, earned: closedMerch\?\.forBooks \?\? merchBooks\.earned_to_date \}/);
+  assert.doesNotMatch(merch, /merch-goal-banner|merch-banner-details/);
   const a = corpRoute.arenaMerchandise;
   assert.ok(a && a.goal_full_year > 0 && a.goal_to_date <= a.goal_full_year, 'arena goal from the books');
   // XShop merchandise products only (BigQuery mapping) + shipping charged to customers − the books' arena merchandise; tick within €5.
-  assert.match(merch, /data-testid="merch-shipping"[\s\S]*Shipping charged to customers[\s\S]*included/);
   assert.match(merch, /merchBooksRevenue\(store, lines/);
   assert.match(merch, /storeNet \+ Math.round\(shipping \* 100\) - Math.round\(arena \* 100\)/);
   assert.match(merch, /<MerchBooksRevenue[\s\S]*total=\{closedMerch.forBooks\}/);
-  assert.match(merch, /Live, includes/);
   const m = corpRoute.verticals.Merchandising;
   assert.ok(m.earned_to_date / m.goal_full_year * 100 > 0);
 });

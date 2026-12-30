@@ -10,7 +10,7 @@ import { useCorpVerticals } from '../hooks/useCorpVerticals';
 import { HISTORICAL_TARGET_MERCH } from '../constants';
 import { closedCutoffFrom, corpVertical, periodOf, formatCutoffMonth, isSeason2627, openMonthName, withinClosed } from '../utils/corpVerticals';
 import { useLanguage } from '../contexts/LanguageContext';
-import { ShoppingBag, Package, Users, TrendingUp, DollarSign, BarChart3, RefreshCw, AlertCircle, ChevronDown, ChevronUp, Calendar, Tag, Layers, Search, Target, X, CreditCard, Eye, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Heart, Sparkles, AlertTriangle, Gift } from 'lucide-react';
+import { ShoppingBag, Package, Users, TrendingUp, DollarSign, BarChart3, RefreshCw, AlertCircle, Calendar, Tag, Layers, Search, Target, X, CreditCard, Eye, ToggleLeft, ToggleRight, ArrowUp, ArrowDown, Heart, Sparkles, AlertTriangle, Gift } from 'lucide-react';
 
 type SortDirection = 'asc' | 'desc' | null;
 type SortConfig<T extends string> = { key: T; direction: SortDirection };
@@ -122,7 +122,6 @@ export const MerchandisingView: React.FC<{
   const gameDayView: MerchGameDayView = arenaInGameDay ? gameDayViewSetting : 'all';
   const [excludeVB, setExcludeVB] = useState(false);
   // Goal banner details: closed by default, kept as left when the game-day view changes.
-  const [bannerDetailsOpen, setBannerDetailsOpen] = useState(false);
   
   const [topProductCategoryFilter, setTopProductCategoryFilter] = useState<string>('all');
   const [productSearch, setProductSearch] = useState('');
@@ -329,7 +328,6 @@ export const MerchandisingView: React.FC<{
   const corpVerticals = useCorpVerticals();
   const booksSeason = isSeason2627(selectedSeason);
   const baseSeasonGoal = booksSeason ? corpVertical(corpVerticals, 'Merchandising')?.goal_full_year ?? null : HISTORICAL_TARGET_MERCH;
-  const goalUnavailable = baseSeasonGoal === null;
   // 2026/27: the goal and the actual cover the same closed months (books cut-off).
   const cutoff = booksSeason ? closedCutoffFrom(corpVerticals) : null;
   const merchBooks = booksSeason ? corpVertical(corpVerticals, 'Merchandising') : null;
@@ -353,11 +351,6 @@ export const MerchandisingView: React.FC<{
     const {other, total: forBooks} = merchBooksRevenue(store, lines?.map(line => line.amount));
     return { revenue: Math.max(0, net - deduction), store, lines, other, forBooks, shipping };
   }, [cutoff, goalScopeOrders, gameDayMerchByMonth, excludeGameDayMerch, selectedFamily, corpVerticals, productMap, rawData, data]);
-  // Live figure for the goal banner (includes the open month), independent of the game-day view.
-  const bannerLive = useMemo(() => {
-    const net = goalScopeOrders.filter(isMerchSale).reduce((sum, o) => sum + o.totalPrice - (o.totalTax || 0), 0);
-    return Math.max(0, net - (excludeGameDayMerch && selectedFamily === 'all' ? totalGameDayMerch : 0));
-  }, [goalScopeOrders, excludeGameDayMerch, selectedFamily, totalGameDayMerch]);
   // Earlier seasons only: the aggregate GameDay-sheet deduction from the analytics (2026/27 filters real orders instead).
   const aggregateGameDayDeduction = excludeGameDayMerch && selectedFamily === 'all' && !arenaInGameDay;
 
@@ -472,38 +465,6 @@ export const MerchandisingView: React.FC<{
   }, [data, filteredOrders, baseFilteredOrders, scopedProducts, scopedCustomers, selectedFamily, excludeVB, selectedSeason, aggregateGameDayDeduction, totalGameDayMerch, gameDayMerchByMonth, adjustedSeasonGoal, dateLocale, gameDayView, homeGames]);
 
   // 2026/27 banner: the big figure is the books' earned (same as the home card); XShop is an info line.
-  // GOAL BANNER INPUTS — 2026/27 books: each game-day view is measured against its own goal
-  // The combined goal covers Merchandising (including other booked lines) + the arena goal.
-  // The separate whole-store sales figure never includes non-store entries.
-  const booksMerchFigure = closedMerch && merchBooks && !excludeVB ? merchBooks.earned_to_date : null;
-  const arenaBooks = corpVerticals.status === 'ok' ? corpVerticals.data.arenaMerchandise : null;
-  const bannerBooks = useMemo(() => {
-    if (booksMerchFigure === null || !merchBooks) return null;
-    const store = { goal: merchBooks.goal_full_year, goalToDate: merchBooks.goal_to_date, earned: closedMerch?.forBooks ?? merchBooks.earned_to_date };
-    if (gameDayView === 'outside') return store;
-    if (!arenaBooks) return 'unavailable' as const;
-    const arena = { goal: arenaBooks.goal_full_year, goalToDate: arenaBooks.goal_to_date, earned: arenaBooks.earned_to_date };
-    if (gameDayView === 'gameday') return arena;
-    const add = (a: number, b: number) => (Math.round(a * 100) + Math.round(b * 100)) / 100;
-    return { goal: add(store.goal, arena.goal), goalToDate: add(store.goalToDate, arena.goalToDate), earned: add(store.earned, arena.earned) };
-  }, [booksMerchFigure, merchBooks, arenaBooks, gameDayView, closedMerch]);
-  const bannerBooksView = bannerBooks && bannerBooks !== 'unavailable' ? bannerBooks : null;
-  const bannerGoal = bannerBooks === 'unavailable' ? 0 : bannerBooksView ? bannerBooksView.goal : adjustedSeasonGoal;
-  const bannerGoalUnavailable = goalUnavailable || bannerBooks === 'unavailable';
-  // Live figure (includes the open month) for the same view: store, arena (GameDay sheet) or both.
-  const bannerLiveView = !bannerBooksView ? bannerLive : gameDayView === 'gameday' ? totalGameDayMerch
-    : gameDayView === 'all' ? bannerLive + totalGameDayMerch : bannerLive;
-  const bannerRevenue = bannerBooksView ? bannerBooksView.earned : (closedMerch ? closedMerch.revenue : bannerLive);
-  const bannerProgress = bannerGoal > 0 ? bannerRevenue / bannerGoal * 100 : 0;
-  // Pace mark: goal to date (books cut-off) of the selected view; green at or beyond it, red behind.
-  const bannerPace = bannerBooksView && bannerBooksView.goal > 0 && bannerBooksView.goalToDate > 0 ? {
-    goalToDate: bannerBooksView.goalToDate,
-    position: Math.min(100, bannerBooksView.goalToDate / bannerBooksView.goal * 100),
-    diff: bannerBooksView.earned - bannerBooksView.goalToDate,
-    ahead: bannerBooksView.earned >= bannerBooksView.goalToDate,
-    percent: Math.round(bannerBooksView.earned / bannerBooksView.goalToDate * 100),
-  } : null;
-  // END GOAL BANNER INPUTS
 
   const filteredProducts = useMemo(() => {
     if (!data) return [];
@@ -1011,69 +972,6 @@ export const MerchandisingView: React.FC<{
               store={closedMerch.store} other={closedMerch.other} total={closedMerch.forBooks}
               earned={merchBooks.earned_to_date} goal={merchBooks.goal_full_year}/>}
 
-          {selectedFamily === 'all' && <details className="rounded-xl border dark:border-gray-700 p-3"><summary className="cursor-pointer text-sm font-semibold dark:text-gray-200">{t('Details')} · {gameDayView === 'all' ? 'Merchandising + arena' : gameDayView === 'gameday' ? t('Game days only') : t('Excluding game days')}</summary>
-          {selectedFamily === 'all' && <div data-testid="merch-goal-banner" className="bg-gradient-to-r from-orange-500 to-red-600 rounded-xl px-5 py-3 shadow-lg text-white">
-            <div className="flex flex-col lg:flex-row lg:items-center gap-x-5 gap-y-2">
-              <div className="flex items-center gap-2 shrink-0">
-                <Target size={18} className="text-white" />
-                <p data-testid="merch-banner-view" className="text-sm font-semibold whitespace-nowrap">{bannerBooks ? (gameDayView === 'all' ? 'Merchandising + arena' : gameDayView === 'gameday' ? t('Game days only') : t('Excluding game days')) : `${t('Season')} ${selectedSeason} ${t('Goal')}`}</p>
-              </div>
-              <div className="flex items-baseline gap-1.5 shrink-0 whitespace-nowrap">
-                <span className="text-xs text-white/80">{booksMerchFigure !== null && gameDayView !== 'gameday' && closedMerch?.forBooks != null ? (language === 'it' ? 'Ricavi' : 'Revenue') : booksMerchFigure !== null ? t('Earned (books)') : t('Current Revenue')}</span>
-                <span data-testid="merch-current" className="text-xl font-bold">{bannerBooks === 'unavailable' ? '—' : formatCurrency(bannerRevenue)}</span>
-                <span className="text-sm text-white/80">/ <span data-testid="merch-goal" className="font-semibold text-white">{bannerGoalUnavailable ? '—' : formatCurrency(bannerGoal)}</span></span>
-              </div>
-              {/* Bar: earned vs season goal; the tick marks the goal to date (books cut-off). */}
-              <div className="relative flex-1 min-w-[160px] pt-4">
-                {bannerPace && <span data-testid="merch-pace-label" className="absolute top-0 -translate-x-1/2 text-[11px] font-semibold whitespace-nowrap" style={{ left: `${Math.min(Math.max(bannerPace.position, 6), 94)}%` }}>{t('Pace')} {compactEuro(bannerPace.goalToDate)}</span>}
-                <div className="relative h-3 bg-black/20 rounded-full">
-                  <div className={`absolute inset-y-0 left-0 rounded-full transition-all duration-500 ${bannerPace ? (bannerPace.ahead ? 'bg-emerald-400' : 'bg-red-800') : 'bg-white'}`}
-                    style={{ width: `${Math.min(bannerProgress, 100)}%` }} />
-                  {bannerPace && <div data-testid="merch-pace-mark" title={`${t('Goal to date')}: ${formatCurrency(bannerPace.goalToDate)}`}
-                    className="absolute -top-1 -bottom-1 w-0.5 -translate-x-1/2 bg-white shadow transition-all duration-500" style={{ left: `${bannerPace.position}%` }} />}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {bannerPace
-                  ? <span data-testid="merch-pace-status" className={`rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${bannerPace.ahead ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
-                      {compactEuro(Math.abs(bannerPace.diff))} {bannerPace.ahead ? t('ahead of pace') : t('behind pace')}, {bannerPace.percent}% {t('of pace')}
-                    </span>
-                  : <span className="text-xs text-white/80 whitespace-nowrap">{bannerProgress.toFixed(1)}% {t('achieved')}</span>}
-                <button type="button" data-testid="merch-banner-details-toggle" aria-expanded={bannerDetailsOpen} aria-controls="merch-banner-details"
-                  onClick={() => setBannerDetailsOpen(open => !open)}
-                  className="inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-xs font-medium text-white/90 hover:bg-white/15">
-                  {t('Details')} {bannerDetailsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-              </div>
-            </div>
-            {goalUnavailable && <p role="alert" className="mt-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{corpVerticals.status === 'loading' ? t('Loading the goal from the management books…') : t('Goal unavailable: the management books could not be read.')}</p>}
-            {!goalUnavailable && bannerBooks === 'unavailable' && <p role="alert" className="mt-2 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{t('Arena merchandise from the books unavailable')}</p>}
-            <div id="merch-banner-details" data-testid="merch-banner-details" hidden={!bannerDetailsOpen} className="mt-3 border-t border-white/20 pt-2">
-              <div className="flex flex-wrap justify-between gap-x-4 text-xs text-white/80">
-                <span>{t('Season')} {selectedSeason} {t('Goal')}{closedMerch && cutoff && <> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</>}</span>
-                {closedMerch && cutoff && <span>{language === 'it' ? 'Negozio' : 'Store'} · {t('Live, includes')} {openMonthName(cutoff, language)} ({t('not closed')}): {formatCurrency(bannerLiveView)}</span>}
-              </div>
-              <div className="flex justify-between mt-1 text-xs">
-                <span data-testid="merch-achieved" className="text-white/80">{bannerProgress.toFixed(1)}% {t('achieved')}</span>
-                <span data-testid="merch-remaining" className="text-white/80">{bannerGoalUnavailable ? '—' : formatCurrency(Math.max(0, bannerGoal - bannerRevenue))} {t('remaining')}</span>
-              </div>
-                {closedMerch && cutoff && merchBooks && <p data-testid="merch-goal-to-date" className="mt-2 text-xs text-white/80">
-                  {t('Goal to date')}: {bannerBooksView ? formatCurrency(bannerBooksView.goalToDate) : '—'}
-                  {gameDayView === 'all' && bannerBooksView && arenaBooks && <> (Merchandising {formatCurrency(merchBooks.goal_to_date)} + {t('arena')} {formatCurrency(arenaBooks.goal_to_date)})</>}
-                  <span className="text-[10px]"> · {t('through')} {formatCutoffMonth(cutoff.closedThrough, language)}</span>
-                </p>}
-                {closedMerch && cutoff && merchBooks && gameDayView !== 'gameday' && <p data-testid="merch-shipping" className="mt-1 text-xs text-white/70">
-                  {t('Shipping charged to customers')}: {formatCurrency(closedMerch.shipping)}, {t('included')}
-                </p>}
-                {/* Information only: the arena part is already in GameDay and is never added to Merchandising. */}
-                {cutoff && merchBooks && corpVerticals.status === 'ok' && <p data-testid="merch-arena-info" className="mt-1 text-xs text-white/70">
-                  {corpVerticals.data.arenaMerchandise
-                    ? <>{t('Sold at the arena on game days')}: {formatCurrency(corpVerticals.data.arenaMerchandise.earned_to_date)} — {t('counted in GameDay')} · {t('Whole store')}: {closedMerch?.store == null ? '—' : formatCurrency(closedMerch.store + corpVerticals.data.arenaMerchandise.earned_to_date)}</>
-                    : t('Arena merchandise from the books unavailable')}
-                </p>}
-            </div>
-          </div>}
-          </details>}
           {mappedSeason && (costData ? <SalesCosts lines={salesLines} it={language==='it'}/> : costNotice)}
           {gameDayView === 'gameday' && <div data-testid="merch-gameday-table" className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-6 shadow-sm">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t('Sales by home game')}</h3>
