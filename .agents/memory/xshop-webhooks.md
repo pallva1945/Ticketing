@@ -15,6 +15,9 @@ XShop's bot protection blocks the published app's API calls and XShop will not w
   **Why:** the user said excluding personal data was a mistake. Still never send to BQ: login tokens, card/payment secrets, order keys; never to the AI chat; never in logs.
 - Gift-card codes/balances and loyalty balances have no XShop API; only the export (if XShop provides it) can bring them.
 - Only ELT can approve giveaways. Require explicit MOT and AUT. Keep unknown initials for review and keep Birthday Experience shirts as experience costs.
+- The ELT roster is closed. Recognizing a staff signature does not grant approval rights.
+  **Why:** Luis confirmed that RD has no approval authority and X is not a person.
+  **How to apply:** keep non-ELT labels separate from the approved roster; invalid signatures stay in review.
   **Why:** Luis requires explicit accountability. Imported staff notes and department descriptions are not proof of approval.
   **How to apply:** use the shared notes feed; the published site cannot reliably fetch WooCommerce internal notes. Do not infer authority from similar names.
 - Luis clarified “Ojo, va a ser otro xshop”: the arena bars have a different store, not a product category of the merchandise store.

@@ -40,6 +40,19 @@ test('only configured ELT with both tags; no inferred authority', () => {
   assert.equal(parse('MOT: test', 'AUT: MZ', 'AUT: Someone Else').status, 'outside');
   assert.equal(parse('MOT: test', 'AUT: MZ', 'AUT:').status, 'missing');
 });
+test('recognized non-ELT and invalid signatures remain outside even with a reason', () => {
+  for (const [raw, label] of [
+    ['r. D.', 'Raffaela (RD)'], ['Raffaela', 'Raffaela (RD)'],
+    ['x', 'X (firma no válida)'], ['GIVEAWAY', 'Giveaway (firma no válida)'],
+    ['omaggio', 'Firma no válida'],
+  ]) {
+    const result = parse(`AUT: ${raw}`, 'MOT: test');
+    assert.equal(result.authorized_by_name, label);
+    assert.equal(result.authorized_by_raw, raw);
+    assert.equal(result.authorized_by_is_elt, false);
+    assert.equal(result.status, 'outside');
+  }
+});
 test('eligible on paid, imported and fully discounted orders', () => {
   const items = { line_items: [{ total: 10 }, { total: 0 }] };
   assert.ok(wantsGiveawayNotes({ ...items, total: 10 }));

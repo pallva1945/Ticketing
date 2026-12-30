@@ -14,6 +14,17 @@ const byAlias = new Map(
     [person.initials, person.name, ...person.name.split(' '), ...(person.aliases ?? [])]
       .map(alias => [normalize(alias), person] as const)),
 );
+// Recognition does not grant approval rights. Only the five entries above can approve.
+function signatureLabel(raw: string): string {
+  const key = normalize(raw);
+  const member = byAlias.get(key);
+  if (member) return member.name;
+  if (key === 'RD' || key === 'RAFFAELA' || key === 'RAFFAELA(RD)') return 'Raffaela (RD)';
+  if (key === 'X') return 'X (firma no válida)';
+  if (key === 'GIVEAWAY') return 'Giveaway (firma no válida)';
+  // Preserve an unlisted full name for review, but never infer a person from a lone word.
+  return /^[\p{L}'-]{2,}(?:\s+[\p{L}'-]{2,})+$/u.test(raw) ? raw : 'Firma no válida';
+}
 export function approval(notes: XShopOrderNote[]) {
   // In timestamp order, the latest explicit tag corrects earlier entries.
   let reason: string | null = null,
@@ -27,7 +38,7 @@ export function approval(notes: XShopOrderNote[]) {
     }
   }
   const person = raw ? byAlias.get(normalize(raw)) : undefined;
-  const name = person ? person.name : raw && /^[\p{L}'-]{2,}(?:\s+[\p{L}'-]{2,})+$/u.test(raw) ? raw : null;
+  const name = raw ? signatureLabel(raw) : null;
   const elt = raw ? person?.elt === true : null;
   return {
     reason,
